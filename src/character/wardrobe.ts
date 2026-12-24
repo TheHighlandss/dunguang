@@ -1,13 +1,13 @@
 import { Color, type Object3D } from 'three'
 
 const disciple = {
-  ink: 0x372823, belt: 0x35272a, apron: 0x764927, lining: 0xae742e, coat: 0xe4a438,
-  lapel: 0x985723, tunic: 0xd69734, sleeve: 0xffcf68, cuff: 0x845329, mantle: 0x624332, collar: 0xffefd4,
+  ink: 0x352c27, belt: 0x362d25, apron: 0x857047, lining: 0x645135, coat: 0xc1a259,
+  lapel: 0x856136, tunic: 0xb99b53, sleeve: 0xf0d599, cuff: 0x4f3f35, mantle: 0x927446, collar: 0xf6edde,
 }
-type Dye = keyof typeof disciple
+export type Dye = keyof typeof disciple
 const gift: Record<Dye, number> = {
-  ink: 0x10252b, belt: 0x181d29, apron: 0xe7ece2, lining: 0x92bdbc, coat: 0x138784,
-  lapel: 0x409991, tunic: 0x117775, sleeve: 0x2ca49d, cuff: 0x6dc1b9, mantle: 0xe1f1ff, collar: 0xecfeff,
+  ink: 0x171822, belt: 0x251e21, apron: 0x314955, lining: 0x1b3b48, coat: 0x174456,
+  lapel: 0x457783, tunic: 0x133748, sleeve: 0x143f50, cuff: 0x211e24, mantle: 0x9ab6cc, collar: 0xc3d0d6,
 }
 
 export const outfits = {
@@ -19,7 +19,7 @@ export function savedOutfit(robe: boolean): OutfitId {
   return robe ? 'gift' : 'disciple'
 }
 
-type Piece = 'boots' | 'trousers' | 'skirt' | 'tunic' | 'belt' | 'sleeves' | 'mantle' | 'collar'
+export type Piece = 'boots' | 'trousers' | 'skirt' | 'tunic' | 'belt' | 'sleeves' | 'outerSleeves' | 'mantle' | 'collar' | 'hairpin'
 type Layers = Map<OutfitId | 'shared', Object3D[]>
 const dye = (hex: number) => new Color(hex).convertLinearToSRGB()
 

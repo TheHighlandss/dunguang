@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { MeshBasicMaterial, Scene, Vector3 } from 'three'
-import { weatherAt } from '../src/almanac.js'
-import { surface, waypoints } from '../src/courtyard.js'
-import { residentPaths } from '../src/disciples.js'
-import { Flight } from '../src/flight.js'
-import { Tales, findSecret } from '../src/tales.js'
-import { ancientTree, assembly, falls, glade, herbs, mainHall, terrain } from '../src/valley.js'
+import { weatherAt } from '../src/world/environment/almanac.ts'
+import { surface, waypoints } from '../src/world/courtyard.ts'
+import { residentPaths } from '../src/npc/disciples.ts'
+import { Flight } from '../src/flight/flight.ts'
+import { Tales, findSecret } from '../src/story/tales.ts'
+import { ancientTree, assembly, falls, glade, herbs, mainHall, terrain } from '../src/world/valley.ts'
 
 terrain(new Scene(), new MeshBasicMaterial())
 const still = { up: 0, forward: 0, turn: 0, boost: false }

@@ -8,14 +8,14 @@ import {
   stopTime,
   deckHeightAt,
   ferryLanding,
-} from '../src/ferry.js'
-import { atPier } from '../src/voyage.js'
+} from '../src/ferry/ferry.ts'
+import { atPier } from '../src/ferry/voyage.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import * as T from 'three'
-import { Flight } from '../src/flight.js'
-import { altitudeHint, bearing, facingPlace } from '../src/navigation.js'
-import { beds, gladeWaypoint, landingHeight, landingSite, piers, surface, waypoints, world } from '../src/courtyard.js'
+import { Flight } from '../src/flight/flight.ts'
+import { altitudeHint, bearing, facingPlace } from '../src/flight/navigation.ts'
+import { beds, gladeWaypoint, landingHeight, landingSite, piers, surface, waypoints, world } from '../src/world/courtyard.ts'
 import {
   assembly,
   ancientTree,
@@ -33,15 +33,16 @@ import {
   cliff,
   floorAt,
   flightFloor,
+  cameraReach,
   ground,
   halls,
   start,
   terrain,
-} from '../src/valley.js'
-import { shuttlePaths, residentPaths } from '../src/disciples.js'
-import { visitorPaths } from '../src/visitors.js'
-import { makeLandmarks } from '../src/landmarks.js'
-import { makeHalls } from '../src/halls.js'
+} from '../src/world/valley.ts'
+import { shuttlePaths, residentPaths } from '../src/npc/disciples.ts'
+import { visitorPaths } from '../src/npc/visitors.ts'
+import { makeLandmarks } from '../src/world/landmarks.ts'
+import { makeHalls } from '../src/world/halls.ts'
 
 terrain(new T.Scene(), new T.MeshBasicMaterial())
 
@@ -324,15 +325,55 @@ test('a low-altitude dash cannot skip the eastern cliff between frames', () => {
 })
 
 test('turning around at the northern cliff keeps a clear chase-camera arc', () => {
+  // The old stop must still allow the full eight-metre orbit.
+  const approachZ = -343.51
+  for (let i = 0; i < 36; i++) {
+    const a = (i * Math.PI) / 18
+    assert.equal(cameraReach(0, start.y + 1.59, approachZ, a, -0.13, 8), 8)
+    for (let r = 1; r <= 8; r++) {
+      assert.ok(floorAt(Math.sin(a) * r, approachZ + Math.cos(a) * r) < start.y + 1.59 + r * 0.3)
+    }
+  }
   const f = new Flight()
   run(f, 620, { forward: 1, boost: true })
   assert.ok(f.limit.includes('上升'))
   const { x, y, z } = f.position
-  for (let i = 0; i < 36; i++) {
-    const a = (i * Math.PI) / 18
-    for (let r = 1; r <= 8; r++) {
-      assert.ok(floorAt(x + Math.sin(a) * r, z + Math.cos(a) * r) < y + 1.59 + r * 0.3)
+  assert.ok(z < approachZ - 7 && ground(x, z - 3) > y)
+  for (let i = 0; i < 360; i++) {
+    const a = (i * Math.PI) / 180
+    for (const tilt of [-0.6, -0.13, 0, 0.35]) {
+      const distance = cameraReach(x, y + 1.59, z, a, tilt, 8)
+      assert.ok(distance > 1 && distance <= 8)
+      for (let j = 1; j <= 32; j++) {
+        const d = distance * j / 32, r = d * Math.cos(tilt)
+        assert.ok(floorAt(x - Math.sin(a) * r, z + Math.cos(a) * r) < y + 1.59 - d * Math.sin(tilt))
+      }
     }
+  }
+})
+
+test('brief contact, repeated contact and climbing do not spam mountain warnings', () => {
+  for (const fps of [20, 60, 120]) {
+    const f = new Flight()
+    f.position.z = -349
+    const input = { forward: 1, up: 0, turn: 0, boost: true }
+    let alerts = 0
+    const advance = (seconds, up = 0) => {
+      for (let i = 0; i < seconds * fps; i++) {
+        f.update(1 / fps, { ...input, up })
+        if (f.warning) alerts++
+      }
+    }
+    advance(0.4)
+    assert.ok(f.limit)
+    assert.equal(alerts, 0)
+    advance(2)
+    assert.equal(alerts, 1)
+    run(f, 2, {}, 1 / fps)
+    advance(10)
+    assert.equal(alerts, 1)
+    advance(1, 1)
+    assert.equal(alerts, 1)
   }
 })
 

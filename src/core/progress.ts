@@ -1,4 +1,4 @@
-import type { Tales } from '../tales.js'
+import type { Tales } from '../story/tales.ts'
 
 // These keys and the '1' discovery flag are also used by the original offline build.
 const storyKey = 'dunguang:tales'

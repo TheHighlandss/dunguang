@@ -6,13 +6,13 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { traveler } from '../src/character/rig.ts'
 import { CharacterMotion } from '../src/character/motion.ts'
-import { makeGuide } from '../src/drape.js'
-import { fitRig } from '../src/pose.js'
-import { Launch } from '../src/launch.js'
-import { Flight } from '../src/flight.js'
-import { herbs } from '../src/valley.js'
-import { makeRider } from '../src/rider.js'
-import { flyingSword, makeTrails } from '../src/sword.js'
+import { makeGuide } from '../src/character/drape.ts'
+import { fitRig } from '../src/character/pose.ts'
+import { Launch } from '../src/flight/launch.ts'
+import { Flight } from '../src/flight/flight.ts'
+import { herbs } from '../src/world/valley.ts'
+import { makeRider } from '../src/character/rider.ts'
+import { flyingSword, makeTrails } from '../src/character/sword.ts'
 
 async function loadPerson() {
   const data = await readFile(new URL('../src/assets/traveler.glb', import.meta.url))
@@ -76,6 +76,51 @@ test('the rider shifts weight and opens the arms without sliding off the sword',
   }
 })
 
+test('acceleration, casting and early braking are distinct and keep the feet planted', async () => {
+  const rig = fitRig(new T.Group(), await loadPerson())
+  const { motion } = rig
+  const f = new Flight()
+  const pos = key => rig.joints[key].bone.getWorldPosition(new T.Vector3())
+  const controls = { forward: 1, turn: 0, up: 0, boost: false }
+  for (const fps of [20, 60, 120]) {
+    f.reset()
+    f.position.y = 320
+    controls.boost = false
+    motion.clear()
+    rig.applyPose()
+    const left = pos('LeftFoot'), right = pos('RightFoot')
+    const play = seconds => {
+      for (let i = 0; i < Math.round(seconds * fps); i++) {
+        f.update(1 / fps, controls)
+        motion.advance(f, f.time, 1 / fps, 0, false)
+        rig.applyPose()
+        assert.ok(pos('LeftFoot').distanceTo(left) < 0.005)
+        assert.ok(pos('RightFoot').distanceTo(right) < 0.005)
+      }
+    }
+    play(1)
+    const cruise = pos('LeftHand')
+    controls.boost = true
+    play(1)
+    assert.ok(pos('LeftHand').distanceTo(cruise) > 0.25)
+    assert.ok(motion.accelerate > 0.98 && motion.dash === 0)
+    assert.ok(f.dash())
+    play(0.15)
+    assert.ok(motion.gather > 0.7)
+    play(0.25)
+    assert.ok(motion.shock > 0.4 && motion.shock < 0.6)
+    play(0.6)
+    assert.ok(motion.dash > 0.98 && motion.shock === 1)
+    assert.ok(pos('LeftHand').z < pos('Head').z - 0.25)
+    assert.ok(pos('RightHand').z > pos('Head').z + 0.25)
+    f.endDash()
+    play(0.1)
+    assert.ok(motion.recover > 0.4)
+    play(1)
+    assert.ok(motion.recover < 0.01 && motion.dash < 0.01 && motion.accelerate > 0.98)
+  }
+})
+
 test('the gifted robe switches the sleeves, skirts and trailing silk without rebuilding the rig', async () => {
   const rider = makeRider(await loadPerson(), new T.Texture(), new T.Vector4())
   const cloth = []
@@ -92,6 +137,66 @@ test('the gifted robe switches the sleeves, skirts and trailing silk without reb
   rider.setRobe(true)
   assert.ok(layers.every(({ reward }) => reward.value === 1))
   assert.equal(ribbons.reward.value, 1)
+})
+
+test('the disciple cut swaps as a set while the side locks stay attached through a dash', async () => {
+  const rider = makeRider(await loadPerson(), new T.Texture(), new T.Vector4())
+  const { body, skeleton } = rider.rig
+  const locks = body.getObjectByName('sidelocks')
+  const clasp = body.getObjectByName('clasp')
+  const slots = ['tunic', 'mantle', 'collar', 'outerSleeves']
+  const visible = () => slots.map(name => body.children.filter(p => p.name === name && p.visible))
+  const disciple = visible()
+  assert.deepEqual(disciple.map(parts => parts.length), [1, 1, 1, 1])
+  assert.equal(clasp.visible, false)
+  rider.animate(2, -0.65, 0.25, 1, 1, 0, 1 / 60, true)
+  rider.root.updateMatrixWorld(true)
+  const point = new T.Vector3()
+  for (const part of [...disciple.flat(), locks]) {
+    assert.equal(part.skeleton, skeleton)
+    const { skinWeight } = part.geometry.attributes
+    for (let i = 0; i < skinWeight.count; i += 17) {
+      assert.ok(Math.abs(skinWeight.getX(i) + skinWeight.getY(i) - 1) < 1e-6)
+      assert.ok(Number.isFinite(part.getVertexPosition(i, point).lengthSq()))
+    }
+  }
+  rider.setRobe(true)
+  assert.ok(clasp.visible && locks.visible)
+  assert.ok(disciple.flat().every(p => !p.visible))
+  assert.ok(visible().every(parts => parts.length > 0))
+  rider.setRobe(false)
+  assert.ok(!clasp.visible && locks.visible)
+  assert.deepEqual(visible(), disciple)
+})
+
+test('the gift equips the comb, belt and fitted gloves without replacing the pouch or the hands', async () => {
+  const rider = makeRider(await loadPerson(), new T.Texture(), new T.Vector4())
+  const { root, rig, pouch } = rider
+  const gloves = root.getObjectByName('fingerless-gloves')
+  const comb = root.getObjectByName('hairpin')
+  const jade = root.getObjectByName('jade-buckle')
+  const clasp = root.getObjectByName('clasp')
+  const { skinIndex, skinWeight, lengthFromWrist } = gloves.geometry.attributes
+  assert.equal(gloves.skeleton, rig.skeleton)
+  const hands = new Set(skinIndex.array.filter((_, i) => i % 4 === 0))
+  assert.deepEqual(hands, new Set([rig.joints.LeftHand.index, rig.joints.RightHand.index]))
+  assert.ok(gloves.geometry.index.count > 0)
+  assert.ok(lengthFromWrist.array.some(d => d > 0.13))
+  rider.animate(2, -0.8, 0.3, 1, 1, 0, 1 / 60, true)
+  const before = pouch.getWorldPosition(new T.Vector3())
+  for (const equipped of [false, true, false, true]) {
+    rider.setRobe(equipped)
+    assert.equal(comb.visible, equipped)
+    assert.equal(clasp.visible, equipped)
+    assert.equal(gloves.visible, equipped)
+    assert.equal(jade.visible, !equipped)
+    assert.ok(pouch.getWorldPosition(new T.Vector3()).equals(before))
+  }
+  root.updateMatrixWorld(true)
+  for (let i = 0; i < skinWeight.count; i += 13) {
+    assert.ok(Math.abs(skinWeight.getX(i) + skinWeight.getY(i) - 1) < 1e-6)
+    assert.ok(Number.isFinite(gloves.getVertexPosition(i, new T.Vector3()).lengthSq()))
+  }
 })
 
 test('the sword draws from the moving pouch, clears the body and lands level under the boots', async () => {

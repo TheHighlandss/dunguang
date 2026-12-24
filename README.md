@@ -123,7 +123,7 @@
 | 命令 | 用途 |
 | --- | --- |
 | `npm run dev` | 通过 Vite 启动本地开发服务器，使用终端显示的地址进入游戏 |
-| `npm run typecheck` | 用 vue-tsc 检查 Vue 模板和 TypeScript 模块，已有 JavaScript 逐步迁移 |
+| `npm run typecheck` | 用 vue-tsc 严格检查 Vue 模板和全部游戏源码 |
 | `npm test` | 运行操控、帧时间、存档、场景、动作、剧情等回归测试 |
 | `npm run build` | 依次执行类型检查、网页构建和离线构建 |
 | `npm run build:web` / `npm run preview` | 生成 `dist/`，再通过本地 HTTP 服务预览生产版 |
@@ -133,9 +133,9 @@
 
 ### 界面与游戏状态
 
-`src/game.js` 持有飞行、剧情与存档状态。Vue 3 和 Pinia 仅管理界面。画布与首屏加载面板留在 `src/index.html`，模块下载前就能显示进度和重试按钮。网页和离线版共用 `src/ui/` 里的 Vue 单文件组件。
+`src/game.ts` 持有飞行、剧情与存档状态。Vue 3 和 Pinia 仅管理界面。画布与首屏加载面板留在 `src/index.html`，模块下载前就能显示进度和重试按钮。网页和离线版共用 `src/ui/` 里的 Vue 单文件组件。
 
-- **操作指令**。在 `src/core/channel.ts` 声明指令，由 `src/game.js` 实现，按钮和快捷键共用同一入口。鼠标锁定、音频等需要用户手势的操作在输入事件中同步执行。
+- **操作指令**。在 `src/core/channel.ts` 声明指令，由 `src/game.ts` 实现，按钮和快捷键共用同一入口。鼠标锁定、音频等需要用户手势的操作在输入事件中同步执行。
 - **离散事件**。暂停、设置、传讯、手记和进度变化通过游戏实例的频道发布。`src/ui/store.ts` 接收界面需要的数据。订阅者退出时调用订阅返回的清理函数。陈师姐赠衣后，人物根据进度事件换装，手记根据存储结果显示提示。
 - **飞行显示**。游戏循环写入普通对象，每帧只把发生变化的文本、数值和开关同步到 Pinia。仪表弧线、方向标、人物对白位置及摇杆由 `src/ui/overlay.ts` 直接更新。舆图画布仍按原有间隔绘制。场景、骨骼和相机不进入响应式状态。
 
@@ -154,35 +154,27 @@
 - **模型与骨骼**。在 `src/character/rig.ts` 按 `BodyProfile` 将源模型骨名映射到 20 个动作关节，设置模型比例、朝向、脚底偏移和面部参数。人物以米为单位，Y 轴向上，朝向负 Z 轴。身体保留 GLB 原来的骨骼顺序，服装按统一顺序绑定。每个角色需要独立的骨骼实例。复用同一个 GLB 时，在装配前使用 Three.js 的 `SkeletonUtils.clone`。
 - **动作**。`src/character/motion.ts` 为每个人物复用一份动作帧。游戏循环先计算混合权重，再更新骨骼、发丝、衣摆、腰包和飞剑。主角继续使用程序化姿态和双腿逆向运动学。陈师姐共用面部参数和眨眼控制，保留独立的对话与离场动作。普通弟子仍走实例化渲染。
 - **服装**。`src/character/wardrobe.ts` 按部位管理共用层和套装专属层。黄袍与青衫切换时只更新材质和款式参数。存档继续使用原来的 `robe` 字段。兼容的外部蒙皮服装可以在初始装配时用 `rider.rig.importPart(mesh, boneNames)` 重映射，再用 `rider.wardrobe.add('mantle', part, 'gift')` 替换青衫的披肩。服装须按同一体型、坐标系和绑定姿势制作，每个顶点最多四个骨骼权重。身材差异和穿模仍需在建模时处理。
-- **飞剑**。`src/sword.js` 中的 `flyingSword` 提供建模函数与剑柄末端沿局部正 Z 轴的距离。替换飞剑时同步设置该距离，使出剑和收剑对准腰包。
+- **飞剑**。在 `src/character/sword.ts` 中，`flyingSword` 提供建模函数与剑柄末端沿局部正 Z 轴的距离。替换飞剑时同步设置该距离，使出剑和收剑对准腰包。
 
-### 主要模块
+### 源码目录
 
-- `src/game.js` 连接浏览器事件、飞行模拟、场景、视角和界面。
-- `src/core/input.ts` 合并键盘、触控和巡航输入，`src/core/clock.ts` 管理帧步长与动态分辨率，`src/core/progress.ts` 读写手记与听风坪发现记录。
-- `src/assets.ts` 统一读取模型、贴图和 HDR 天空，解码后交给人物与场景模块。
-- `src/cruise.js` 处理双击巡航与取消，`src/minimap.js` 从地形高度图、公开落点和飞舟位置绘制舆图。
-- `src/almanac.js` 管理时景与传讯日程，`src/drift.js` 绘制近身云雾和雨丝，`src/soundscape.js` 合成环境音和音乐。
-- `src/launch.js` 计算助跑、腾空、飞剑接人和收势的时间与轨迹。
-- `src/flight.js` 处理三维航向、横移、悬停、冲刺和边界。
-- `src/navigation.js` 根据朝向选择公开落点，计算相对方位和前方地形的高度提示。
-- `src/courtyard.js` 处理五处落点的起降轨迹、步行碰撞和地面镜头，与建筑共用石阶和药畦坐标。
-- `src/valley.js` 定义地形、建筑坐标、山影及碰撞高度。
-- `src/scenery.js` 处理山岩材质、天光、云雾、湖面和倒影。
-- `src/forest.js` 和 `src/halls.js` 生成林木、落枫和楼阁。
-- `src/landmarks.js` 生成黄枫主殿、议事殿、百药园、索桥和匾额。
-- `src/meadow.js` 和 `src/blossom.js` 生成渡口草地、隐藏花坪、百药园与花蝶动画。
-- `src/ancient-tree.js` 生成听风坪古树的根、枝干和树冠，`src/highlands.js` 绘制东部云海和西部瀑布。
-- `src/airship.js` 绘制飞舟和枫印鹤纹帆，`src/ferry.js` 统一计算船体轮廓、往返轨迹和乘客位置，`src/voyage.js` 处理玩家上下船、随船行走和召剑离船。
-- `src/dialogue.js` 保存各处弟子的对白，按距离与当时情景安排说话顺序和停顿。
-- `src/tales.js` 管理支线、回访与奇遇，`src/folio.js` 管理对话选择和手记翻页，`src/ui/Folio.vue` 渲染对应页面，`src/omens.js` 绘制纸鹤、跃鱼与流萤。
-- `src/disciples.js` 安排地面活动及来访弟子的起降。`src/visitors.js` 生成远处过客航线与越岭高度，普通弟子共用一份轻量人物模型，实例化渲染服饰、动作、阴影和遁光。
-- `src/portraits.js` 生成头部曲面并映射脸部贴图。`src/chen.js` 绘制陈师姐、玉瓶和御剑告别动作。
-- `src/pose.js` 用骨骼驱动呼吸、负手悬停、前倾、转弯和收势。根据脚踝的固定落点反算膝盖位置。
-- `src/robes.js` 把衣袍绑定到同一套骨骼上，袖口跟随前臂，宽袖下缘按重力方向垂落。
-- `src/drape.js` 用分段弹簧模拟发束、系带和左右衣摆的惯性。每条引导线分为 12 段，按帧间隔细分时间步长，多个发丝共享同一条引导线。
-- `src/rider.js` 同步人物、飞剑、冲刺气流和水花。`src/sword.js` 绘制剑身、剑穗、遁光及随时间消散的轨迹。
-- 两种版本共用 `src/index.html` 和 `src/loading.js`。`page.mjs` 插入许可和加载界面脚本，`vite.config.mjs` 配置网页分包，`build.mjs` 用 esbuild 生成单文件离线版。
+`src/` 顶层只保留网页入口 [index.html](src/index.html) 和游戏入口 [game.ts](src/game.ts)。后者创建游戏实例，连接浏览器事件、飞行模拟、相机和界面。新增功能时，按职责在下表中选择目录。游戏逻辑统一使用 TypeScript，Vue 组件使用 `<script setup lang="ts">`。
+
+| 目录 | 主要职责和文件 |
+| --- | --- |
+| [core/](src/core/) | `input.ts` 合并键盘和触控输入，`clock.ts` 管理帧步长与动态分辨率，`channel.ts` 连接游戏和界面，`progress.ts` 管理存档。资源加载、分块、释放和监控分别在 `assets.ts`、`chunks.ts`、`dispose.ts` 和 `performance.ts`。 |
+| [flight/](src/flight/) | `launch.ts` 计算助跑和跃崖召剑轨迹，`flight.ts` 处理航向、悬停、冲刺和碰撞，`cruise.ts` 处理双击巡航，`navigation.ts` 选择落点并计算高度提示。 |
+| [character/](src/character/) | `rider.ts` 组装主角和飞剑，`portraits.ts` 处理面部曲面与贴图，`pose.ts` 根据脚踝落点反算膝盖位置，`robes.ts` 绑定衣袍，`drape.ts` 用分段弹簧模拟头发、系带和衣摆。骨骼、动作和换装见上节。 |
+| [world/](src/world/) | `scenery.ts` 组装场景，绘制天光、山岩和湖面倒影。`valley.ts` 定义地形、坐标和碰撞高度，`courtyard.ts` 处理平台起降、步行碰撞与地面镜头，`halls.ts` 和 `landmarks.ts` 生成楼阁、主殿、药园、索桥和匾额。 |
+| [world/vegetation/](src/world/vegetation/) | `forest.ts` 生成林木和落枫，`meadow.ts` 生成渡口草地与花坪，`ancient-tree.ts` 生成听风坪古树，`blossom.ts` 处理百药园的花蝶动画。 |
+| [world/environment/](src/world/environment/) | `almanac.ts` 管理时景与传讯日程，`drift.ts` 绘制近身云雾和雨丝，`highlands.ts` 绘制云海与瀑布，`soundscape.ts` 合成声音。 |
+| [ferry/](src/ferry/) | `airship.ts` 绘制船体和纹帆，`ferry.ts` 计算甲板轮廓、往返轨迹和乘客位置，`voyage.ts` 处理上下船、随船行走与召剑离船。 |
+| [npc/](src/npc/) | `disciples.ts` 安排弟子活动和起降，`visitors.ts` 处理远处航线与实例化渲染，`dialogue.ts` 组织日常对白，`chen.ts` 绘制陈师姐、玉瓶和御剑告别动作。 |
+| [story/](src/story/) | `tales.ts` 管理支线、回访与奇遇，`folio.ts` 处理对话选择和手记翻页，`omens.ts` 绘制纸鹤、跃鱼与流萤。 |
+| [ui/](src/ui/) | `loading.ts` 在游戏模块下载前显示加载进度。`mount.ts` 挂载 Vue 界面，`store.ts` 管理显示状态，`overlay.ts` 更新仪表，`minimap.ts` 绘制舆图，`Folio.vue` 展示对话与手记。 |
+| [assets/](src/assets/) | 存放 GLB 模型、贴图、HDR 天空和素材许可。 |
+
+网页和离线版共用 `page.mjs`，通过 esbuild 将 `loading.ts` 编译成首屏内联脚本，与许可一起注入页面。`vite.config.mjs` 配置网页分包，`build.mjs` 用 esbuild 生成单文件离线版。回归测试集中在 [test/](test/)，由 Node.js 24 直接导入 `.ts` 源码。类型依赖使用 `import type`，只使用可以直接擦除的 TypeScript 语法。
 
 ## 资源与限制
 

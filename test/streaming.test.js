@@ -4,8 +4,8 @@ import * as T from 'three'
 import { ChunkStream } from '../src/core/chunks.ts'
 import { disposeScene } from '../src/core/dispose.ts'
 import { FrameMonitor } from '../src/core/performance.ts'
-import { ground, terrain } from '../src/valley.js'
-import { makeVisitors } from '../src/visitors.js'
+import { ground, terrain } from '../src/world/valley.ts'
+import { makeVisitors } from '../src/npc/visitors.ts'
 
 test('120 m/s dash, immediate reversal and re-entry keep continuous terrain without late builds', () => {
   const scene = new T.Scene(), stream = new ChunkStream(scene)

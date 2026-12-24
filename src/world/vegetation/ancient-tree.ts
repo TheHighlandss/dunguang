@@ -1,0 +1,159 @@
+import type { WorldUniforms } from '../scenery.ts'
+import * as T from 'three'
+import { ancientTree, ground, noise } from '../valley.ts'
+
+// One tapered mesh for the roots, bole and forks. The canopy uses the
+// same cutout texture as the other deciduous trees, in a single draw.
+export function makeAncientTree(scene: T.Scene, uniforms: WorldUniforms, common: string, trees: T.Group) {
+  let seed = 4811
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  const { x, z } = ancientTree
+  const base = ground(x, z)
+  const root = new T.Group()
+  root.position.set(x, base, z)
+  scene.add(root)
+  const point = (x: number, y: number, z: number) => new T.Vector3(x, y, z)
+  const offset = (p: T.Vector3, a: number, r: number, h: number) => point(p.x + r * Math.cos(a), p.y + h, p.z + r * Math.sin(a))
+  const vertices: number[] = [], uv: number[] = [], indices: number[] = []
+  function limb(knots: T.Vector3[], radii: number[], sides: number) {
+    const path = new T.CatmullRomCurve3(knots)
+    const n = (knots.length - 1) * 4
+    const { normals, binormals } = path.computeFrenetFrames(n, false)
+    const length = path.getLength()
+    const start = vertices.length / 3
+    for (let i = 0; i <= n; i++) {
+      const t = i / n
+      const p = path.getPointAt(t)
+      const j = Math.min(Math.floor(i / 4), radii.length - 2)
+      const r = T.MathUtils.lerp(radii[j], radii[j + 1], i / 4 - j)
+      for (let k = 0; k <= sides; k++) {
+        const angle = 2 * Math.PI * k / sides + t * 0.41
+        const w = r * (1 + 0.106 * Math.sin(angle * 5 + t * 2) + 0.11 * noise(k % sides, t * 5))
+        const v = p.clone().addScaledVector(normals[i], w * Math.cos(angle))
+          .addScaledVector(binormals[i], w * Math.sin(angle))
+        vertices.push(v.x, v.y, v.z)
+        uv.push((k / sides) * Math.ceil(radii[0] * 1.8), t * length * 0.27)
+        if (i && k) {
+          const b = start + i * (sides + 1) + k, a = b - sides - 1
+          indices.push(a - 1, a, b, a - 1, b, b - 1)
+        }
+      }
+    }
+    return path
+  }
+  const bole = limb([
+    point(0,-1.6,0), point(-0.8,4,0), point(0.4,11,1.1), point(2.4,17,0),
+    point(-0.4,24,-1.5), point(-1,32,0), point(2.5,40,1.6), point(-1,49,0),
+  ], [5.5,3.62,3.2,2.46,2.1,1.58,0.93,0.2], 26)
+  for (let i = 0; i < 14; i++) {
+    const a = i * 2.4, p = point(0,0,0)
+    const tip = offset(p, a, 7 + random() * 6, -1)
+    tip.y += ground(x + tip.x, z + tip.z) - base
+    limb([point(-0.5,5 + random() * 4,0), offset(p,a,3.1,2.4), offset(p,a + 0.18,5.4,0.27), tip],
+      [1.42,1.14,0.61,0.035], 9)
+  }
+  const clusters = []
+  for (let i = 0; i < 18; i++) {
+    const a = 2.4 * i + random() * 0.37
+    const start = bole.getPointAt(0.17 + i * 0.047)
+    const reach = (26 + random() * 11) * (1 - 0.54 * Math.pow(i / 17, 2))
+    const end = offset(start, a, reach, 10 + random() * 8)
+    const branch = limb([start, offset(start,a - 0.33,reach * 0.28,6.1),
+      offset(start,a + 0.13,reach * 0.56,7), offset(end,a,-reach * 0.16,-3.6), end],
+      [1.7 - i * 0.063,1.02 - i * 0.032,0.76,0.45,0.09], 12)
+    for (let j = 0; j < 6; j++) {
+      const fork = branch.getPointAt(0.38 + j * 0.112)
+      const dir = a + (j % 2 ? -1 : 1) * (0.5 + random() * 1.3)
+      const tip = offset(fork, dir, 3.6 + random() * 6, 2.1 + random() * 5)
+      const elbow = offset(fork, dir + 0.33, 3.2, 2.35)
+      limb([fork, elbow, tip], [0.42,0.26,0.035], 7)
+      clusters.push(tip)
+      for (let k = 0; k < 2; k++) {
+        const offshoot = offset(elbow, dir + (k ? -1.12 : 1.12), 4.1, 1.4 + random() * 3)
+        limb([elbow, offshoot], [0.21,0.03], 5)
+        clusters.push(offshoot)
+      }
+    }
+  }
+  const bark = new T.BufferGeometry()
+  bark.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
+  bark.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+  bark.setIndex(indices)
+  bark.computeVertexNormals()
+  const textures: Record<string, T.Texture> = {}
+  trees.traverse((mesh) => {
+    if (mesh instanceof T.Mesh) textures[mesh.material.name] = mesh.material.map
+  })
+  const wood = new T.ShaderMaterial({
+    side: T.DoubleSide, uniforms: { ...uniforms, bark: { value: textures.bark } },
+    vertexShader: `
+      varying vec3 p, n;
+      varying vec2 tc;
+      void main(){
+        p=(modelMatrix*vec4(position,1.)).xyz;
+        n=normal; tc=uv;
+        gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+      }`,
+    fragmentShader: common + `
+      varying vec3 n;
+      varying vec2 tc;
+      uniform sampler2D bark;
+      void main(){
+        float grain=texture2D(bark,fract(tc)).g;
+        float ridge=fbm(tc*vec2(.55,.09));
+        float side=.46+.66*max(0.,dot(normalize(n),normalize(vec3(.62,.39,-.7))));
+        vec3 col=vec3(.54,.351,.226)*(.2+1.85*grain)*side*(.54+ridge);
+        gl_FragColor=vec4(haze(col,p),1.);
+      }`,
+  })
+  root.add(new T.Mesh(bark,wood))
+  const leaf = new T.ShaderMaterial({
+    side: T.DoubleSide, uniforms: { ...uniforms, leaf: { value: textures.oak } },
+    vertexShader: `
+      varying vec3 p,tint;
+      varying vec2 tc;
+      uniform float time;
+      void main(){
+        tc=uv;
+        vec3 v=(instanceMatrix*vec4(position,1.)).xyz;
+        float wave=sin(v.x*.2+v.z*.133-time*1.73)+.45*sin(time*3.7+v.z*.68);
+        v.xz+=vec2(.23,.12)*wave*uv.y;
+        p=(modelMatrix*vec4(v,1.)).xyz;
+        tint=instanceColor*(.78+.29*uv.y+.042*wave);
+        gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+      }`,
+    fragmentShader: common + `
+      varying vec2 tc;
+      varying vec3 tint;
+      uniform sampler2D leaf;
+      void main(){
+        vec4 tex=texture2D(leaf,tc);
+        if(tex.a<.37)discard;
+        gl_FragColor=vec4(haze(tint*(.31+1.48*tex.g),p),1.);
+      }`,
+  })
+  const leaves = new T.InstancedMesh(new T.PlaneGeometry(1,1), leaf, clusters.length * 62)
+  const dummy = new T.Object3D(), col = new T.Color()
+  let i = 0
+  for (const tip of clusters) {
+    const green = random() * 0.45 + 0.009 * tip.y
+    for (let j = 0; j < 62; j++) {
+      const a = random() * 2 * Math.PI
+      const r = Math.sqrt(random()) * 6.4
+      const h = (random() * 2 - 0.7) * Math.sqrt(42 - r * r) * 0.63
+      dummy.position.copy(offset(tip, a, r, h))
+      dummy.rotation.set(random() * 2.32 - 1.16, a, random() * 2.9 - 1.45, 'YXZ')
+      const size = 3.08 + 3.1 * random()
+      dummy.scale.set(size, size, 1)
+      dummy.updateMatrix()
+      leaves.setMatrixAt(i, dummy.matrix)
+      const light = (0.77 + 0.091 * h + 0.25 * random()) * (0.72 + tip.y * 0.006)
+      col.setRGB(0.105 + 0.58 * green * green, 0.292 + 0.46 * green, 0.139 + green * 0.108).multiplyScalar(light)
+      leaves.setColorAt(i++, col)
+    }
+  }
+  root.add(leaves)
+  return (eye: T.Vector3) => {
+    root.visible = Math.hypot(eye.x - x, eye.z - z) < 785
+  }
+}

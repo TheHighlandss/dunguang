@@ -15,7 +15,7 @@ const travelerBones = {
 export type JointName = keyof typeof travelerBones
 const jointNames = Object.keys(travelerBones) as JointName[]
 
-interface Portrait {
+export interface Portrait {
   cell: number
   position: [number, number, number]
   scale: [number, number, number]
@@ -43,7 +43,7 @@ export const traveler: BodyProfile = {
   scale: 1,
   headCut: 1.568,
   portrait: {
-    cell: 1, position: [-0.006, 1.566, -0.045], scale: [1.1, 1.108, 1.095],
+    cell: 1, position: [-0.006, 1.566, -0.045], scale: [1.125, 1.108, 1.095],
     blink: { period: 4.56, offset: 2.05, duration: 0.114 },
   },
 }
@@ -175,5 +175,8 @@ export function bindHumanoid(body: Group, person: Object3D, profile = traveler) 
     }
     return skinPart(geometry, source.material)
   }
-  return { body, skeleton, joints, mount, skinPart, importPart, portrait: profile.portrait }
+  return { body, skins, skeleton, joints, mount, skinPart, importPart, portrait: profile.portrait }
 }
+
+export type Rig = ReturnType<typeof bindHumanoid>
+export type Joint = Rig['joints'][JointName]

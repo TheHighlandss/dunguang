@@ -1,11 +1,11 @@
 import { MathUtils } from 'three'
-import { dashSpeed } from '../flight.js'
+import { dashDuration, dashSpeed } from '../flight/flight.ts'
 
 const { clamp, damp, lerp, smoothstep } = MathUtils
 
 // A launch, a landing and a ferry visit all supply continuous pose weights.
 // Keep the gameplay objects out of the skeleton, fabric and weapon controllers.
-interface Action {
+export interface Action {
   phase?: string
   court?: object
   stride: number
@@ -43,6 +43,10 @@ export class CharacterMotion {
   lift = 0
   brake = 0
   dash = 0
+  accelerate = 0
+  gather = 0
+  shock = 1
+  recover = 0
   stride = 0
   step = 0
   walk = 0
@@ -64,7 +68,8 @@ export class CharacterMotion {
 
   clear() {
     this.speedBlend = this.bank = this.lift = this.wind = this.dash = this.brake = 0
-    this.boost = 0
+    this.boost = this.accelerate = this.gather = this.recover = 0
+    this.shock = 1
     this.sample(0, 0, true)
   }
 
@@ -76,9 +81,19 @@ export class CharacterMotion {
     const mounted = action?.mounted ?? 1
     const target = clamp(speed / 44, 0, 1) * mounted
     this.speedBlend = damp(this.speedBlend, target, 7.8, dt)
-    const intensity = flight.dashRemaining > 0 ? smoothstep(speed, 18, dashSpeed) : 0
+    const rushing = flight.dashRemaining > 0 && !action
+    const elapsed = dashDuration - flight.dashRemaining
+    const intensity = rushing ? smoothstep(speed, 18, dashSpeed) : 0
+    // Gather before the sword reaches full speed, then cast off one pressure
+    // wave. Brake from the actual pose, including a manually cancelled dash.
+    const gather = rushing ? smoothstep(elapsed, 0, 0.105) * (1 - smoothstep(elapsed, 0.105, 0.32)) : 0
+    this.gather = damp(this.gather, gather, 36, dt)
+    this.shock = rushing ? clamp((elapsed - 0.14) / 0.54, 0, 1) : Math.min(1, this.shock + dt / 0.54)
+    const prevDash = this.dash
     this.dash = damp(this.dash, intensity, 14, dt)
-    this.boost = Math.max(power * this.speedBlend, this.dash)
+    this.recover = action ? 0 : clamp(damp(this.recover, 0, 6, dt) + Math.max(0, prevDash - this.dash), 0, 1)
+    this.accelerate = action ? 0 : power * this.speedBlend
+    this.boost = Math.max(this.accelerate, this.dash)
     const gust = visit
       ? 0.12 * visit.walk + 0.25 * visit.run + 0.28 * visit.leap
       : launch
@@ -116,7 +131,7 @@ export class CharacterMotion {
     this.overFloor = !!action?.court
     this.contact = !!action && action.phase !== 'landing' && this.sword === 1 && this.mounted < 1
     this.glide = smoothstep(this.wind, 0, 0.76)
-    this.clothWind = this.wind + 0.22 * this.dash
+    this.clothWind = this.wind + 0.12 * this.accelerate + 0.28 * this.dash + 0.18 * this.recover
     this.bladeWind = action ? Math.max(this.wind, 1 - this.mounted) : this.wind
     this.trail = action ? Math.max(this.wind * this.mounted, this.sword * (1 - action.follow)) : this.wind
     return this

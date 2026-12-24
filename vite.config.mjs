@@ -28,7 +28,7 @@ export default defineConfig({
     name: 'valley-loading-screen',
     transformIndexHtml: {
       order: 'pre',
-      handler: (html) => gamePage(html, `<script type="module">valleyLoad.start(() => import('./game.js'))</script>`),
+      handler: (html) => gamePage(html, `<script type="module">valleyLoad.start(() => import('./game.ts'))</script>`),
     },
   }],
 })

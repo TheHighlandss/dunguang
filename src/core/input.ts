@@ -1,4 +1,4 @@
-import { Cruise } from '../cruise.js'
+import { Cruise } from '../flight/cruise.ts'
 
 const axis = (value: number) => Math.abs(value) > 0.13 ? value : 0
 const clamp = (value: number) => Math.max(-1, Math.min(1, value))
@@ -39,3 +39,5 @@ export class MovementInput {
     }
   }
 }
+
+export type FlightInput = ReturnType<MovementInput['read']>

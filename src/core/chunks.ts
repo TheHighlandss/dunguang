@@ -9,7 +9,7 @@ const maxBuilds = 4
 const budgetMs = 1.25
 const empty = new BufferGeometry()
 
-type Tile = {
+export type Tile = {
   mesh: Mesh
   focus?: Vector3
   fallback?: Mesh

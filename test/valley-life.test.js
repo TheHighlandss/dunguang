@@ -1,11 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Vector3 } from 'three'
-import { dayLength, makeBulletins, weatherAt } from '../src/almanac.js'
-import { arrivalTime, ferryPeriod, legTime, newcomers, passengers, stopTime } from '../src/ferry.js'
-import { residentPaths } from '../src/disciples.js'
-import { makeDialogue } from '../src/dialogue.js'
-import { Cruise } from '../src/cruise.js'
+import { dayLength, makeBulletins, weatherAt } from '../src/world/environment/almanac.ts'
+import { arrivalTime, ferryPeriod, legTime, newcomers, passengers, stopTime } from '../src/ferry/ferry.ts'
+import { residentPaths } from '../src/npc/disciples.ts'
+import { makeDialogue } from '../src/npc/dialogue.ts'
+import { Cruise } from '../src/flight/cruise.ts'
 
 test('a single W, reverse and reset never start cruise, and a stop tap is consumed', () => {
   const cruise = new Cruise()

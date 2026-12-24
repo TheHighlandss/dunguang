@@ -4,7 +4,7 @@ import { parse, compileScript } from 'vue/compiler-sfc'
 import { basename } from 'node:path'
 import { readFile, writeFile } from 'node:fs/promises'
 const { outputFiles } = await build({
-  entryPoints: ['src/game.js'],
+  entryPoints: ['src/game.ts'],
   bundle: true,
   format: 'esm',
   charset: 'ascii',

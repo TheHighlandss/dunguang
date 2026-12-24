@@ -4,9 +4,9 @@ import { createPinia } from 'pinia'
 import { effect, isReactive, stop } from 'vue'
 import { createGameChannel } from '../src/core/channel.ts'
 import { hudBuffer, useGameUI } from '../src/ui/store.ts'
-import { makeFolio } from '../src/folio.js'
-import { residentPaths } from '../src/disciples.js'
-import { Tales, chenGift } from '../src/tales.js'
+import { makeFolio } from '../src/story/folio.ts'
+import { residentPaths } from '../src/npc/disciples.ts'
+import { Tales, chenGift } from '../src/story/tales.ts'
 
 test('steady frames produce no reactive work and gauges do not invalidate menus', () => {
   const ui = useGameUI(createPinia())
