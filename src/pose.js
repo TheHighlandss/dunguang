@@ -1,37 +1,16 @@
 import * as T from 'three'
+import { bindHumanoid } from './character/rig.ts'
+import { CharacterMotion } from './character/motion.ts'
 
 const { sin, cos } = Math
 const vec = (...args) => new T.Vector3(...args)
 
 // All targets are in sword space. Convert a change in orientation there into
 // the joint's local bind frame, compensating for its animated parent.
-export function fitRig(body, person) {
-  person.rotation.y = Math.PI
-  person.position.set(-0.008, 0.036, -0.04)
-  body.add(person)
-  body.updateMatrixWorld(true)
-  let rig
-  person.traverse((node) => {
-    if (node.isSkinnedMesh) {
-      node.frustumCulled = false
-      rig = node.skeleton
-    }
-  })
-  const bones = rig.bones
-  const skeleton = new T.Skeleton(bones)
-  const joints = {}
-  for (const [index, bone] of bones.entries()) {
-    const parent = bone.parent.getWorldQuaternion(new T.Quaternion())
-    joints[bone.name] = {
-      bone,
-      index,
-      origin: bone.getWorldPosition(vec()),
-      parent,
-      inv: parent.clone().invert(),
-      bind: bone.quaternion.clone(),
-      delta: new T.Quaternion(),
-    }
-  }
+export function fitRig(body, person, profile) {
+  const rig = bindHumanoid(body, person, profile)
+  const { joints } = rig
+  const motion = new CharacterMotion()
   const hips = joints.Hips,
     origin = hips.bone.position.clone()
   const hipScale = 1 / hips.bone.parent.getWorldScale(vec()).y
@@ -90,18 +69,15 @@ export function fitRig(body, person) {
     const rushArm = guard ? vec(0.108, -0.203, 0.105) : vec(-0.105, -0.145, -0.165)
     const rushElbow = guard ? vec(0.09, -0.18, 0.157) : vec(0.054, 0.025, -0.24)
     const rushHand = guard ? vec(0.061, -0.118, 0.132) : vec(0.036, 0.032, -0.17)
-    limbs.push((t, wind, bank, chest, hip, lift, brake, dash, launch) => {
+    limbs.push((chest, hip) => {
+      const { time: t, wind, bank, lift, brake, dash, walk, run, leap, glide } = motion
       // The outside arm opens for balance. Keep the elbow soft, with one
       // palm leading and the other following the turn.
       const s = side,
         outside = -bank * s
-      const stride = launch ? s * sin(launch.stride) : 0
-      const walk = launch?.walk ?? 0
-      const run = launch?.run ?? 0
-      const leap = launch?.leap ?? 0
-      const reachBag = guard ? 0 : launch?.reach ?? 0
+      const stride = s * motion.step
+      const reachBag = guard ? 0 : motion.reach
       const wave = 0.012 * sin(t * 1.64 + s) + 0.006 * cos(2.42 * t + s)
-      const glide = T.MathUtils.smoothstep(wind, 0, 0.76)
       const spread = T.MathUtils.smoothstep(wind + 0.09 * brake, 0, guard ? 0.61 : 0.78)
       const reach = 0.181 + 0.032 * outside + 0.034 * brake - 0.041 * wind
       const height = 0.041 * outside + 0.063 * lift + 0.038 * brake + wave - 0.013 * s
@@ -136,8 +112,8 @@ export function fitRig(body, person) {
 
       // Alternate stance and heel lift. Pull the ankles in over the blade
       // before contact so both feet stay planted through the landing.
-      const loose = launch ? 1 - launch.sword : 0
-      const swing = launch ? Math.max(0, -s * cos(launch.stride)) : 0
+      const loose = 1 - motion.sword
+      const swing = Math.max(0, -s * cos(motion.stride))
       const heel = swing * (run + 0.46 * walk)
       const step = walk * stride * (0.312 + 0.099 * wind)
       ankle.set(
@@ -170,11 +146,9 @@ export function fitRig(body, person) {
       sole(direction.set(s * 0.011, -0.087 - 0.085 * heel - 0.05 * leap, -0.1 + 0.071 * heel), kneeQ)
     })
   }
-  function animate(t, bank, wind, lift, brake, dash = 0, launch) {
-    const run = launch?.run ?? 0
-    const impact = launch?.impact ?? 0
-    const walk = launch?.walk ?? 0
-    const swing = launch ? sin(launch.stride) * (run + 0.44 * walk) : 0
+  function applyPose() {
+    const { time: t, bank, wind, lift, brake, dash, run, impact, walk } = motion
+    const swing = motion.step * (run + 0.44 * walk)
     const breath = sin(t * 1.82) + 0.31 * sin(t * 2.46)
     offset.set(
       -0.009 + 0.014 * sin(t * 0.94) + 0.047 * bank,
@@ -183,8 +157,8 @@ export function fitRig(body, person) {
     )
     offset.y -= run * 0.095 - swing * swing * 0.061 + 0.17 * impact
     if (walk) {
-      offset.x += 0.028 * walk * cos(launch.stride)
-      offset.y -= walk * (0.025 + 0.021 * sin(launch.stride) ** 2)
+      offset.x += 0.028 * walk * cos(motion.stride)
+      offset.y -= walk * (0.025 + 0.021 * motion.step ** 2)
     }
     offset.z -= run * 0.041 + 0.07 * impact
     hips.bone.position.copy(offset).applyQuaternion(hips.inv).multiplyScalar(hipScale).add(origin)
@@ -203,17 +177,26 @@ export function fitRig(body, person) {
       0.33 * impact
     const twist = 0.21 + 0.135 * wind - 0.31 * bank + 0.043 * sin(t * 1.07) + 0.26 * swing
     const lean = 0.025 * cos(t * 1.22) - 0.073 * bank
-    const waist = rotate(joints.Spine02, angle(0.45 * bend, 0.12 * twist, 0.32 * lean), hip)
-    const middle = rotate(joints.Spine01, angle(0.79 * bend, 0.6 * twist, 0.7 * lean), waist)
-    const chest = rotate(joints.Spine, angle(bend, twist, lean), middle)
+    const waist = rotate(joints.LowerSpine, angle(0.45 * bend, 0.12 * twist, 0.32 * lean), hip)
+    const middle = rotate(joints.UpperSpine, angle(0.79 * bend, 0.6 * twist, 0.7 * lean), waist)
+    const chest = rotate(joints.Chest, angle(bend, twist, lean), middle)
     const look = 0.175 * sin(t * 0.69) * cos(t * 0.32) - 0.51 * bank
-    const neck = rotate(joints.neck, angle(bend * 0.56, 0.5 * (look + twist), lean * 0.85), chest)
+    const neck = rotate(joints.Neck, angle(bend * 0.56, 0.5 * (look + twist), lean * 0.85), chest)
     rotate(
       joints.Head,
       angle(0.25 * bend + 0.095 * dash + 0.038 * cos(t * 1.41) + lift * 0.17, look, 0.44 * lean),
       neck
     )
-    for (const limb of limbs) limb(t, wind, bank, chest, hip, lift, brake, dash, launch)
+    for (const limb of limbs) limb(chest, hip)
   }
-  return { skeleton, joints, animate }
+  function animate(t, bank, wind, lift, brake, dash = 0, action, dt = 0, reset = false) {
+    motion.bank = bank
+    motion.wind = wind
+    motion.lift = lift
+    motion.brake = brake
+    motion.dash = dash
+    motion.sample(t, dt, reset, action)
+    applyPose()
+  }
+  return { ...rig, motion, applyPose, animate }
 }

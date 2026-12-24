@@ -79,11 +79,36 @@ test('each ending relocates the same apprentice after departure and permits a re
   }
 })
 
+test('Chen only offers her robe on foot among the flowers and never after accepting it', () => {
+  const original = { stage: 'exam', found: ['tree'], companion: false, revisited: false }
+  const tales = new Tales(residentPaths(), original)
+  assert.equal(tales.robe, false)
+  const flight = new Flight()
+  flight.position.copy(tales.chen.point).setY(glade.y + 20)
+  assert.equal(tales.nearChen(flight), false)
+  assert.ok(flight.toggleSword())
+  assert.equal(tales.nearChen(flight), false)
+  flight.update(4, still)
+  assert.ok(tales.nearChen(flight))
+  assert.equal(tales.nearby(flight), false)
+  const resumed = new Tales(residentPaths(), tales.snapshot())
+  assert.ok(resumed.nearChen(flight))
+  resumed.robe = true
+  assert.equal(resumed.nearChen(flight), false)
+  assert.deepEqual(resumed.snapshot(), { ...original, robe: true })
+  const restored = new Tales(residentPaths(), JSON.parse(JSON.stringify(resumed.snapshot())))
+  assert.equal(restored.nearChen(flight), false)
+  assert.equal(restored.actor.site, herbs)
+  flight.position.x += 10
+  assert.equal(tales.nearChen(flight), false)
+})
+
 test('incomplete or invalid records never unlock unknown chapters or rumors', () => {
-  for (const data of [null, {}, { stage: 'toString', found: 'spring' }, { stage: ['garden'], found: ['sun'] }]) {
+  for (const data of [null, {}, { stage: 'toString', found: 'spring', robe: 'true' }, { stage: ['garden'], found: ['sun'] }]) {
     const tales = new Tales(residentPaths(), data)
     assert.equal(tales.stage, 'letter')
     assert.equal(tales.found.size, 0)
+    assert.equal(tales.robe, false)
   }
 })
 

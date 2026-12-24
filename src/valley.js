@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { ChunkStream } from './core/chunks.ts'
 
 export const boundary = 1220
 export const ceiling = 430
@@ -13,6 +14,7 @@ export const mainHall = { x: -158, z: -498, y: 110, width: 81, depth: 69, angle:
 // the rim use the same centre so the whole plateau is walkable.
 export const glade = { x: 710, z: -212, y: 236, width: 155, depth: 128, angle: 0 }
 export const ancientTree = { x: glade.x - 40, z: glade.z - 6, radius: 38 }
+export const flowerPatch = { x: glade.x - 8, z: glade.z + 27 }
 export const falls = { x: -884, z: -117, y: 128 }
 export function gladeRadius(x, z) {
   const u = (x - ancientTree.x) / glade.width, v = (z - ancientTree.z) / glade.depth
@@ -419,7 +421,7 @@ function bakeClearance() {
     }
 }
 
-export function terrain(scene, material) {
+export function terrain(scene, material, chunks = new ChunkStream(scene)) {
   for (let j = 0; j <= count; j++)
     for (let i = 0; i <= count; i++) heights[at(i, j)] = elevation(i * step - edge, j * step - edge)
 
@@ -442,7 +444,7 @@ export function terrain(scene, material) {
     }
   // Distant patches share a coarser triangulation. Retain every boundary
   // vertex so two neighbours at different detail levels never split apart.
-  const chunk = 64, patches = [], coarse = []
+  const chunk = 64, coarse = []
   const vertex = (x, z) => z * (chunk + 1) + x
   for (let z = 0; z < chunk; z += 4) {
     for (let x = 0; x < chunk; x += 4) {
@@ -457,30 +459,65 @@ export function terrain(scene, material) {
       }
     }
   }
-  const far = new T.Uint16BufferAttribute(coarse, 1)
-  let near
+  const vertices = [...new Set(coarse)]
+  const stride = chunk + 1
+  const remap = new Uint16Array(stride * stride)
+  vertices.forEach((v, i) => { remap[v] = i })
+  const far = new T.Uint16BufferAttribute(coarse.map(v => remap[v]), 1)
+  const near = new T.PlaneGeometry(1, 1, chunk, chunk).index.array
+  const size = stride * stride
+  const noFlowers = new Float32Array(size)
+  function surface(x, z, geo = new T.BufferGeometry()) {
+    if (!geo.index) {
+      // Share immutable CPU indices only. Each streamed GPU buffer is disposable.
+      geo.setIndex(new T.BufferAttribute(near, 1))
+      geo.setAttribute('position', new T.BufferAttribute(new Float32Array(size * 3), 3))
+      geo.setAttribute('lit', new T.BufferAttribute(new Float32Array(size), 1))
+    }
+    const { position, lit } = geo.attributes
+    for (let v = 0; v < size; v++) {
+      const i = x + v % stride, j = z + Math.floor(v / stride)
+      const k = at(i, j)
+      position.setXYZ(v, i * step - edge, heights[k], j * step - edge)
+      lit.setX(v, light[k])
+    }
+    return geo
+  }
+  // Both levels use the original full-resolution normals. Bake them with the
+  // lighting so a sprint never has to recompute thousands of face normals.
+  const scratch = new T.BufferGeometry()
   for (let z = 0; z < count; z += chunk)
     for (let x = 0; x < count; x += chunk) {
-      const geo = new T.PlaneGeometry(chunk * step, chunk * step, chunk, chunk).rotateX(-Math.PI / 2)
-      const pos = geo.attributes.position,
-        shadow = [], flowers = []
-      for (let v = 0; v < pos.count; v++) {
-        const i = x + (v % (chunk + 1)),
-          j = z + Math.floor(v / (chunk + 1))
-        const k = at(i, j)
-        const px = i * step - edge, pz = j * step - edge
-        pos.setXYZ(v, px, heights[k], pz)
-        const nearGlade = Math.abs(px - ancientTree.x) < 240 && Math.abs(pz - ancientTree.z) < 200
-        flowers.push(nearGlade ? 1 - T.MathUtils.smoothstep(gladeRadius(px, pz), 0.84, 1.02) : 0)
-        shadow.push(light[k])
+      surface(x, z, scratch)
+      scratch.computeVertexNormals()
+      scratch.computeBoundingSphere()
+      const { normal, position } = scratch.attributes
+      const normals = normal.array.slice()
+      let flowers = noFlowers
+      for (let v = 0; v < size; v++) {
+        const px = position.getX(v), pz = position.getZ(v)
+        if (Math.abs(px - ancientTree.x) >= 240 || Math.abs(pz - ancientTree.z) >= 200) continue
+        if (flowers === noFlowers) flowers = new Float32Array(size)
+        flowers[v] = 1 - T.MathUtils.smoothstep(gladeRadius(px, pz), 0.84, 1.02)
       }
-      geo.setAttribute('lit', new T.Float32BufferAttribute(shadow, 1))
-      geo.setAttribute('flowerCover', new T.Float32BufferAttribute(flowers, 1))
-      geo.computeVertexNormals()
-      near ??= geo.index
-      geo.computeBoundingSphere()
-      patches.push(geo)
-      scene.add(new T.Mesh(geo, material))
+      scratch.setAttribute('flowerCover', new T.BufferAttribute(flowers, 1))
+      const geo = new T.BufferGeometry().setIndex(far)
+      for (const [name, src] of Object.entries(scratch.attributes)) {
+        const dst = new T.BufferAttribute(new Float32Array(vertices.length * src.itemSize), src.itemSize)
+        for (let i = 0; i < vertices.length; i++) dst.copyAt(i, src, vertices[i])
+        geo.setAttribute(name, dst)
+      }
+      geo.boundingSphere = scratch.boundingSphere.clone()
+      const fallback = new T.Mesh(geo, material)
+      fallback.matrixAutoUpdate = false
+      scene.add(fallback)
+      chunks.add(material, geo.boundingSphere.center, 590, () => {
+        const detail = surface(x, z)
+        detail.setAttribute('normal', new T.BufferAttribute(normals, 3))
+        detail.setAttribute('flowerCover', new T.BufferAttribute(flowers, 1))
+        detail.boundingSphere = geo.boundingSphere
+        return detail
+      }, { fallback })
     }
   // Enclose the playable basin with three separate bands of distant ridges.
   for (let row = 0; row < 3; row++) {
@@ -515,11 +552,5 @@ export function terrain(scene, material) {
   const map = new T.DataTexture(new Uint8Array(bytes.buffer), count + 1, count + 1, T.RGFormat)
   map.magFilter = map.minFilter = T.LinearFilter
   map.needsUpdate = true
-  function update(eye) {
-    for (const geo of patches) {
-      const close = eye.distanceToSquared(geo.boundingSphere.center) < 590 ** 2
-      geo.setIndex(close ? near : far)
-    }
-  }
-  return { map, update, width: edge * 2, lightAt: (x, z) => light[at(Math.round(index(x)), Math.round(index(z)))] }
+  return { map, width: edge * 2, lightAt: (x, z) => light[at(Math.round(index(x)), Math.round(index(z)))] }
 }

@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { meadow, glade, gladeRadius, ancientTree, ground, fieldPoint, noise } from './valley.js'
+import { meadow, glade, gladeRadius, ancientTree, flowerPatch, ground, fieldPoint, noise } from './valley.js'
 
 // One cutout atlas for several clusters of fine grass, wild chrysanthemums
 // and seed heads. It is painted at load time, not redrawn when the wind blows.
@@ -85,7 +85,91 @@ function paintFlowers(random) {
   return texture
 }
 
-export function makeMeadow(scene, { time, rider, weather }) {
+// Close to the gathering spot individual petals catch the light even from above.
+// The rest of the plateau keeps its cheaper, camera-facing flower clusters.
+function makeBlossoms(random, time, weather) {
+  const position = [],
+    tint = [],
+    indices = []
+  function vertex(x, y, z, r, g, b) {
+    position.push(x, y, z)
+    tint.push(r, g, b)
+  }
+  for (let k = 0; k < 15; k++) {
+    const a = (k * Math.PI * 2) / 15
+    const i = position.length / 3
+    const rise = 0.009 + 0.013 * random()
+    for (const [r, w, h, light] of [
+      [0.008, 0, 0, 0.62],
+      [0.033, -0.008, 0.003, 0.94],
+      [0.033, 0.008, 0.003, 0.88],
+      [0.046, -0.005, rise, 1],
+      [0.047, 0.005, rise, 1],
+    ]) {
+      vertex(
+        r * Math.cos(a) - w * Math.sin(a),
+        h,
+        r * Math.sin(a) + w * Math.cos(a),
+        light,
+        light,
+        light ** 1.6 * 0.95
+      )
+    }
+    indices.push(i, i + 1, i + 2, i + 1, i + 2, i + 3, i + 2, i + 3, i + 4)
+  }
+  const center = position.length / 3
+  vertex(0, 0.013, 0, 0.99, 0.76, 0.18)
+  for (let i = 0; i < 12; i++) {
+    const a = (i * Math.PI) / 6
+    vertex(0.016 * Math.sin(a), 0.001, 0.016 * Math.cos(a), 0.82, 0.48, 0.06)
+    indices.push(center, center + i + 1, center + 1 + ((i + 1) % 12))
+  }
+  const base = position.length / 3
+  for (const w of [-0.002, 0.002]) {
+    vertex(w, 0, 0, 0.54, 0.56, 0.18)
+    vertex(w, -0.85, 0, 0.19, 0.26, 0.08)
+  }
+  indices.push(base, base + 1, base + 2, base + 1, base + 2, base + 3)
+  const g = new T.BufferGeometry()
+  g.setAttribute('position', new T.Float32BufferAttribute(position, 3))
+  g.setAttribute('tint', new T.Float32BufferAttribute(tint, 3))
+  g.setIndex(indices)
+  const mat = new T.ShaderMaterial({
+    uniforms: { time, weather },
+    side: T.DoubleSide,
+    vertexShader: `
+      uniform vec4 weather;
+      uniform float time;
+      attribute vec3 tint;
+      varying vec3 petal;
+      void main(){
+        vec3 p=(instanceMatrix*vec4(position,1.)).xyz;
+        float breeze=sin(.84*p.x+.42*p.z-time*1.67);
+        p.x+=.046*breeze*smoothstep(-.79,0.,position.y);
+        petal=tint*(.92+.14*breeze+.07*cos(p.z*16.))*(1.-weather.w*.23-weather.z*vec3(.58,.5,.26));
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+      }`,
+    fragmentShader: `
+      varying vec3 petal;
+      void main(){gl_FragColor=vec4(petal,1.);}`,
+  })
+  const flowers = new T.InstancedMesh(g, mat, 1800)
+  const stem = new T.Object3D()
+  for (let i = 0; i < flowers.count; i++) {
+    const angle = random() * Math.PI * 2,
+      r = 0.49 + random() * 4.6
+    const x = flowerPatch.x + Math.sin(angle) * r,
+      z = flowerPatch.z + Math.cos(angle) * r
+    stem.position.set(x, ground(x, z) + 0.53 + random() * 0.32, z)
+    stem.rotation.set((random() - 0.5) * 0.83, angle, (random() - 0.5) * 0.78)
+    stem.scale.setScalar(0.85 + random() * 0.63)
+    stem.updateMatrix()
+    flowers.setMatrixAt(i, stem.matrix)
+  }
+  return flowers
+}
+
+export function makeMeadow(scene, { time, rider, weather }, chunks) {
   let seed = 70231
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
   const p = new T.Vector3()
@@ -119,14 +203,22 @@ export function makeMeadow(scene, { time, rider, weather }) {
       details.push(kind, random(), patch, field ? i / count : -1)
     }
     if (!anchors.length) return
-    const g = new T.InstancedBufferGeometry()
-    g.setAttribute('position', new T.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, -0.5, 1, 0, 0.5, 1, 0], 3))
-    g.setAttribute('cluster', new T.InstancedBufferAttribute(new Float32Array(anchors), 4))
-    g.setAttribute('variant', new T.InstancedBufferAttribute(new Float32Array(details), 4))
-    g.setIndex([0, 1, 2, 2, 1, 3])
-    g.instanceCount = anchors.length / 4
-    g.boundingSphere = new T.Sphere(new T.Vector3(site.x + cx, site.y, site.z + cz), Math.hypot(w, d) + 4)
-    const mesh = new T.Mesh(g, material)
+    // Keep the original seeded distribution. Crossing the valley must never
+    // repeat the per-flower noise and terrain sampling on the flight thread.
+    const cluster = new Float32Array(anchors), variant = new Float32Array(details)
+    const sphere = new T.Sphere(new T.Vector3(site.x + cx, site.y, site.z + cz), Math.hypot(w, d) + 4)
+    function build() {
+      const g = new T.InstancedBufferGeometry()
+      g.setAttribute('position', new T.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, -0.5, 1, 0, 0.5, 1, 0], 3))
+      g.setAttribute('cluster', new T.InstancedBufferAttribute(cluster, 4))
+      g.setAttribute('variant', new T.InstancedBufferAttribute(variant, 4))
+      g.setIndex([0, 1, 2, 2, 1, 3])
+      g.instanceCount = cluster.length / 4
+      g.boundingSphere = sphere
+      return g
+    }
+    if (field) return chunks.add(material, sphere.center, sphere.radius + 207, build, { focus: rider.value })
+    const mesh = new T.Mesh(build(), material)
     scene.add(mesh)
     return mesh
   }
@@ -229,13 +321,16 @@ export function makeMeadow(scene, { time, rider, weather }) {
     })
   )
   scene.add(drifting)
+  const blossoms = makeBlossoms(random, time, weather)
+  scene.add(blossoms)
   return () => {
+    blossoms.visible = Math.abs(rider.value.x - flowerPatch.x) < 22 && Math.abs(rider.value.z - flowerPatch.z) < 22 &&
+      Math.abs(rider.value.y - glade.y) < 16
     grass.visible = rider.value.distanceToSquared(meadow) < 235 ** 2
-    for (const mesh of flowers) {
-      const g = mesh.geometry
-      const d = rider.value.distanceTo(g.boundingSphere.center) - g.boundingSphere.radius - 10
-      mesh.visible = d < 197
-      if (mesh.visible) g.instanceCount = Math.min(g.attributes.cluster.count, d < 46 ? 5600 : d < 93 ? 1064 : 224)
+    for (const { mesh, gap } of flowers) {
+      if (gap >= 0) continue
+      const g = mesh.geometry, d = gap + 197
+      g.instanceCount = Math.min(g.attributes.cluster.count, d < 46 ? 5600 : d < 93 ? 1064 : 224)
     }
     drifting.visible = rider.value.distanceToSquared(glade) < 257 ** 2
   }

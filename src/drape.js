@@ -59,7 +59,7 @@ export function makeGuide(length, side, phase, drag, stiffness) {
 
 // One draw for all locks, flyaways and silk ribbons. Several tapered strands
 // share a guide, so the hair moves in coherent clumps without a bone per strand.
-function strandMesh(guides, clock) {
+function strandMesh(guides, clock, wardrobe) {
   const position = [],
     profile = [],
     progress = [],
@@ -89,7 +89,7 @@ function strandMesh(guides, clock) {
       strand(id, 0.012, 0.98, p + 1.68, 0, 0.016)
       for (let i = 0; i < 3; i++)
         strand(id, 0.0035, 0.84 + 0.145 * cos(i + p), p + 2.17 * i, 0, 0.032 * sin(7 * i + p))
-    } else strand(id, guide.type === 1 ? 0.081 : 0.018, 1, id, guide.type, 0)
+    } else strand(id, guide.type === 3 ? 0.17 : guide.type === 1 ? 0.081 : 0.018, 1, id, guide.type, 0)
   }
   const geometry = new T.BufferGeometry()
   geometry.setAttribute('position', new T.Float32BufferAttribute(position, 3))
@@ -98,12 +98,12 @@ function strandMesh(guides, clock) {
   geometry.setIndex(indices)
   const material = new T.ShaderMaterial({
     side: T.DoubleSide,
-    uniforms: { paths: { value: paths }, clock },
+    uniforms: { paths: { value: paths }, clock, reward: wardrobe.reward, scarf: wardrobe.scarf, silverTrim: wardrobe.trim },
     vertexShader: `
       attribute vec4 profile;
       attribute float progress;
       uniform vec3 paths[${paths.length}];
-      uniform float clock;
+      uniform float clock,scarf;
       varying vec3 tangent,eye,n;
       varying vec4 strand;
       void main(){
@@ -124,6 +124,7 @@ function strandMesh(guides, clock) {
         vec3 face=normalize(cross(axis,width));
         float taper=hair?pow(max(.001,1.-u*u),.74):1.-.24*u*u;
         float w=profile.x*taper;
+        if(profile.z>2.5)w*=scarf*(1.-.95*smoothstep(.85,1.,u));
         float split=profile.w*(.57+u)+u*(hair?.026:.047)*ripple;
         p+=width*(w*b+split)+face*(w*(.25-b*b)*.74+u*profile.w*cos(phase+u*6.));
         n=normalMatrix*normalize(face+width*b*1.62);
@@ -134,6 +135,7 @@ function strandMesh(guides, clock) {
         gl_Position=projectionMatrix*view;
       }`,
     fragmentShader: `
+      uniform float reward,silverTrim;
       varying vec3 tangent,eye,n;
       varying vec4 strand;
       void main(){
@@ -156,9 +158,10 @@ function strandMesh(guides, clock) {
           hair+=vec3(.26,.205,.15)*edge*(.46+diff);
           gl_FragColor=vec4(hair,1.);
         }else{
-          vec3 cloth=mix(vec3(.152,.276,.339),vec3(.225,.36,.41),strand.w-1.);
+          vec3 cloth=mix(vec3(.43,.23,.09),vec3(.046,.32,.33),reward);
+          if(strand.w>2.5)cloth=mix(vec3(1.,1.15,1.22),vec3(.24,.61,.67),.86*y);
           float border=smoothstep(.36,.45,abs(x))*(1.-smoothstep(.46,.5,abs(x)));
-          cloth=mix(cloth,vec3(.71,.63,.44),border*.84);
+          cloth=mix(cloth,mix(vec3(.86,.71,.44),vec3(.62,.88,.86),silverTrim),border*.84);
           gl_FragColor=vec4(cloth*(.65+.53*diff+normal.y*.22+.031*thread)+edge*.196,1.);
         }
       }`,
@@ -168,7 +171,7 @@ function strandMesh(guides, clock) {
   return mesh
 }
 
-export function drape(body, head, waist, chest) {
+export function drape(body, head, waist, chest, wardrobe) {
   const clock = { value: 0 },
     guides = []
   function addGuide(joint, anchor, type, length, side, phase, drag, stiffness) {
@@ -191,9 +194,10 @@ export function drape(body, head, waist, chest) {
   for (const s of [-1, 1]) {
     addGuide(head, new T.Vector3(0.048 * s, 1.824, 0.066), 2, 0.686 + s * 0.069, 0.293 * s, s * 1.5, 2.54, 27)
     addGuide(waist, new T.Vector3(0.15 * s, 1.072, 0.101), 1, 0.954 + s * 0.065, 0.434 * s, s * 1.24, 2.51, 20)
+    addGuide(chest, new T.Vector3(0.166 * s, 1.456, 0.145), 3, 1.21 + s * 0.15, 0.35 * s, s * 1.79, 2.75, 20)
     skirts.push(makeGuide(0.83, 0.062 * s, s * 0.93, 1.91, 20))
   }
-  const mesh = strandMesh(guides, clock)
+  const mesh = strandMesh(guides, clock, wardrobe)
   body.add(mesh)
   const inv = new T.Matrix4(),
     back = new T.Vector3(),
@@ -208,12 +212,12 @@ export function drape(body, head, waist, chest) {
     chest.updateWorldMatrix(true, false)
     waist.updateWorldMatrix(true, false)
     inv.copy(body.matrixWorld).invert()
-    back.set(0, 1.407, 0.18).applyMatrix4(chest.matrixWorld).applyMatrix4(inv)
+    back.set(0, 1.407, 0.225).applyMatrix4(chest.matrixWorld).applyMatrix4(inv)
     lower.set(0, 1.097, 0.195).applyMatrix4(waist.matrixWorld).applyMatrix4(inv)
     for (const g of guides) {
       g.points[0].copy(g.anchor).applyMatrix4(g.joint.matrixWorld).applyMatrix4(inv)
       g.advance(dt, wind, bank, lift, brake, elapsed, reset)
-      if (g.type !== 1) {
+      if (g.type === 0 || g.type === 2) {
         // Keep the hair outside the nape and upper back during braking.
         for (let i = 1; i <= segments; i++) {
           const p = g.points[i]

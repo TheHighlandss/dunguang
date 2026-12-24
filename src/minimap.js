@@ -33,23 +33,15 @@ function relief() {
   return tile
 }
 
-export function makeMap(button, places) {
+export function makeMap(canvas, places) {
   const tile = relief()
-  const canvas = button.querySelector('canvas')
   const ctx = canvas.getContext('2d')
   const ship = new Object3D()
-  let expanded = false, last = -1
-  function toggle() {
-    expanded = !expanded
-    button.setAttribute('aria-expanded', String(expanded))
-    button.title = button.ariaLabel = expanded ? '收起舆图 (M)' : '查看黄枫谷全图 (M)'
-    last = -1
-  }
-  button.onclick = toggle
-  function draw(time, player, yaw, errand) {
-    if (time - last < 0.075) return
-    last = time
+  let last = -1
+  function draw(time, player, yaw, errand, expanded) {
     const r = expanded ? 240 : 84
+    if (time - last < 0.075 && canvas.width === 4 * r) return
+    last = time
     const scale = (r - 6) / (expanded ? boundary + 45 : 358)
     const ox = expanded ? 0 : player.x
     const oz = expanded ? 0 : player.z
@@ -141,5 +133,5 @@ export function makeMap(button, places) {
     ctx.stroke()
     ctx.fill()
   }
-  return { toggle, draw }
+  return { draw }
 }

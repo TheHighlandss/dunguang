@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <title>遁光 · 黄枫谷</title>
 <style>
@@ -19,7 +20,7 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin
 #shade{background:linear-gradient(180deg,#051d315c 0%,#091f2d00 19%,transparent 70%,#001522a6 100%),radial-gradient(ellipse at center,transparent 48%,#001e312e)}
 #rush{opacity:0;background:radial-gradient(ellipse,transparent 52%,#6ce3d834 74%,#adffdf96)}
 #loading{position:fixed;inset:0;z-index:2;overflow:hidden;background:radial-gradient(ellipse at 74% 42%,#ffe4ae80,transparent 41%),linear-gradient(#113340 0%,#497075 34%,#ddccb0 64%,#446467 83%,#102d35);font-family:var(--kai)}
-#loading:not([hidden])~#hud{visibility:hidden}
+#loading:not([hidden])~#ui #hud{visibility:hidden}
 #loadHills{position:absolute;left:50%;top:-4%;transform:translateX(-50%);width:max(100%,95vh);height:104%;stroke:none}
 #loadSun{position:absolute;left:73%;top:36%;width:clamp(35px,7vmin,94px);aspect-ratio:1;border-radius:50%;background:linear-gradient(#ffedc9,#ffe6bd44);box-shadow:0 0 34px #ffe9b149,0 0 120px 36px #ffdfa22e}
 #loadHills .mist{fill:url(#lowMist);filter:blur(12px)}
@@ -42,6 +43,9 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin
 @media(max-width:540px){#loadSun{top:40%}#loadName{top:28%}#loadInfo{letter-spacing:.05em}}
 @media(prefers-reduced-motion:reduce){#loadBar i{transition:none}}
 #hud{text-shadow:0 1px 5px #123344ac}
+#performance{position:absolute;left:var(--edge);top:calc(4.2% + 58px);padding:9px 13px;border-left:2px solid var(--jade);background:#061e26d9;font:12px/1.65 ui-monospace,monospace;color:var(--paper);text-shadow:none}
+#performance strong{font-size:15px;color:var(--jade)}
+#hud.showRobe{visibility:hidden}
 header,nav,#stats,#ability{position:absolute;display:flex;align-items:center}
 header{left:var(--edge);top:4.2%;gap:12px}
 h1{font:600 clamp(32px,3.4vw,57px)/1 var(--kai);letter-spacing:.075em;margin:0;transform:skew(-7deg);text-shadow:0 2px 8px #173039a6}
@@ -265,6 +269,22 @@ kbd{display:inline-block;border:1px solid #ffedc28c;color:#fff8de;background:#00
   #hud:not(.launch):has(#mount:not([hidden])) #taleAction{bottom:calc(9.8% + 109px)}
 }
 #folio #saveNote{color:#efc690;font-size:14px}
+#folio.flowers{padding-bottom:3vh;background:linear-gradient(transparent 55%,#031719c9)}
+#folio.flowers article{width:min(94vw,830px);padding:clamp(8px,1.9vh,20px) clamp(16px,3vw,36px);background:linear-gradient(115deg,#0c2729ee,#16373ce8)}
+#folio.flowers header div{display:flex;gap:20px;align-items:center}
+#folio.flowers h2{order:-1;color:#bce9de}
+#folio.flowers p{margin:6px 0 10px}
+#folio.flowers footer{float:left;margin-top:5px}
+#folio.flowers #replies{float:right}
+@media(max-width:540px){
+  #folio.flowers header div{gap:12px}
+  #folio.flowers footer{font-size:13px;clear:both}
+}
+@media(max-height:480px) and (min-aspect-ratio:3/2){
+  #folio.flowers{place-items:center end;padding-right:4vw;background:linear-gradient(90deg,transparent 45%,#031719ae)}
+  #folio.flowers article{width:47vw;max-height:94vh;padding:16px}
+  #folio.flowers footer{clear:both}
+}
 </style>
 </head>
 <body>
@@ -310,77 +330,7 @@ kbd{display:inline-block;border:1px solid #ffedc28c;color:#fff8de;background:#00
   <button id="loadRetry" hidden>重新加载</button>
 </div>
 </section>
-<div id="hud" class="launch">
-<header><h1>遁光</h1><span class="seal">筑基</span><span class="location" id="location">黄枫谷</span></header>
-<nav>
-<button id="scout" title="随朝向探查附近地标 (V)" aria-pressed="false" hidden><kbd>V</kbd>探路</button>
-<button id="sound" title="开启声音 (N)" aria-label="开启声音 (N)"><svg viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3z"/><path id="soundIcon" d="m17 10 5 5m0-5-5 5"/></svg></button>
-<button id="pause" title="暂停 (P)" aria-label="暂停"><svg viewBox="0 0 24 24"><path stroke-width="3" d="M8 5v14M16 5v14"/></svg></button>
-<button id="full" title="全屏" aria-label="全屏"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5"/></svg></button>
-</nav>
-<button id="map" title="查看黄枫谷全图 (M)" aria-label="查看黄枫谷全图 (M)" aria-expanded="false"><canvas></canvas><span>舆图 · M</span></button>
-<div id="cruise" hidden>巡航中　W / S 停下</div>
-<div id="scoutInfo" hidden>
-  <svg id="compass" aria-hidden="true" viewBox="0 0 48 48">
-    <circle cx="24" cy="24" r="21" stroke-opacity=".65" stroke-width=".8"/>
-    <circle cx="24" cy="24" r="18" stroke-width="2.3" stroke-dasharray="1 6.069"/>
-    <path d="M21 1L24 5 27 1" fill="#ffe2a3" stroke-width=".7"/>
-    <path id="descent" d="M24 13V29M17 23L24 30 31 23M18 35H30" stroke-width="2"/>
-    <g id="needle"><path d="M24 7L29 27 24 23 19 27Z" fill="#fff3cb" stroke-width=".7"/><path d="M21 29L24 36 27 29 24 26Z" fill="#cf9363" stroke-width=".6"/></g>
-  </svg>
-  <div><span id="scoutName"></span><span id="scoutRange"></span><small id="scoutHint"></small></div>
-</div>
-<div id="guide" aria-hidden="true" hidden><i></i></div>
-<div id="bulletin" role="status"><b id="sender"></b><span id="dispatch"></span></div>
-<div id="prompt"></div>
-<div id="dialogue" hidden></div>
-<button id="taleAction" hidden><kbd>J</kbd><span id="taleLabel"></span></button>
-<button id="leave"><kbd>W</kbd><span><span class="tap">点击</span>助跑跃崖</span></button>
-<section id="stats">
-<svg id="meter" viewBox="0 0 84 84">
-<circle cx="42" cy="42" r="39" stroke-width=".9" stroke="#f8e3a9b0" fill="#002f3e69"/>
-<circle cx="42" cy="42" r="34" stroke="#ede0a4ad" stroke-dasharray="1 4.34" stroke-width="3"/>
-<circle id="velocity" cx="42" cy="42" r="38" transform="rotate(132 42 42)"/>
-<g transform="rotate(30 42 42)"><path d="m42 13-4 15 1 23h6l1-23z" fill="#bdfff4" stroke="#f6ffef"/><path d="M42 23v28m-11-4 5 5h12l5-5m-11 5v13" stroke="#edd296" stroke-width="2"/><path d="m42 61-3 4 3 4 3-4z" fill="#efce91"/></g>
-</svg>
-<div><strong id="speed">0</strong><small>m/s</small><span id="height"></span></div></section>
-<button id="board" hidden><kbd>G</kbd><span id="passage"></span></button>
-<button id="mount" hidden><kbd>F</kbd><span id="command"></span></button>
-<div id="help">
-<span><kbd>W</kbd><kbd>S</kbd> 前后</span><span class="air"><kbd>A</kbd><kbd>D</kbd> <span id="lateral">转向</span></span><span class="foot"><kbd>A</kbd><kbd>D</kbd> 横移</span>
-<span id="mouseHint">单击画面 · 鼠标控向</span><span class="air level"><kbd>C</kbd> 平飞</span><span class="foot"><kbd>←</kbd><kbd>→</kbd> 转向</span><span class="extra"><kbd>Shift</kbd> 加速</span><span class="air">双击 W 巡航</span><span><kbd>P</kbd> 设置</span>
-</div>
-<div id="touch">上下拖动进退　左右拖动转向</div>
-<div id="vertical"><button id="up">升</button><button id="down">降</button></div>
-<section id="ability"><button id="boost">加速</button><div><b id="dashName">冲刺</b><kbd>SPACE</kbd></div>
-<button id="dash" title="御剑冲刺 5 秒 (空格)" aria-label="御剑冲刺"><svg viewBox="0 0 80 80">
-<circle cx="40" cy="40" r="38" stroke="#ffe8a4"/><circle cx="40" cy="40" r="34" stroke-width=".7" stroke-dasharray="40 4 5 4.41"/>
-<circle id="progress" cx="40" cy="40" r="34" transform="rotate(-90 40 40)" pathLength="100" stroke-dasharray="100"/>
-<g transform="rotate(43 40 40)">
-<path d="M40 9 36.5 21 37.5 48 40 50 42.5 48 43.5 21Z" fill="#e9ffff" stroke="#ecfffa"/>
-<path d="M40 20V45" stroke="#4a9086" stroke-width="1.15"/>
-<path d="M29 45Q40 55 51 45M40 51V62M40 61 37 65 40 68 43 65Z" stroke="#ffdfa1" stroke-width="2"/>
-<path d="M32 22Q23 38 26 55M49 27Q56 40 53 60M56 34Q61 43 60 51" stroke="#93fbec"/>
-</g>
-</svg><span id="timer"></span></button></section>
-<div id="stick" hidden><i></i></div>
-</div>
-<section id="screen" hidden><h2 id="title">暂歇片刻</h2><p id="summary">黄枫谷　·　自由御剑</p><div id="settings"><span id="date"></span><select id="weather" aria-label="选择时景">
-<option value="auto">自然流转</option><option value="dawn">晨雾</option><option value="day">晴昼</option><option value="sunset">暮霞</option><option value="night">月夜</option><option value="rain">细雨</option>
-</select><button id="view" title="切换御剑视角 (B)">第三人称</button></div>
-<ol id="history" aria-label="最近传讯"></ol>
-<small>双击 W 巡航，再按 W 或 S 停下　·　B 视角　·　M 舆图<br>N 声音　·　H 隐藏界面　·　Esc 释放鼠标</small>
-<div><button id="play">继续飞行</button><button id="readBook">游历手记</button><button id="reset">返回起点</button></div></section>
-<section id="folio" role="dialog" aria-modal="true" aria-labelledby="folioTitle" tabindex="-1" hidden>
-<article>
-  <header><div><small id="chapterTitle"></small><h2 id="folioTitle"></h2></div><button id="putAway">收起</button></header>
-  <p id="passageText" aria-live="polite"></p>
-  <ul id="entries" hidden></ul>
-  <div id="replies"></div>
-  <footer id="folioHelp"></footer>
-  <small id="saveNote" hidden>浏览器未允许存储，手记只在本次游历中保留。</small>
-</article>
-</section>
+<div id="ui"></div>
 <!--code-->
 </body>
 </html>

@@ -100,6 +100,7 @@ export function makeSoundscape() {
   }
   return {
     update,
+    dispose() { return ctx.close() },
     chimes() {
       for (const [i, hz] of [880, 1174, 1320].entries()) {
         tone(hz, 0.068, 2.5, i * 0.36)

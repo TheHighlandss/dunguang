@@ -6,10 +6,7 @@ import { makeAncientTree } from './ancient-tree.js'
 import { makeHighlands } from './highlands.js'
 import { makeBlossoms } from './blossom.js'
 import * as T from 'three'
-import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
-import rockUrl from './assets/rock_face_03_diff_1k.jpg'
-import normalUrl from './assets/rock_face_03_nor_gl_1k.jpg'
-import skyData from './assets/kloofendal_48d_partly_cloudy_puresky_2k.hdr'
+import { ChunkStream } from './core/chunks.ts'
 import { cliff, meadow, random, terrain, sun, halls, ground, noise } from './valley.js'
 import { plantForest } from './forest.js'
 import { makeVisitors } from './visitors.js'
@@ -390,20 +387,7 @@ function makeClouds(scene, uniforms) {
   }
 }
 
-export async function makeWorld(scene, player, heading, renderer, trees) {
-  const loader = new T.TextureLoader()
-  const texture = async (src) => {
-    const t = await loader.loadAsync(src)
-    t.wrapS = t.wrapT = T.RepeatWrapping
-    t.anisotropy = 4
-    return t
-  }
-  const [stone, crevices] = await Promise.all([texture(rockUrl), texture(normalUrl)])
-  const data = new HDRLoader().parse(skyData.buffer)
-  const skyMap = new T.DataTexture(data.data, data.width, data.height, T.RGBAFormat, data.type)
-  skyMap.wrapS = T.RepeatWrapping
-  skyMap.magFilter = skyMap.minFilter = T.LinearFilter
-  skyMap.needsUpdate = true
+export function makeWorld(scene, player, heading, renderer, { trees, portraits, stone, crevices, skyMap }) {
   const mirror = new T.WebGLRenderTarget(640, 360)
   const cam = new T.PerspectiveCamera()
   const uniforms = {
@@ -426,7 +410,8 @@ export async function makeWorld(scene, player, heading, renderer, trees) {
   const shader = (fragmentShader, side = T.FrontSide) =>
     new T.ShaderMaterial({ vertexShader, fragmentShader, uniforms, side })
   const rock = shader(terrainShader, T.DoubleSide)
-  const land = terrain(scene, rock)
+  const chunks = new ChunkStream(scene)
+  const land = terrain(scene, rock, chunks)
   uniforms.width = { value: land.width }
   uniforms.shadowMap = { value: land.map }
   const sky = new T.Mesh(new T.SphereGeometry(2300, 36, 24), shader(skyShader, T.BackSide))
@@ -472,7 +457,7 @@ export async function makeWorld(scene, player, heading, renderer, trees) {
     scene.fog.color.copy(daylight).lerp(dusk, y).lerp(night, z).lerp(rain, w)
     scene.fog.density = 0.00235 + 0.001 * x + 0.0014 * w
   }
-  const cull = plantForest(scene, uniforms, common, land, renderer, trees)
+  const forest = plantForest(scene, uniforms, common, land, renderer, trees, chunks)
   makeClouds(scene, uniforms)
   const towers = makeHalls(scene, halls)
   const { hall, palace, garden, sail } = makeLandmarks(
@@ -484,14 +469,14 @@ export async function makeWorld(scene, player, heading, renderer, trees) {
     uniforms.weather
   )
   valleyStele(scene, uniforms.stone, uniforms.weather)
-  const fieldVisibility = makeMeadow(scene, uniforms)
+  const fieldVisibility = makeMeadow(scene, uniforms, chunks)
   const showTree = makeAncientTree(scene, uniforms, common, trees)
   const showHighlands = makeHighlands(scene, uniforms, common)
   const bloom = makeBlossoms(garden, uniforms)
   inscription(palace, '黄 枫 主 殿', 22.12, 4.91, 17.8)
   inscription(hall, '议 事 殿', 12.55, 1.8, 9.2)
   inscription(garden, '百 药 园', 3.83, 18.71, 4.2)
-  const { updateVisitors, residents } = makeVisitors(scene, uniforms, common)
+  const { updateVisitors, residents, stats: visitors } = makeVisitors(scene, uniforms, common, portraits)
   const flock = new T.Group()
   const feather = new T.MeshBasicMaterial({ color: 0x293e44, side: T.DoubleSide })
   // Each bird has two hinged wings, with a staggered beat across the flock.
@@ -541,17 +526,28 @@ export async function makeWorld(scene, player, heading, renderer, trees) {
   let frame = 0
   function render(renderer, camera, time, speed, mode, listening, talking) {
     changeSky(time, mode)
-    cull(camera)
+    chunks.update(camera.position, heading, speed)
+    forest.cull(camera)
     fieldVisibility()
     showTree(camera.position)
     showHighlands(camera.position)
-    land.update(camera.position)
     // Beyond the fog, even small roof tiles were reaching both render passes.
     for (const tower of towers) tower.visible = camera.position.distanceToSquared(tower.position) < 740 ** 2
     palace.visible = camera.position.distanceToSquared(palace.position) < 930 ** 2
     hall.visible = camera.position.distanceToSquared(hall.position) < 830 ** 2
     garden.visible = camera.position.distanceToSquared(garden.position) < 830 ** 2
-    const speaker = updateVisitors(time, listening, talking)
+    const reflect = frame++ % (camera.position.y > 178 ? 4 : 2) === 0
+    if (reflect) {
+      cam.projectionMatrix.copy(camera.projectionMatrix)
+      cam.position.copy(camera.position)
+      cam.position.y *= -1
+      camera.getWorldDirection(look)
+      look.y *= -1
+      cam.lookAt(look.add(cam.position))
+      cam.updateMatrixWorld()
+      uniforms.mirrorVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
+    }
+    const speaker = updateVisitors(time, listening, talking, camera, reflect ? cam : null)
     sail(time)
     sky.position.copy(camera.position)
     water.position.set(player.x, 0, player.z)
@@ -585,15 +581,7 @@ export async function makeWorld(scene, player, heading, renderer, trees) {
     })
     uniforms.time.value = time
     drift.group.visible = false
-    if (frame++ % (camera.position.y > 178 ? 4 : 2) === 0) {
-      cam.projectionMatrix.copy(camera.projectionMatrix)
-      cam.position.copy(camera.position)
-      cam.position.y *= -1
-      camera.getWorldDirection(look)
-      look.y *= -1
-      cam.lookAt(look.add(cam.position))
-      cam.updateMatrixWorld()
-      uniforms.mirrorVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
+    if (reflect) {
       water.visible = false
       renderer.setRenderTarget(mirror)
       renderer.render(scene, cam)
@@ -606,7 +594,25 @@ export async function makeWorld(scene, player, heading, renderer, trees) {
     renderer.render(scene, camera)
     return speaker
   }
-  return { render, bloom, residents, weather, get startled() { return startled } }
+  async function prepare(camera) {
+    // The linear reflection target needs different programs from the canvas.
+    // Compile both before takeoff, even for meshes behind the starting camera.
+    const previous = renderer.getRenderTarget()
+    try {
+      renderer.setRenderTarget(mirror)
+      await renderer.compileAsync(scene, cam)
+    } finally {
+      renderer.setRenderTarget(previous)
+    }
+    await renderer.compileAsync(scene, camera)
+  }
+  function dispose() {
+    chunks.dispose()
+    key.shadow.dispose()
+    mirror.dispose()
+    forest.dispose()
+  }
+  return { prepare, render, bloom, residents, weather, visitors, stats: chunks.stats, dispose, get startled() { return startled } }
 }
 
 // Boulders are partially embedded in the bank and stay below the flight clearance.

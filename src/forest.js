@@ -74,7 +74,7 @@ function bakeGrove(renderer, trees) {
   renderer.setRenderTarget(null)
   renderer.setClearColor(oldClear, alpha)
   renderer.autoClear = true
-  return { models, atlas: target.texture }
+  return { models, target }
 }
 
 const placement = `
@@ -231,11 +231,11 @@ function fallingLeaves(scene, uniforms, anchors) {
   scene.add(leaves)
 }
 
-export function plantForest(scene, uniforms, common, land, renderer, trees) {
-  const { models, atlas } = bakeGrove(renderer, trees)
+export function plantForest(scene, uniforms, common, land, renderer, trees, chunks) {
+  const { models, target } = bakeGrove(renderer, trees)
   const near = closeTrees(scene, models, uniforms, common)
   const mat = new T.ShaderMaterial({
-    uniforms: { ...uniforms, foliage: { value: atlas } },
+    uniforms: { ...uniforms, foliage: { value: target.texture } },
     side: T.DoubleSide,
     vertexShader:
       placement +
@@ -355,28 +355,31 @@ export function plantForest(scene, uniforms, common, land, renderer, trees) {
   canopy.needsUpdate = true
   uniforms.canopy = { value: canopy }
   const patches = []
-  for (const { anchors, tints } of groups.values()) {
-    const geo = new T.InstancedBufferGeometry()
-    geo.setIndex(plane.index)
-    for (const name of ['position', 'uv']) geo.setAttribute(name, plane.attributes[name])
-    geo.setAttribute('anchor', new T.InstancedBufferAttribute(new Float32Array(anchors), 4))
-    geo.setAttribute('tint', new T.InstancedBufferAttribute(new Float32Array(tints), 4))
-    geo.instanceCount = anchors.length / 4
-    geo.setAttribute('nearby', new T.InstancedBufferAttribute(new Float32Array(geo.instanceCount), 1))
-    geo.boundingSphere = new T.Sphere().setFromPoints(
-      Array.from({ length: geo.instanceCount }, (_, i) => new T.Vector3().fromArray(anchors, i * 4))
+  for (const group of groups.values()) {
+    const anchors = new Float32Array(group.anchors), tints = new Float32Array(group.tints)
+    const count = anchors.length / 4
+    const sphere = new T.Sphere().setFromPoints(
+      Array.from({ length: count }, (_, i) => new T.Vector3().fromArray(anchors, i * 4))
     )
-    geo.boundingSphere.radius += 20
-    const mesh = new T.Mesh(geo, mat)
-    patches.push(mesh)
-    scene.add(mesh)
+    sphere.radius += 20
+    patches.push(chunks.add(mat, sphere.center, 665 + sphere.radius, () => {
+      const geo = new T.InstancedBufferGeometry()
+      geo.setIndex(plane.index.clone())
+      for (const name of ['position', 'uv']) geo.setAttribute(name, plane.attributes[name].clone())
+      geo.setAttribute('anchor', new T.InstancedBufferAttribute(anchors, 4))
+      geo.setAttribute('tint', new T.InstancedBufferAttribute(tints, 4))
+      geo.setAttribute('nearby', new T.InstancedBufferAttribute(new Float32Array(count), 1))
+      geo.instanceCount = count
+      geo.boundingSphere = sphere
+      return geo
+    }))
   }
   const frustum = new T.Frustum(), view = new T.Matrix4(), crown = new T.Sphere()
   const direction = new T.Vector3(), facing = new T.Vector3()
   const previous = new T.Vector3(Infinity, 0, 0),
     candidates = [],
     selected = []
-  return (camera) => {
+  function cull(camera) {
     const eye = camera.position
     camera.getWorldDirection(direction)
     if (eye.distanceToSquared(previous) < 2.25 && direction.dot(facing) > 0.996) return
@@ -388,11 +391,8 @@ export function plantForest(scene, uniforms, common, land, renderer, trees) {
       flags.needsUpdate = true
     }
     selected.length = candidates.length = 0
-    for (const mesh of patches) {
-      const sphere = mesh.geometry.boundingSphere
-      const distance = eye.distanceTo(sphere.center) - sphere.radius
-      mesh.visible = distance < 665
-      if (distance > 50) continue
+    for (const { mesh, gap } of patches) {
+      if (gap + 665 > 50) continue
       const { anchor, tint, nearby } = mesh.geometry.attributes
       for (let i = 0; i < anchor.count; i++) {
         const h = tint.getW(i)
@@ -426,4 +426,9 @@ export function plantForest(scene, uniforms, common, land, renderer, trees) {
       }
     }
   }
+  function dispose() {
+    target.dispose()
+    mat.dispose()
+  }
+  return { cull, dispose }
 }

@@ -3,13 +3,16 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { clone } from 'three/addons/utils/SkeletonUtils.js'
+import { traveler } from '../src/character/rig.ts'
+import { CharacterMotion } from '../src/character/motion.ts'
 import { makeGuide } from '../src/drape.js'
 import { fitRig } from '../src/pose.js'
 import { Launch } from '../src/launch.js'
 import { Flight } from '../src/flight.js'
 import { herbs } from '../src/valley.js'
 import { makeRider } from '../src/rider.js'
-import { makeTrails } from '../src/sword.js'
+import { flyingSword, makeTrails } from '../src/sword.js'
 
 async function loadPerson() {
   const data = await readFile(new URL('../src/assets/traveler.glb', import.meta.url))
@@ -71,6 +74,24 @@ test('the rider shifts weight and opens the arms without sliding off the sword',
   for (const [i, foot] of ankles.entries()) {
     assert.ok(position(foot).distanceTo(start[i]) < 0.005)
   }
+})
+
+test('the gifted robe switches the sleeves, skirts and trailing silk without rebuilding the rig', async () => {
+  const rider = makeRider(await loadPerson(), new T.Texture(), new T.Vector4())
+  const cloth = []
+  let ribbons
+  rider.root.traverse(({ material }) => {
+    const uniforms = material?.uniforms
+    if (uniforms?.cloth) cloth.push(uniforms)
+    if (uniforms?.paths) ribbons = uniforms
+  })
+  const layers = cloth.filter(({ cloth, azure }) => !cloth.value.equals(azure.value))
+  assert.ok(layers.some(({ flow }) => flow.value > 0.3))
+  assert.ok(layers.some(({ flow }) => flow.value > 0 && flow.value < 0.12))
+  assert.equal(ribbons.reward.value, 0)
+  rider.setRobe(true)
+  assert.ok(layers.every(({ reward }) => reward.value === 1))
+  assert.equal(ribbons.reward.value, 1)
 })
 
 test('the sword draws from the moving pouch, clears the body and lands level under the boots', async () => {
@@ -192,4 +213,134 @@ test('the same blade returns to the belt and emerges from the pouch after walkin
   assert.deepEqual(blade.position.toArray(), [0, 0, 0])
   assert.equal(blade.scale.x, 1)
   assert.ok(blade.quaternion.equals(new T.Quaternion()))
+})
+
+// Change the export order without changing the actual skin deformation.
+function reverseSkin(skin) {
+  const { bones, boneInverses } = skin.skeleton
+  skin.geometry = skin.geometry.clone()
+  const indices = skin.geometry.attributes.skinIndex.array
+  for (let i = 0; i < indices.length; i++) indices[i] = bones.length - 1 - indices[i]
+  skin.skeleton = new T.Skeleton([...bones].reverse(), [...boneInverses].reverse())
+}
+
+test('renamed and reordered GLB bones play the same pose without sharing a wardrobe or altering the template', async () => {
+  const source = await loadPerson()
+  const original = source.getObjectByProperty('isSkinnedMesh', true)
+  const count = original.geometry.index.count
+  const a = makeRider(clone(source))
+  assert.equal(original.geometry.index.count, count)
+  assert.ok(a.rig.body.getObjectByProperty('isSkinnedMesh', true).geometry.index.count < count)
+  const other = clone(source)
+  const names = { ...traveler.bones }
+  for (const [key, name] of Object.entries(names)) {
+    other.getObjectByName(name).name = names[key] = 'alternate_' + name
+  }
+  reverseSkin(other.getObjectByProperty('isSkinnedMesh', true))
+  const b = makeRider(other, null, null, { ...traveler, bones: names })
+  a.setRobe(true)
+  assert.equal(b.wardrobe.outfit, 'disciple')
+  assert.equal(b.wardrobe.scarf.value, 0)
+  assert.equal(a.wardrobe.scarf.value, 1)
+  assert.notEqual(a.motion, b.motion)
+  for (const actor of [a, b]) {
+    actor.animate(2, 0.63, -0.18, 0.94, 1, 0, 1 / 60, true)
+    actor.root.updateMatrixWorld(true)
+  }
+  for (const [key, first] of Object.entries(a.rig.joints)) {
+    const second = b.rig.joints[key]
+    assert.equal(first.index, second.index)
+    assert.notEqual(first.bone, second.bone)
+    assert.ok(first.bone.matrixWorld.equals(second.bone.matrixWorld))
+  }
+  assert.ok(a.blade.matrixWorld.equals(b.blade.matrixWorld))
+  assert.ok(a.pouch.matrixWorld.equals(b.pouch.matrixWorld))
+})
+
+test('incompatible skeletons identify missing, duplicate and misplaced joints before animation', async () => {
+  const source = await loadPerson()
+  const bind = (change) => fitRig(new T.Group(), source, {
+    ...traveler, bones: { ...traveler.bones, ...change },
+  })
+  assert.throws(() => bind({ Head: 'Missing' }), /缺少骨骼 Head/)
+  assert.throws(() => bind({ RightHand: 'LeftHand' }), /骨骼重复 LeftHand/)
+  assert.throws(() => bind({ LeftHand: 'RightHand', RightHand: 'LeftHand' }), /LeftForeArm → LeftHand/)
+  assert.equal(source.parent, null)
+})
+
+test('a custom mantle remaps exported bone indices and replaces just the shoulder layer', async () => {
+  const rider = makeRider(await loadPerson())
+  const { rig, wardrobe } = rider
+  const base = rider.root.getObjectByName('mantle')
+  const sleeve = rider.root.getObjectByName('sleeves')
+  const source = new T.SkinnedMesh(base.geometry, new T.MeshPhongMaterial())
+  source.bind(rig.skeleton, new T.Matrix4())
+  reverseSkin(source)
+  const original = source.geometry.attributes.skinIndex.array.slice()
+  const replacement = rig.importPart(source)
+  wardrobe.add('mantle', replacement, 'gift')
+  assert.deepEqual(source.geometry.attributes.skinIndex.array, original)
+  assert.equal(replacement.skeleton, rig.skeleton)
+  assert.ok(!replacement.visible && base.visible)
+  rider.animate(2, -0.7, 0.3, 1, 0.8, 0, 1 / 60, true)
+  rider.root.updateMatrixWorld(true)
+  const before = rider.pouch.matrixWorld.clone()
+  const children = rig.body.children.length
+  for (let i = 0; i < 8; i++) {
+    rider.setRobe(true)
+    assert.ok(replacement.visible && !base.visible && sleeve.visible)
+    rider.setRobe(false)
+    assert.ok(base.visible && !replacement.visible && sleeve.visible)
+  }
+  rider.root.updateMatrixWorld(true)
+  assert.ok(before.equals(rider.pouch.matrixWorld))
+  assert.equal(rig.body.children.length, children)
+  for (let i = 0; i < base.geometry.attributes.position.count; i += 37) {
+    assert.ok(base.getVertexPosition(i, new T.Vector3()).equals(replacement.getVertexPosition(i, new T.Vector3())))
+  }
+  assert.throws(() => rig.importPart(source, { ...traveler.bones, Chest: 'other' }), /未映射的骨骼/)
+  source.geometry.attributes.skinWeight.setXYZW(0, 0, 0, 0, 0)
+  assert.throws(() => rig.importPart(source), /权重总和/)
+  assert.equal(rig.body.children.length, children)
+})
+
+test('flight, pouch and fabric weights are reset on the same reusable frame', () => {
+  const flight = new Flight(), motion = new CharacterMotion()
+  flight.startOnCliff()
+  flight.launch.advance(1.28, 1, flight.position)
+  assert.equal(motion.advance(flight, 1.28, 1 / 60, 0, false), motion)
+  assert.ok(motion.reach > 0 && motion.flare > 0 && motion.leap > 0)
+  flight.reset()
+  flight.dash()
+  flight.speed = 120
+  motion.advance(flight, 2, 1 / 30, 0, false)
+  assert.equal(motion.reach + motion.flare + motion.leap, 0)
+  assert.equal(motion.sword, 1)
+  assert.ok(motion.clothWind > motion.wind && motion.dash > 0)
+  motion.clear()
+  assert.equal(motion.wind + motion.dash + motion.clothWind + motion.trail, 0)
+  assert.ok(motion.reset)
+})
+
+test('a different length sword uses its own grip when the blade emerges', async () => {
+  const length = 0.73
+  const weapon = {
+    grip: length * flyingSword.grip,
+    build(root) {
+      const inner = new T.Group()
+      inner.scale.setScalar(length)
+      root.add(inner)
+      return flyingSword.build(inner)
+    },
+  }
+  const actor = makeRider(await loadPerson(), null, null, traveler, weapon)
+  const flight = new Flight()
+  flight.startOnCliff()
+  flight.launch.advance(1.43, 1, flight.position)
+  actor.root.position.copy(flight.position)
+  actor.motion.advance(flight, 1.43, 1 / 60, 0, false)
+  actor.update()
+  const grip = actor.blade.localToWorld(new T.Vector3(0, 0, weapon.grip))
+  assert.ok(actor.blade.visible)
+  assert.ok(grip.distanceTo(actor.pouch.getWorldPosition(new T.Vector3())) < 0.001)
 })

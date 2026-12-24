@@ -1,5 +1,6 @@
 import { passengers, ferryPose, stopTime, travelTime, legTime } from './ferry.js'
 import { makeDialogue } from './dialogue.js'
+import { faceGeometry, portraitShader } from './portraits.js'
 import { residentPaths, shuttlePaths } from './disciples.js'
 import * as T from 'three'
 import { deckHeight, nearBridge, flightFloor } from './valley.js'
@@ -194,26 +195,32 @@ function travellerGeometry() {
       dark
     )
     part = 2 * s
-    const end = 0.5 * s
+    const end = 0.472 * s
     piece(
       [
-        [0.795, 0.105, 0.157, 0.135, end, 0.16],
-        [1.055, 0.117, 0.17, 0.086, end, 0.09],
-        [1.249, 0.09, 0.103, 0.032, s * 0.342],
-        [1.416, 0.108, 0.11, -0.062, s * 0.203],
+        [0.815, 0.1, 0.139, 0.117, end, 0.13],
+        [0.927, 0.095, 0.122, 0.11, end, 0.1],
+        [1.013, 0.081, 0.103, 0.103, end, 0.08],
+        [1.045, 0.09, 0.118, 0.103, end, 0.07],
+        [1.099, 0.102, 0.124, 0.087, s * 0.452, 0.05],
+        [1.163, 0.086, 0.096, 0.061, s * 0.413],
+        [1.249, 0.087, 0.091, 0.019, s * 0.342],
+        [1.349, 0.088, 0.099, -0.034, s * 0.267],
+        [1.413, 0.083, 0.096, -0.062, s * 0.204],
         [1.455, 0.04, 0.056, -0.073, s * 0.146],
       ],
-      0xdad9d7,
+      0xfff6dc,
       0.07,
       true,
       18
     )
-    oval(0.502 * s, 0.929, 0.009, 0.05, 0.096, 0.064, skin)
-    for (const y of [0.806, 0.837]) {
+    oval(end, 0.797, 0.092, 0.036, 0.078, 0.043, skin)
+    oval(end - s * .028, .812, .062, .016, .042, .022, skin)
+    for (const y of [0.82, 0.85]) {
       piece(
         [
-          [y, 0.109, 0.16, 0.134, end, 0.16],
-          [y + 0.012, 0.111, 0.16, 0.134, end, 0.16],
+          [y, 0.102, 0.144, 0.117, end, 0.13],
+          [y + 0.012, 0.103, 0.144, 0.117, end, 0.13],
         ],
         bronze,
         0.07,
@@ -256,7 +263,7 @@ function travellerGeometry() {
       [1.27, 0.207, 0.139, -0.039],
       [1.416, 0.242, 0.122, -0.072],
       [1.489, 0.117, 0.103, -0.098],
-      [1.536, 0.074, 0.072, -0.1],
+      [1.498, 0.07, 0.067, -0.1],
     ],
     0xf0eeeb,
     0.062,
@@ -273,49 +280,104 @@ function travellerGeometry() {
     false,
     28
   )
+  part = 7
   piece(
     [
-      [0.98, 0.183, 0.151, 0.012],
-      [1.077, 0.173, 0.148, -0.004],
+      [0.962, 0.197, 0.183, 0.01],
+      [1.077, 0.18, 0.15, -0.004],
     ],
     leather
   )
+  part = 0
+  oval(0, 1.018, -0.171, 0.044, 0.033, 0.012, bronze)
+  oval(0, 1.018, -0.181, 0.026, 0.022, 0.011, 0x446859)
   piece(
     [
-      [1.058, 0.177, 0.15, 0],
-      [1.071, 0.177, 0.15, 0],
+      [0.969, 0.201, 0.187, 0.01],
+      [0.98, 0.199, 0.184, 0.01],
+    ],
+    bronze,
+    0,
+    false,
+    20
+  )
+  piece(
+    [
+      [1.058, 0.19, 0.161, 0],
+      [1.071, 0.187, 0.16, 0],
     ],
     bronze
   )
+  part = 6
+  piece(
+    [
+      [1.354, 0.316, 0.159, -0.056],
+      [1.397, 0.309, 0.162, -0.058],
+      [1.445, 0.28, 0.15, -0.071],
+      [1.474, 0.21, 0.126, -0.075],
+      [1.49, 0.103, 0.094, -0.094],
+    ],
+    0xffffff,
+    0.027,
+    false,
+    24
+  )
+  part = 0
+  piece(
+    [
+      [1.461, 0.117, 0.109, -0.098],
+      [1.49, 0.092, 0.099, -0.099],
+      [1.521, 0.067, 0.077, -0.094],
+    ],
+    0xfff4db,
+    0.018,
+    false,
+    18
+  )
   for (const s of [-1, 1]) {
+    const lapel = [
+      [1.291, 0.027, 0.009, -0.19, -0.034 * s],
+      [1.35, 0.029, 0.013, -0.218, 0.012 * s],
+      [1.421, 0.029, 0.012, -0.222, 0.064 * s],
+      [1.478, 0.025, 0.012, -0.191, 0.097 * s],
+      [1.513, 0.021, 0.011, -0.151, 0.074 * s],
+    ]
+    if (s > 0) lapel.unshift([1.068, 0.032, 0.009, -0.116, -0.125], [1.19, 0.036, 0.012, -0.154, -0.085])
+    else lapel[0] = [1.328, 0.018, 0.01, -0.193, 0]
+    piece(lapel, s > 0 ? 0x71462a : 0xffedc3)
     piece(
-      [
-        [1.142, 0.017, 0.009, -0.17, -s * 0.066],
-        [1.255, 0.021, 0.01, -0.186, 0],
-        [1.462, 0.032, 0.012, -0.189, s * 0.119],
-        [1.501, 0.019, 0.012, -0.153, s * 0.08],
-      ],
-      s > 0 ? bronze : 0xe8dfc5
+      lapel.map(([y, w, d, z, x]) => [y, 0.006, 0.007, z - d, x + 0.019]),
+      bronze
     )
   }
   part = 4
   for (const s of [-1, 1]) {
-    oval(0.04 * s, 1.597, -0.219, 0.021, 0.006, 0.007, 0x211514)
-    oval(0.04 * s, 1.617, -0.218, 0.033, 0.006, 0.008, 0x31211b)
-    oval(0.097 * s, 1.576, -0.114, 0.017, 0.027, 0.016, skin)
+    oval(0.08 * s, 1.555, -0.111, 0.014, 0.026, 0.015, skin)
+    oval(0.074 * s, 1.605, -0.089, 0.018, 0.067, 0.06, dark)
+    piece(
+      [
+        [1.34, 0.002, 0.004, -0.194, 0.107 * s],
+        [1.462, 0.007, 0.005, -0.167, 0.086 * s],
+        [1.576, 0.009, 0.009, -0.164, 0.073 * s],
+        [1.641, 0.011, 0.008, -0.164, 0.047 * s],
+      ],
+      dark,
+      0,
+      false,
+      6
+    )
   }
-  oval(0, 1.579, -0.225, 0.013, 0.023, 0.014, skin)
-  oval(0, 1.527, -0.216, 0.025, 0.005, 0.008, 0x773e2d)
-  oval(0, 1.588, -0.123, 0.098, 0.151, 0.104, skin)
-  oval(0, 1.66, -0.092, 0.111, 0.134, 0.128, dark)
-  oval(0, 1.811, -0.043, 0.069, 0.081, 0.072, dark)
-  oval(0, 1.772, -0.043, 0.079, 0.015, 0.081, bronze)
+  oval(0, 1.47, -0.095, 0.064, 0.079, 0.063, skin)
+  oval(0, 1.627, -0.085, 0.094, 0.099, 0.113, dark)
+  oval(0, 1.738, -0.043, 0.054, 0.06, 0.064, dark)
+  oval(0, 1.707, -0.043, 0.055, 0.013, 0.066, bronze)
   piece(
     [
-      [1.233, 0.029, 0.057, 0.572, 0, 0.98],
-      [1.35, 0.078, 0.073, 0.373, 0, 0.65],
-      [1.489, 0.096, 0.068, 0.156, 0, 0.25],
-      [1.663, 0.09, 0.059, -0.008],
+      [1.233, 0.018, 0.023, 0.6, 0, 0.98],
+      [1.35, 0.058, 0.051, 0.41, 0, 0.65],
+      [1.489, 0.071, 0.059, 0.174, 0, 0.25],
+      [1.604, 0.085, 0.063, 0.033, 0, 0.04],
+      [1.696, 0.048, 0.046, -0.026],
     ],
     dark
   )
@@ -336,7 +398,20 @@ function travellerGeometry() {
   oval(0, 0.012, 0.84, 0.263, 0.047, 0.087, bronze)
   oval(0, 0, 1.13, 0.043, 0.044, 0.319, leather)
   oval(0, 0, 1.443, 0.058, 0.057, 0.066, bronze)
+  const head = faceGeometry()
+  const offset = parts.length
+  const pos = head.attributes.position
+  const portrait = new Float32Array(3 * (offset + pos.count))
+  portrait.set(head.attributes.portrait.array, offset * 3)
+  for (let i = 0; i < pos.count; i++) {
+    vertices.push(pos.getX(i) * 1.05, pos.getY(i) + 1.456, pos.getZ(i) - 0.114)
+    shades.push(1, 1, 1)
+    parts.push(4)
+    motion.push(0, 0)
+  }
+  for (const i of head.index.array) indices.push(offset + i)
   const geo = new T.BufferGeometry()
+  geo.setAttribute('portrait', new T.BufferAttribute(portrait, 3))
   geo.setIndex(indices)
   geo.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
   geo.setAttribute('part', new T.Float32BufferAttribute(parts, 1))
@@ -347,17 +422,17 @@ function travellerGeometry() {
 }
 
 const palette = [
-  [0x40516a, 0x8eefff],
-  [0xb49c74, 0xffd38a],
-  [0xb4c8c7, 0x9dffe1],
-  [0x744345, 0xffb28f],
-  [0x476f6d, 0x9ff9d7],
-  [0x585269, 0xd2c2ff],
-  [0x425774, 0x9cdcff],
-  [0xd8cbb1, 0xffdda4],
+  [0xeeb84b, 0x8eefff],
+  [0xf7d784, 0xffd38a],
+  [0xebae43, 0x9dffe1],
+  [0xc88a31, 0xffb28f],
+  [0xdba349, 0x9ff9d7],
+  [0xc78c31, 0xd2c2ff],
+  [0xffdc81, 0x9cdcff],
+  [0xe2ac45, 0xffdda4],
 ]
 
-export function makeVisitors(scene, uniforms, common) {
+export function makeVisitors(scene, uniforms, common, portraits) {
   const pilots = visitorPaths()
   const arrivals = shuttlePaths()
   const residents = residentPaths()
@@ -368,11 +443,14 @@ export function makeVisitors(scene, uniforms, common) {
   const colors = pilots.map(() => costumes.splice(Math.floor(Math.random() * costumes.length), 1)[0])
   for (let i = 0; i < locals.length; i++) colors.push(palette[(3 * i + 1) % palette.length])
   const clothing = new T.ShaderMaterial({
-    uniforms: { ...uniforms, inDialogue: { value: false } },
+    uniforms: { ...uniforms, portraits: { value: portraits }, inDialogue: { value: false } },
     side: T.DoubleSide,
     vertexShader: `
       uniform float time;
       attribute vec3 baseTint;
+      attribute vec3 portrait;
+      attribute vec2 outfit;
+      varying vec4 visage;
       attribute vec2 motion;
       attribute float part;
       attribute vec4 pose;
@@ -380,10 +458,14 @@ export function makeVisitors(scene, uniforms, common) {
       varying vec3 p,shade,n;
       void main(){
         vec3 pos=position;
-        float phase=time*4.6+float(gl_InstanceID)*2.41-motion.x*3.9;
+        float costume=outfit.x;
+        bool slender=costume==1. || costume==3.;
+        bool bracers=abs(part)==2. && (costume==0. || costume==2. || costume==4.);
+        visage=vec4(portrait,costume==5.?3.:(slender?2.:1.));
+        float phase=time*4.6+outfit.y*2.41-motion.x*3.9;
         float stand=1.-smoothstep(.12,1.,pose.x);
         float stepSwing=sin(pose.y)*pose.z;
-        float idle=sin(time*2.18+float(gl_InstanceID)*2.41);
+        float idle=sin(time*2.18+outfit.y*2.41);
         float sleeve=1.-smoothstep(.96,1.51,pos.y);
         float side=sign(part);
         float swing=duty.x*pose.w;
@@ -411,11 +493,15 @@ export function makeVisitors(scene, uniforms, common) {
             pos.z-=sit*.25*leg;
             pos.z+=reach*leg*side*.25;
           }else if(abs(part)==2.){
+            if(bracers && pos.y<=1.022 && motion.x>0.){
+              vec2 wristCenter=vec2(side*.472,.11);
+              pos.xz=mix(wristCenter,pos.xz,.53+.26*smoothstep(.85,1.03,pos.y));
+            }
             float lift=(pose.w*(1.-duty.x-duty.z-duty.w))*(side>0.?1.:.29);
-            pos.x-=side*sleeve*(.208*stand+.128*lift);
+            pos.x-=side*sleeve*(.224*stand+.128*lift);
             pos.y+=sleeve*(.31*lift+.021*idle);
             pos.z-=sleeve*(.215*stand+stepSwing*.198*side+.323*lift);
-            if(duty.x>.5 && side>0.)pos+=sleeve*(wrist-vec3(.294,.93,-.206));
+            if(duty.x>.5 && side>0.)pos+=sleeve*(wrist-vec3(.248,.797,-.123));
             pos.x-=side*sleeve*(sit*.2+bow*.21+reach*.12);
             pos.y+=sleeve*(bow*.32+sit*.11-reach*.21);
             pos.z-=sleeve*(sit*.13+bow*.29+reach*.34);
@@ -424,8 +510,10 @@ export function makeVisitors(scene, uniforms, common) {
             pos.x*=1.-.36*stand*motion.x;
             pos.z-=.76*motion.x*stand;
           }else if(part==4.){
+            pos.y+=.059;
             pos.z-=stand*.46*motion.x;
             pos.y-=stand*.38*motion.x;
+            if(slender)pos.y-=.17*stand*motion.x;
             pos.x+=stand*.019*idle;
             pos.z-=pose.w*.036;
           }else{
@@ -447,15 +535,23 @@ export function makeVisitors(scene, uniforms, common) {
           pos.x+=motion.x*(.091*sin(phase)+.051*sin(time*2.6+pos.z*4.))*(1.-.64*stand);
           pos.y+=motion.x*.069*cos(phase)*(1.-.71*stand);
         }
+        if(slender && part!=4. && part!=5.)pos.x*=.84+.16*smoothstep(.25,1.,abs(pos.y-1.05));
         p=(instanceMatrix*vec4(pos,1.)).xyz;
         n=mat3(instanceMatrix)*normal;
         shade=baseTint*mix(vec3(1.),instanceColor,motion.y);
+        if(part==6.)shade=costume==0.?vec3(.35,.32,.28):costume==1.?vec3(.97,.8,.51):
+          costume==2.?vec3(.36,.39,.46):instanceColor*.93;
+        if(bracers && motion.y>0. && position.y<=1.022)shade=vec3(.24,.18,.15);
+        if(motion.y>0.)shade*=.96+.065*cos(12.*atan(position.z,position.x)+position.y*5.);
+        if(costume==3. && (part==7. || abs(part)==3.))shade=vec3(.68,.18,.11);
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
       }`,
     fragmentShader:
       common +
+      portraitShader +
       `
       uniform vec3 rider;
+      varying vec4 visage;
       uniform bool inDialogue;
       varying vec3 shade,n;
       void main(){
@@ -470,22 +566,32 @@ export function makeVisitors(scene, uniforms, common) {
         float sunlit=max(0.,dot(norm,sun));
         float rim=pow(1.-max(0.,dot(norm,view)),3.);
         vec3 lit=shade*(.67+.26*norm.y+.55*sunlit)+rim*vec3(.3,.25,.17);
+        if(visage.y>0.)lit=complexion(visage.xyz,visage.w,0.)*(.87+.21*sunlit+.06*norm.y);
         gl_FragColor=vec4(haze(lit,p),1.);
       }`,
   })
   const geometry = travellerGeometry()
   const poses = new T.InstancedBufferAttribute(new Float32Array(total * 4), 4).setUsage(T.DynamicDrawUsage)
   geometry.setAttribute('pose', poses)
-  const duties = new T.InstancedBufferAttribute(new Float32Array(total * 4), 4)
+  const roles = new T.InstancedBufferAttribute(new Float32Array(total * 4), 4)
   locals.forEach(({ role }, i) => {
-    duties.setXYZW(i + pilots.length, +(role === 'practice'), +(role === 'sit'), +(role === 'gather'), +(role === 'welcome'))
+    roles.setXYZW(i + pilots.length, +(role === 'practice'), +(role === 'sit'), +(role === 'gather'), +(role === 'welcome'))
   })
+  const duties = roles.clone().setUsage(T.DynamicDrawUsage)
+  const outfits = new T.InstancedBufferAttribute(new Float32Array(total * 2), 2).setUsage(T.DynamicDrawUsage)
   geometry.setAttribute('duty', duties)
-  for (let i = 0; i < pilots.length; i++) poses.setXYZW(i, 1, 0, 0, 0)
+  geometry.setAttribute('outfit', outfits)
+  const styles = Float32Array.from({ length: total }, (_, i) => {
+    const npc = locals[i - pilots.length]
+    if (npc?.topic === 'beds') return 5
+    return npc?.apprentice || npc?.topic === 'register' ? 0 : i % 5
+  })
+  const robes = colors.map(([robe]) => new T.Color(robe).convertLinearToSRGB())
   const people = new T.InstancedMesh(geometry, clothing, total)
   people.frustumCulled = false
   people.instanceMatrix.setUsage(T.DynamicDrawUsage)
-  colors.forEach(([robe], i) => people.setColorAt(i, new T.Color(robe).convertLinearToSRGB()))
+  people.setColorAt(0, robes[0])
+  people.instanceColor.setUsage(T.DynamicDrawUsage)
   scene.add(people)
   const shadows = new T.InstancedMesh(
     new T.PlaneGeometry(1.4, 1.8).rotateX(-Math.PI / 2),
@@ -509,7 +615,31 @@ export function makeVisitors(scene, uniforms, common) {
     after = new T.Vector3()
   const incoming = new T.Vector3(),
     outgoing = new T.Vector3()
-  function updateVisitors(time, listening, talking) {
+  const view = new T.Matrix4(), main = new T.Frustum(), mirror = new T.Frustum()
+  const sphere = new T.Sphere()
+  const stats = { visible: 0, total }
+  let reflecting = false
+  function visible(point, scale) {
+    // Include the sword, loose sleeves, airborne poses and contact shadow.
+    sphere.center.copy(point)
+    sphere.radius = 3.5 * scale
+    return main.intersectsSphere(sphere) || (reflecting && mirror.intersectsSphere(sphere))
+  }
+  function submit(i, sword, stride, walk, gesture) {
+    const slot = people.count++
+    body.updateMatrix()
+    people.setMatrixAt(slot, body.matrix)
+    people.setColorAt(slot, robes[i])
+    poses.setXYZW(slot, sword, stride, walk, gesture)
+    duties.copyAt(slot, roles, i)
+    // Packed slots change with the camera. The animation phase belongs to the actor.
+    outfits.setXY(slot, styles[i], i)
+  }
+  function updateVisitors(time, listening, talking, camera, reflected) {
+    main.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+    reflecting = !!reflected
+    if (reflected) mirror.setFromProjectionMatrix(view.multiplyMatrices(reflected.projectionMatrix, reflected.matrixWorldInverse))
+    people.count = shadows.count = 0
     clothing.uniforms.inDialogue.value = !!talking
     for (const [i, pilot] of pilots.entries()) {
       const p = pilot.sample(time, body.position)
@@ -526,8 +656,7 @@ export function makeVisitors(scene, uniforms, common) {
         'YXZ'
       )
       body.scale.setScalar(0.95 + 0.01 * (pilot.speed - 15))
-      body.updateMatrix()
-      people.setMatrixAt(i, body.matrix)
+      if (visible(p, body.scale.x)) submit(i, 1, 0, 0, 0)
       trails(i, pilot, time)
     }
     const line = converse(time, listening ? uniforms.rider.value : null, uniforms.weather.value)
@@ -562,19 +691,23 @@ export function makeVisitors(scene, uniforms, common) {
       }
       body.rotation.set(air * 0.07, angle, 0, 'YXZ')
       body.scale.setScalar(state.size * (0.932 + 0.021 * (j % 5)))
-      body.updateMatrix()
-      people.setMatrixAt(i, body.matrix)
-      poses.setXYZW(i, state.sword, state.stride, state.walk, state.gesture)
+      if (state.size > 0 && visible(p, body.scale.x)) {
+        submit(i, state.sword, state.stride, state.walk, state.gesture)
+      }
       const size = state.size * (1 - T.MathUtils.smoothstep(altitude, 0, 3))
-      shadow.makeScale(size, 1, size).setPosition(p.x, state.floor + 0.023, p.z + 0.061)
-      shadows.setMatrixAt(j, shadow)
+      if (size > 0 && visible(before.set(p.x, state.floor + 0.023, p.z + 0.061), size)) {
+        shadow.makeScale(size, 1, size).setPosition(before)
+        shadows.setMatrixAt(shadows.count++, shadow)
+      }
     }
-    poses.needsUpdate = true
+    stats.visible = people.count
+    poses.needsUpdate = duties.needsUpdate = outfits.needsUpdate = true
+    people.instanceColor.needsUpdate = true
     shadows.instanceMatrix.needsUpdate = true
     people.instanceMatrix.needsUpdate = true
     return speaker
   }
-  return { updateVisitors, residents }
+  return { updateVisitors, residents, stats }
 }
 
 // Sample the very same route behind each sword. No per-frame history is

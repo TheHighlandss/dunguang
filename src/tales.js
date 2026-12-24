@@ -1,5 +1,5 @@
 import { Vector3 } from 'three'
-import { ancientTree, assembly, cliff, deckHeight, falls, glade, herbs, mainHall, meadow, nearBridge } from './valley.js'
+import { ancientTree, assembly, cliff, deckHeight, falls, flowerPatch, glade, ground, herbs, mainHall, meadow, nearBridge } from './valley.js'
 import { apprenticePost } from './disciples.js'
 import { ferryStop } from './ferry.js'
 
@@ -51,6 +51,17 @@ export const chapters = {
   },
 }
 
+export const chenGift = {
+  speaker: '陈师姐',
+  pages: [
+    '韩师弟，脚下留神。你再往前一步，我等了半个时辰的那滴花露，可就落到你靴子上了。',
+    '好了，总算凑够一瓶。咦，你袖口怎么还破着？上回在坊市见你，你就说回去缝。忙着炼丹，给忘了吧？',
+    '这件青衫，和我身上这件是同一匹料子裁的。试试，袖子我特意放宽了些，免得你掐诀时又绷坏了。',
+    '哎，你摸储物袋做什么，谁跟你讨灵石了？下回路过百药园，替我捎两包花种来，就算扯平了。',
+  ],
+  confirm: '谢过师姐，换上青衫',
+}
+
 const answers = [
   '子夜花开在夜里，你再瞧瞧，这张叶子背后画的是什么？',
   '望月草。认得就好。小禾早认出来了，问我能不能先借手记，再定这一年。倒比我当年机灵。\n替我把这册子捎给他吧。他在主殿前接人。',
@@ -88,6 +99,9 @@ export class Tales {
     this.residents = residents
     this.found = new Set(Object.keys(secrets).filter((id) => Array.isArray(saved?.found) && saved.found.includes(id)))
     this.companion = saved?.companion !== false
+    this.robe = saved?.robe === true
+    const { x, z } = flowerPatch
+    this.chen = { point: new Vector3(x, ground(x, z), z) }
     this.stage = typeof saved?.stage === 'string' && Object.hasOwn(chapters, saved.stage) ? saved.stage : 'letter'
     this.revisited = this.finished && saved?.revisited === true
     this.anchor = new Vector3()
@@ -111,7 +125,7 @@ export class Tales {
     return this.stage === 'garden' ? '秦禾留在了百药园，青翅鹤认你为主。' : '秦禾跟着程砚听课，朱翅鹤认你为主。'
   }
   snapshot() {
-    return { stage: this.stage, found: [...this.found], companion: this.companion, revisited: this.revisited }
+    return { stage: this.stage, found: [...this.found], companion: this.companion, revisited: this.revisited, robe: this.robe }
   }
   setTarget() {
     if (this.finished) Object.assign(this.apprentice, apprenticePost(this.stage))
@@ -120,6 +134,10 @@ export class Tales {
       : this.stage === 'letter' ? null : this.apprentice
     if (this.actor) this.actor.sample(0, this.anchor)
     else this.anchor.set(cliff.x + 1.2, cliff.y, cliff.z + 3.3)
+  }
+  nearChen(flight) {
+    return !this.robe && flight.visit?.phase === 'walking' && flight.visit.court.site === glade &&
+      flight.position.distanceToSquared(this.chen.point) <= 9 ** 2
   }
   nearby(flight) {
     if (this.moving) return false

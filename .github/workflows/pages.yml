@@ -26,14 +26,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      - name: 构建独立游戏页面
-        run: |
-          npm run build
-          mkdir _site
-          cp index.html _site/
+      - name: 检查类型并构建游戏
+        run: npm run build
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
         with:
-          path: _site
+          path: dist
 
   deploy:
     needs: build

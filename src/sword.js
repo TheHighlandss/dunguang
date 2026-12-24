@@ -4,6 +4,9 @@ const { cos, sin, PI } = Math
 const metal = (color, shine = 42) =>
   new T.MeshPhongMaterial({ color, specular: 0xffefd3, shininess: shine, side: T.DoubleSide })
 
+// Distance from the blade origin to the pommel along local +Z, in metres.
+export const flyingSword = { build: makeSword, grip: 1.69 }
+
 export function makeSword(root) {
   const gold = metal(0xbe9553),
     brass = metal(0x705131),

@@ -1,23 +1,25 @@
 import * as T from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { drape } from './drape.js'
-import { fitRig } from './pose.js'
+import { Wardrobe } from './character/wardrobe.ts'
+import { makeFace } from './portraits.js'
 
 const tau = Math.PI * 2
 const { sin, cos } = Math
 const { lerp, smoothstep } = T.MathUtils
-const ink = 0x162735,
-  silk = 0x48748a,
-  trim = 0xb1a277,
-  leather = 0x35272a
+const trim = 0xb1a277
 
-export function dress(body, person) {
-  const { skeleton, joints, animate } = fitRig(body, person)
+export function dress(rig, portraits, weather) {
+  const { body, joints } = rig
+  const wardrobe = new Wardrobe()
   const waist = new T.Group(),
     head = new T.Group(),
     chest = new T.Group()
-  const fabric = drape(body, head, waist, chest)
+  const fabric = drape(body, head, waist, chest, wardrobe)
   const wind = { value: 0 }
   const materials = new Map()
+  const { face, updateFace } = makeFace(portraits, weather, rig.portrait)
+  head.add(face)
   function brocade(color, hem, flow) {
     const id = [color, hem, flow].join(':')
     if (materials.has(id)) return materials.get(id)
@@ -26,14 +28,17 @@ export function dress(body, person) {
         time: fabric.clock,
         wind,
         hemCurve: { value: fabric.hem },
-        cloth: { value: new T.Color(color).convertLinearToSRGB() },
+        reward: wardrobe.reward,
+        wideSleeve: wardrobe.wideSleeve,
+        silverTrim: wardrobe.trim,
+        ...wardrobe.colors(color),
         hem: { value: hem },
         flow: { value: flow },
       },
       side: T.DoubleSide,
       vertexShader: `
         #include <skinning_pars_vertex>
-        uniform float time,wind,flow;
+        uniform float time,wind,flow,wideSleeve;
         attribute vec4 sleeve;
         uniform vec3 hemCurve[${fabric.hem.length}];
         vec3 fabricPoint(float v,float x){
@@ -69,6 +74,7 @@ export function dress(body, person) {
           }else if(flow>0.){
             vec3 center=(skinMatrix*vec4(sleeve.xyz,1.)).xyz;
             float hang=smoothstep(.38,1.7,sleeve.w);
+            transformed+=(transformed-center)*(.29*hang*hang*wideSleeve);
             float weight=smoothstep(-.072,.106,center.y-transformed.y);
             float flutter=sin(time*1.12+sleeve.w*2.5+sign(position.x));
             transformed.y-=hang*weight*(.036+.118*wind+.019*flutter);
@@ -86,8 +92,8 @@ export function dress(body, person) {
           gl_Position=projectionMatrix*view;
         }`,
       fragmentShader: `
-        uniform vec3 cloth;
-        uniform float hem,flow;
+        uniform vec3 cloth,azure;
+        uniform float hem,flow,reward,silverTrim;
         varying vec3 n,eye;
         varying vec2 tc;
         varying float shade;
@@ -116,9 +122,9 @@ export function dress(body, person) {
           embroidery+=line(border-.005,.0025)+.55*line(border-.014,.0014);
           float motif=cos(18.*a+3.3*sin(9.*a+14.*y)+13.*y);
           embroidery+=.46*line(motif-.69,.066)*(1.-smoothstep(.11,.28,y));
-          vec3 gold=vec3(.87,.79,.605)*(.52+.51*diffuse);
+          vec3 gold=mix(vec3(.87,.72,.45),vec3(.73,.94,.95),silverTrim)*(.52+.51*diffuse);
           float weave=.028*sin(56.*a+6.*sin(y*9.))+.036*motif;
-          vec3 base=cloth*(shade*diffuse+.078+weave+.051*sin(18.*a+y*21.))+vec3(.66,.84,1.)*glint;
+          vec3 base=mix(cloth,azure,reward)*(shade*diffuse+.078+weave+.051*sin(18.*a+y*21.))+vec3(.66,.84,1.)*glint;
           float band=1.-smoothstep(.11,.119,y);
           base*=1.-.18*hem*max(band,1.-smoothstep(.014,.02,border));
           float damask=smoothstep(.63,.94,motif)*smoothstep(.04,.1,y)*(1.-smoothstep(.14,.38,y));
@@ -134,7 +140,7 @@ export function dress(body, person) {
 
   // Cross sections run from the free hem to the seam. Adjacent rings blend
   // between two bones, including at the bent elbow and the cuff.
-  function robe(rows, color, folds, hem, flow, joint = 'Hips', split = 0) {
+  function robe(slot, rows, color, folds, hem, flow, joint = 'Hips', split = 0) {
     const geo = new T.PlaneGeometry(1, 1, 88, (rows.length - 1) * 4)
     const { position, uv } = geo.attributes
     const ring = new T.BufferAttribute(new Float32Array(position.count * 4), 4)
@@ -148,8 +154,8 @@ export function dress(body, person) {
       const [y, w, d, z, x = 0, ax, ay, az, travel] = rows[k].map((value, j) =>
         lerp(value, rows[k + 1][j], level - k)
       )
-      const gap = split * (1 - v) ** 1.3
-      const a = Math.PI / 2 + gap + u * (tau - 2 * gap) + 0.14 * (1 - v)
+      const gap = split * (1 - v) ** 1.06
+      const a = (split ? -1 : 1) * Math.PI / 2 + gap + u * (tau - 2 * gap) + 0.14 * (1 - v)
       const pleat =
         1 +
         folds *
@@ -160,7 +166,7 @@ export function dress(body, person) {
           (1 - 0.36 * v)
       const loose = flow * (1 - v) ** 2
       const radial = w * cos(a) * pleat
-      const depth = d * sin(a) * pleat
+      const depth = d * sin(a) * (split && sin(a) < 0 ? lerp(1, pleat, .41) : pleat)
       if (ax !== undefined) {
         ring.setXYZW(i, x, y, z, travel)
         // Orient each sleeve ring perpendicular to its arm so the cuff
@@ -187,10 +193,8 @@ export function dress(body, person) {
     geo.setAttribute('skinIndex', new T.Uint16BufferAttribute(indices, 4))
     geo.setAttribute('skinWeight', new T.Float32BufferAttribute(weights, 4))
     geo.computeVertexNormals()
-    const mesh = new T.SkinnedMesh(geo, brocade(color, hem, flow))
-    mesh.bind(skeleton, new T.Matrix4())
-    mesh.frustumCulled = false
-    body.add(mesh)
+    const mesh = rig.skinPart(geo, brocade(color, hem, flow))
+    wardrobe.add(slot, mesh)
   }
   const sphere = new T.SphereGeometry(1, 20, 14)
   function add(parent, geo, color, x = 0, y = 0, z = 0) {
@@ -228,6 +232,7 @@ export function dress(body, person) {
       ankle = joints[foot].origin
     const boot = (y, w, d, forward) => [y, w, d, ankle.z - forward, ankle.x + s * forward * 0.25]
     robe(
+      'boots',
       [boot(0.023, 0.059, 0.142, 0.061), boot(0.034, 0.067, 0.15, 0.062), boot(0.053, 0.067, 0.15, 0.062)],
       0x412f27,
       0.007,
@@ -236,6 +241,7 @@ export function dress(body, person) {
       foot
     )
     robe(
+      'boots',
       [
         boot(0.048, 0.066, 0.15, 0.061),
         boot(0.087, 0.064, 0.149, 0.061),
@@ -250,6 +256,7 @@ export function dress(body, person) {
       foot
     )
     robe(
+      'boots',
       [at('Foot', 0.128, 0.064, 0.083), at('Foot', 0.282, 0.071, 0.075), at('Leg', 0.45, 0.083, 0.087)],
       0x231f23,
       0.027,
@@ -258,13 +265,14 @@ export function dress(body, person) {
       leg
     )
     robe(
+      'trousers',
       [
         at('Leg', 0.336, 0.075, 0.089),
-        at('Leg', 0.56, 0.099, 0.105),
-        at('UpLeg', 0.81, 0.11, 0.12),
-        at('UpLeg', 0.977, 0.092, 0.099),
+        at('Leg', 0.56, 0.076, 0.079),
+        at('UpLeg', 0.81, 0.078, 0.082),
+        at('UpLeg', 0.977, 0.065, 0.078),
       ],
-      ink,
+      'ink',
       0.054,
       0.24,
       0,
@@ -272,51 +280,74 @@ export function dress(body, person) {
     )
   }
   robe(
+    'skirt',
     [
-      [0.23, 0.211, 0.319, 0.027],
-      [0.41, 0.195, 0.283, 0.028],
-      [0.67, 0.176, 0.24, 0.01],
-      [1.062, 0.155, 0.136, 0],
+      [0.20, 0.221, 0.308, 0.012],
+      [0.46, 0.219, 0.304, -0.032],
+      [0.67, 0.196, 0.246, -0.034],
+      [0.91, 0.168, 0.146, -0.006],
+      [1.045, 0.151, 0.128, 0],
     ],
-    0x152335,
-    0.062,
+    'apron',
+    0.038,
     0.37,
     0.23
   )
   robe(
+    'skirt',
     [
-      [0.198, 0.236, 0.302, 0.043],
-      [0.49, 0.241, 0.305, 0.034],
-      [0.76, 0.191, 0.216, 0.015],
-      [1.061, 0.161, 0.133, 0],
+      [0.198, 0.256, 0.353, 0.011],
+      [0.46, 0.255, 0.356, -0.032],
+      [0.67, 0.231, 0.298, -0.03],
+      [0.91, 0.191, 0.173, -0.012],
+      [1.045, 0.162, 0.139, 0],
     ],
-    0x213c4a,
-    0.063,
+    'lining',
+    0.043,
     0.92,
     0.62,
     'Hips',
-    0.73
+    0.84
   )
   robe(
+    'skirt',
     [
-      [0.267, 0.292, 0.33, 0.079],
-      [0.433, 0.277, 0.319, 0.084],
-      [0.684, 0.241, 0.226, 0.049],
-      [0.926, 0.19, 0.158, 0.011],
-      [1.11, 0.153, 0.117, 0],
+      [0.253, 0.305, 0.413, 0.022],
+      [0.46, 0.304, 0.415, -0.028],
+      [0.67, 0.269, 0.342, -0.03],
+      [0.91, 0.213, 0.202, -0.012],
+      [1.045, 0.168, 0.146, 0],
     ],
-    silk,
-    0.082,
+    'coat',
+    0.06,
     0.98,
     0.93,
     'Hips',
-    0.98
+    1.065
   )
   const torso = (v, y) =>
     y < 1.226
-      ? ['Hips', 'Spine01', smoothstep(y, 1.082, 1.226)]
-      : ['Spine01', 'Spine', smoothstep(y, 1.226, 1.398)]
+      ? ['Hips', 'UpperSpine', smoothstep(y, 1.082, 1.226)]
+      : ['UpperSpine', 'Chest', smoothstep(y, 1.226, 1.398)]
+  for (const side of [-1, 1]) {
+    robe(
+      'tunic',
+      [
+        [1.087, 0.03, 0.009, -0.126, -0.096 * side],
+        [1.18, 0.036, 0.013, -0.157, -0.036 * side],
+        [1.252, 0.038, 0.013, -0.169 - side * 0.009, 0.012 * side],
+        [1.355, 0.042, 0.014, -0.169 - side * 0.009, 0.092 * side],
+        [1.423, 0.033, 0.012, -0.118, 0.147 * side],
+      ],
+      side === 1 ? 'ink' : 'lapel',
+      0.017,
+      0.5,
+      0,
+      torso
+    )
+  }
   robe(
+    'tunic',
     [
       [1, 0.149, 0.118, 0],
       [1.12, 0.161, 0.135, 0],
@@ -326,29 +357,31 @@ export function dress(body, person) {
       [1.493, 0.148, 0.098, 0.005],
       [1.52, 0.072, 0.064, 0.009],
     ],
-    0x416478,
+    'tunic',
     0.056,
     0.38,
     0,
     torso
   )
   robe(
+    'belt',
     [
-      [1.001, 0.174, 0.146, 0.006],
-      [1.049, 0.179, 0.152, 0.007],
-      [1.09, 0.174, 0.148, 0.002],
-      [1.121, 0.172, 0.14, 0],
+      [0.995, 0.188, 0.162, -0.002],
+      [1.049, 0.186, 0.163, -0.004],
+      [1.09, 0.181, 0.165, -0.005],
+      [1.121, 0.177, 0.161, -0.007],
     ],
-    leather,
+    'belt',
     0.016,
     0.93,
     0
   )
   for (const y of [1.022, 1.099])
     robe(
+      'belt',
       [
-        [y, 0.178, 0.152, 0.01],
-        [y + 0.008, 0.178, 0.152, 0.01],
+        [y, 0.19, 0.169, -0.005],
+        [y + 0.008, 0.19, 0.169, -0.005],
       ],
       trim,
       0.011,
@@ -368,6 +401,8 @@ export function dress(body, person) {
     buckle.rotation.y = a
   }
   oval(waist, 0, 1.063, 0.177, 0.022, 0.022, 0.009, 0x377e70)
+  oval(waist, 0, 1.063, -0.174, 0.046, 0.035, 0.009, trim)
+  oval(waist, 0, 1.063, -0.181, 0.028, 0.023, 0.009, 0x356760)
 
   // The local origin is the mouth of the bag, fixed to the belt even when
   // the hips turn or the body crouches.
@@ -417,7 +452,7 @@ export function dress(body, person) {
         [0.042 * side, 0.054, -0.105],
       ],
       0.007,
-      leather
+      0x35272a
     )
     pipe(
       pouch,
@@ -464,16 +499,18 @@ export function dress(body, person) {
         ? [forearm, arm, 0.48 * smoothstep(y, b.y - 0.072, b.y)]
         : y < a.y - 0.012
         ? [forearm, arm, 0.48 + 0.52 * smoothstep(y, b.y, b.y + 0.062)]
-        : [arm, 'Spine', smoothstep(y, a.y - 0.012, a.y + 0.046)]
+        : [arm, 'Chest', smoothstep(y, a.y - 0.012, a.y + 0.046)]
     robe(
+      'sleeves',
       [sleeveRow(2.04, 0.065, 0.067), sleeveRow(1.59, 0.085, 0.093), sleeveRow(1.25, 0.082, 0.096)],
-      ink,
+      'ink',
       0.031,
       0.91,
       0,
       forearm
     )
     robe(
+      'sleeves',
       [
         sleeveRow(1.72, 0.101, 0.126),
         sleeveRow(1.57, 0.109, 0.137),
@@ -484,15 +521,16 @@ export function dress(body, person) {
         sleeveRow(-0.11, 0.079, 0.076),
         sleeveRow(-0.228, 0.025, 0.038),
       ],
-      0x507e91,
+      'sleeve',
       0.047,
       0.94,
       0.088,
       sleeves
     )
     robe(
+      'sleeves',
       [sleeveRow(1.77, 0.106, 0.133), sleeveRow(1.68, 0.114, 0.144), sleeveRow(1.53, 0.115, 0.141)],
-      ink,
+      'cuff',
       0.031,
       0.8,
       0.088,
@@ -511,29 +549,33 @@ export function dress(body, person) {
     )
   }
   robe(
+    'mantle',
     [
-      [1.331, 0.229, 0.156, 0.009],
-      [1.42, 0.266, 0.143, 0.013],
-      [1.487, 0.171, 0.119, 0.01],
-      [1.534, 0.091, 0.092, 0],
+      [1.384, 0.27, 0.173, 0.004],
+      [1.418, 0.331, 0.183, 0.006],
+      [1.464, 0.315, 0.174, 0.007],
+      [1.5, 0.251, 0.156, 0.01],
+      [1.538, 0.156, 0.128, 0],
+      [1.568, 0.097, 0.107, 0],
     ],
-    ink,
+    'mantle',
     0.026,
     0.68,
     0,
-    'Spine'
+    'Chest'
   )
   robe(
+    'collar',
     [
       [1.488, 0.141, 0.114, 0.008],
       [1.53, 0.097, 0.099, 0.008],
       [1.605, 0.087, 0.093, 0],
     ],
-    0x344854,
+    'collar',
     0.016,
     0.94,
     0,
-    'neck'
+    'Neck'
   )
 
   for (const s of [-1, 1]) {
@@ -560,7 +602,41 @@ export function dress(body, person) {
     )
   }
   const black = 0x141118
-  oval(head, -0.005, 1.721, -0.015, 0.102, 0.127, 0.118, black)
+  oval(head, -0.005, 1.748, 0.012, 0.099, 0.106, 0.127, black)
+  for (const s of [-1, 1]) {
+    oval(head, s * 0.084 - 0.006, 1.672, -0.045, 0.013, 0.028, 0.015, 0xdb997b)
+    oval(head, s * 0.073 - 0.006, 1.731, -0.023, 0.023, 0.074, 0.057, black)
+    for (let i = 0; i < 3; i++) {
+      const x = s * (0.081 + i * 0.003) - 0.006
+      pipe(
+        head,
+        [
+          [x * 0.34, 1.78, -0.12],
+          [x * 0.82, 1.745, -0.111],
+          [x, 1.661, -0.095],
+          [x * 1.26, 1.539, -0.139],
+          [x * 1.61, 1.409 + i * 0.031, -0.192],
+        ],
+        0.004 - i * 0.001,
+        black
+      )
+    }
+    for (let i = 0; i < 9; i++) {
+      const f = i / 9,
+        x = 0.087 * s * f - 0.006
+      pipe(
+        head,
+        [
+          [x, 1.748 + 0.01 * sin(f * Math.PI) - 0.023 * f, -0.118 + 0.047 * f * f],
+          [x * 1.06, 1.796 - 0.042 * f, -0.113 + 0.049 * f * f],
+          [x * 0.83, 1.833 - 0.025 * f, -0.059],
+          [x * 0.61, 1.835, 0.016],
+        ],
+        0.009,
+        i % 4 ? 0x1a1519 : 0x2f2120
+      )
+    }
+  }
   oval(head, -0.005, 1.837, 0.022, 0.065, 0.079, 0.069, black)
   for (let i = 0; i < 21; i++) {
     const a = (i * Math.PI) / 20,
@@ -591,16 +667,27 @@ export function dress(body, person) {
   )
   oval(head, 0.139, 1.886, 0.051, 0.014, 0.014, 0.021, 0x517e74)
 
-  joints.Head.bone.attach(head)
-  joints.Hips.bone.attach(waist)
-  joints.Spine.bone.attach(chest)
-
-  function garments(t, turn, speed, lift, brake, dt, reset, dash, launch) {
-    animate(t, turn, speed, lift, brake, dash, launch)
-    pouch.rotation.x = -0.055 - 0.36 * speed + 0.049 * sin(t * 3.4)
-    pouch.rotation.z = -0.076 + 0.09 * turn
-    wind.value = speed
-    fabric.update(dt, speed + 0.22 * dash, turn, lift, brake, reset)
+  // The bun, comb and hairline are rigid. Batch by material instead of drawing each strand.
+  const pieces = new Map()
+  for (const mesh of head.children) {
+    if (mesh === face) continue
+    if (!pieces.has(mesh.material)) pieces.set(mesh.material, [])
+    mesh.updateMatrix()
+    pieces.get(mesh.material).push(mesh.geometry.clone().applyMatrix4(mesh.matrix))
   }
-  return { garments, pouch }
+  head.clear().add(face)
+  for (const [material, parts] of pieces) head.add(new T.Mesh(mergeGeometries(parts), material))
+  rig.mount('Head', head)
+  rig.mount('Hips', waist)
+  rig.mount('Chest', chest)
+
+  function garments(motion) {
+    const { time: t, wind: speed, bank, clothWind, lift, brake, dt, reset } = motion
+    updateFace(t)
+    pouch.rotation.x = -0.055 - 0.36 * speed + 0.049 * sin(t * 3.4)
+    pouch.rotation.z = -0.076 + 0.09 * bank
+    wind.value = speed
+    fabric.update(dt, clothWind, bank, lift, brake, reset)
+  }
+  return { garments, pouch, wardrobe }
 }

@@ -1,12 +1,16 @@
-import { makeSword } from './sword.js'
+import { flyingSword } from './sword.js'
+import { fitRig } from './pose.js'
+import { traveler } from './character/rig.ts'
+import { savedOutfit } from './character/wardrobe.ts'
 import { dress } from './robes.js'
 import * as T from 'three'
 
-export function makeRider(person) {
+export function makeRider(person, portraits, weather, profile = traveler, weapon = flyingSword) {
   const root = new T.Group(),
     body = new T.Group()
   root.add(body)
-  const { garments, pouch } = dress(body, person)
+  const rig = fitRig(body, person, profile)
+  const { garments, pouch, wardrobe } = dress(rig, portraits, weather)
   const spark = new T.Mesh(
     new T.PlaneGeometry(0.8, 0.8),
     new T.ShaderMaterial({
@@ -40,7 +44,7 @@ export function makeRider(person) {
   const { smoothstep } = T.MathUtils
   const blade = new T.Group()
   root.add(blade)
-  const sword = makeSword(blade)
+  const sword = weapon.build(blade)
   function drawSword(progress) {
     if (progress === 1) {
       blade.position.set(0, 0, 0)
@@ -65,7 +69,7 @@ export function makeRider(person) {
     pouch.getWorldPosition(blade.position)
     root.worldToLocal(blade.position)
     blade.position.multiplyScalar(1 - smoothstep(progress, 0.2, 0.79))
-    gripOffset.set(0, 0, -1.69 * size).applyQuaternion(blade.quaternion)
+    gripOffset.set(0, 0, -weapon.grip * size).applyQuaternion(blade.quaternion)
     blade.position.addScaledVector(gripOffset, 1 - smoothstep(progress, 0.12, 0.38))
     blade.position.x -= 1.32 * sweep * (1 - align)
     blade.position.y -= 0.31 * smoothstep(progress, 0.26, 0.69) * (1 - align)
@@ -143,24 +147,22 @@ export function makeRider(person) {
     })
   )
   root.add(ripple)
-  function animate(t, turn, pitch, power, dash, brake, dt, reset, launch) {
-    garments(t, turn, power, pitch, brake, dt, reset, dash, launch)
-    const mounted = launch?.mounted ?? 1
-    const approach = launch?.sword ?? 1
-    spark.visible = !!launch?.flare
-    spark.material.uniforms.intensity.value = launch?.flare ?? 0
+  function updateEquipment(motion) {
+    const { time: t, bank: turn, wind: power, lift: pitch, dash, brake, dt, reset, mounted, sword: approach } = motion
+    spark.visible = !!motion.flare
+    spark.material.uniforms.intensity.value = motion.flare
     blade.visible = approach > 0
     if (blade.visible) {
       drawSword(approach)
-      if (launch?.court) {
+      if (motion.overFloor) {
         // Keep the rotating tip clear of the paving during a low dismount.
         const sweep = smoothstep(approach, 0.17, 0.52) * (1 - smoothstep(approach, 0.52, 0.96))
         blade.position.y += 0.69 * sweep
       }
-      sword(t, turn, launch ? Math.max(power, 1 - mounted) : power, dt, reset)
+      sword(t, turn, motion.bladeWind, dt, reset)
     }
-    contact.value = launch?.mounted ?? 0
-    ripple.visible = !!launch && launch.phase !== 'landing' && approach === 1 && contact.value < 1
+    contact.value = mounted
+    ripple.visible = motion.contact
     ripple.scale.setScalar(0.42 + 3.8 * contact.value)
     root.rotation.y += (0.28 + 0.035 * Math.sin(t * 0.91)) * (1 - power) * mounted
     root.rotation.z = (-turn * 0.36 + 0.026 * Math.sin(t * 1.79)) * mounted
@@ -169,7 +171,22 @@ export function makeRider(person) {
     strength.value = dash
     time.value = t
   }
-  return { root, blade, pouch, animate }
+  function updateAttachments() {
+    garments(rig.motion)
+    updateEquipment(rig.motion)
+  }
+  function update() {
+    // Solve the skeleton before sampling the moving belt, hair and scabbard.
+    rig.applyPose()
+    updateAttachments()
+  }
+  // A pose can also be played directly without running a flight simulation.
+  function animate(t, turn, pitch, power, dash, brake, dt, reset, action) {
+    rig.animate(t, turn, power, pitch, brake, dash, action, dt, reset)
+    updateAttachments()
+  }
+  const setRobe = worn => wardrobe.wear(savedOutfit(worn))
+  return { root, blade, pouch, rig, wardrobe, motion: rig.motion, update, animate, setRobe }
 }
 
 // The wake is emitted in the moving coordinate system of the sword.

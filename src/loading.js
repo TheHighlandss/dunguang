@@ -1,4 +1,4 @@
-// Runs before the first piece of the bundled game, including on slow connections.
+// Runs inline so a stalled module or asset download can be retried.
 const valleyLoad = (() => {
   const total = Number(document.currentScript.dataset.total)
   const panel = document.getElementById('loading')
@@ -6,12 +6,8 @@ const valleyLoad = (() => {
   const bar = document.getElementById('loadBar')
   const percent = document.getElementById('loadPercent')
   const retry = document.getElementById('loadRetry')
-  const parts = []
-  let received = 0
   retry.onclick = () => location.reload()
 
-  // A stalled response may never finish parsing. Let the player retry without
-  // abandoning a slow download that can still recover.
   function stalled() {
     label.textContent = '资源读取较慢，可等待或重试'
     retry.hidden = false
@@ -19,25 +15,26 @@ const valleyLoad = (() => {
   let idle = setTimeout(stalled, 15000)
 
   function progress(value) {
+    if (bar.getAttribute('aria-valuenow') === String(value)) return
     bar.style.setProperty('--loaded', value + '%')
     bar.setAttribute('aria-valuenow', value)
     percent.textContent = value + '%'
   }
 
-  function read(chunk) {
+  function download(fraction) {
+    if (bar.hidden) return
     clearTimeout(idle)
     if (!retry.hidden) {
       retry.hidden = true
       label.textContent = '正在读取资源'
     }
-    parts.push(chunk)
-    received += chunk.length
-    progress(Math.floor((85 * received) / total))
-    if (received < total) idle = setTimeout(stalled, 15000)
-    document.currentScript.remove()
+    progress(Math.floor(85 * fraction))
+    if (fraction < 1) idle = setTimeout(stalled, 15000)
   }
 
   async function stage(value, text) {
+    clearTimeout(idle)
+    retry.hidden = true
     label.textContent = text
     progress(value)
     // Give the browser a paint before synchronous terrain or shader work.
@@ -45,33 +42,52 @@ const valleyLoad = (() => {
   }
 
   function fail(message) {
+    clearTimeout(idle)
     label.textContent = message
     retry.hidden = false
     bar.hidden = percent.hidden = true
   }
 
-  async function start() {
-    clearTimeout(idle)
-    if (received !== total) return fail('资源读取中断，请重新加载')
-    await stage(85, '正在解析资源')
-    let url
+  async function start(load) {
     try {
-      url = URL.createObjectURL(new Blob(parts, { type: 'text/javascript' }))
-      parts.length = 0
-      await import(url)
+      await load()
       await stage(100, '黄枫谷已就绪')
       if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
         await panel.animate({ opacity: [1, 0] }, { duration: 320, easing: 'ease-in' }).finished
       }
       panel.hidden = true
     } catch (error) {
-      if (retry.hidden) fail('场景加载失败，请重新加载')
+      if (!bar.hidden) fail('场景加载失败，请重新加载')
       console.error(error)
-    } finally {
-      if (url) URL.revokeObjectURL(url)
     }
   }
 
-  document.addEventListener('DOMContentLoaded', start, { once: true })
-  return { read, stage, fail }
+  // Only the standalone build embeds JS chunks. The web entry imports the
+  // game directly and reports progress as the separate resources arrive.
+  const parts = []
+  let received = 0
+  function read(chunk) {
+    parts.push(chunk)
+    received += chunk.length
+    download(received / total)
+    document.currentScript.remove()
+  }
+
+  async function loadEmbedded() {
+    if (received !== total) {
+      fail('资源读取中断，请重新加载')
+      throw new Error('Incomplete game bundle')
+    }
+    await stage(85, '正在解析资源')
+    const url = URL.createObjectURL(new Blob(parts, { type: 'text/javascript' }))
+    parts.length = 0
+    try {
+      await import(url)
+    } finally {
+      URL.revokeObjectURL(url)
+    }
+  }
+
+  if (total) document.addEventListener('DOMContentLoaded', () => start(loadEmbedded), { once: true })
+  return { read, download, stage, fail, start }
 })()
