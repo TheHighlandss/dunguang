@@ -1,6 +1,8 @@
 # 遁光 · 黄枫谷
 
-用支持 WebGL 2 的浏览器直接打开 `index.html`。这个文件已包含引擎、三维模型、材质和音效，可以单独拷贝、离线运行。
+**[在线游玩](https://thehighlandss.github.io/dunguang/)** · 使用支持 WebGL 2 的浏览器。按 W 跃崖，起飞后单击画面，用鼠标控制方向，按住 W 前进。
+
+离线游玩时直接打开 `index.html`。这个文件已包含引擎、三维模型、材质和音效，可以单独拷贝、离线运行。
 
 ## 自由御剑
 
@@ -63,6 +65,12 @@
 | 返回起点 | R | 暂停后选择返回起点 |
 
 默认静音。右上角可开启风声与剑鸣。手机建议横屏。
+
+## 自动发布
+
+推送到 `main` 后，[GitHub Actions](https://github.com/TheHighlandss/dunguang/actions/workflows/pages.yml) 使用 Node.js 24 安装锁定的依赖、运行测试并从源码重新构建。只有构建生成的 `index.html` 会发布到 GitHub Pages。测试或构建失败时，线上保留上一次成功发布的版本。
+
+可以在上述工作流页面选择 **Run workflow**，从 `main` 手动重新发布。线上地址保持不变。要同步仓库里的离线版，请在提交前运行 `npm run build` 并一并提交更新后的 `index.html`。
 
 ## 修改和验证
 
