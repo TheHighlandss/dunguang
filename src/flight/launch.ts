@@ -35,7 +35,21 @@ export class Launch {
   elapsed = 0
   requested = false
   exitSpeed = 0
-  constructor(position: Vector3) {
+  private lipX = cliff.x
+  private lipZ = cliff.z
+  private dx = 0
+  private dz = -1
+  constructor(position: Vector3, heading?: Vector3) {
+    // A free walker has already covered the run-up. Continue along their
+    // heading from this point, including when they leave the path off-centre.
+    if (heading) {
+      this.lipX = position.x
+      this.lipZ = position.z
+      this.dx = heading.x
+      this.dz = heading.z
+      this.elapsed = runTime
+      this.requested = true
+    }
     this.sample(position)
   }
   advance(dt: number, forward: number, position: Vector3) {
@@ -58,21 +72,20 @@ export class Launch {
     const run = Math.min(t, runTime)
     const distance =
       runSpeed * (run < accelerationTime ? (run * run) / (2 * accelerationTime) : run - accelerationTime / 2)
+    let along
     if (air <= 0) {
-      position.set(cliff.x, cliff.y, cliff.z + runLength - distance)
+      position.y = cliff.y
+      along = distance - runLength
     } else if (landing < 0) {
-      position.set(cliff.x, cliff.y + drop(air), cliff.z - travel(air))
+      position.y = cliff.y + drop(air)
+      along = travel(air)
     } else {
       // Match the arc's velocity at contact and level out over the lake.
       position.y = settle(cliff.y + drop(catchTime), start.y, jumpSpeed - gravity * catchTime, 0, u)
-      position.z = settle(
-        cliff.z - travel(catchTime),
-        start.z,
-        -runSpeed - glideAcceleration * catchTime,
-        -this.exitSpeed,
-        u
-      )
+      along = settle(travel(catchTime), cliff.z - start.z, runSpeed + glideAcceleration * catchTime, this.exitSpeed, u)
     }
+    position.x = this.lipX + along * this.dx
+    position.z = this.lipZ + along * this.dz
 
     this.stride = (distance * Math.PI * 4) / runLength
     this.run = smoothstep(t, 0, 0.29) * (1 - smoothstep(air, -0.12, 0.19))

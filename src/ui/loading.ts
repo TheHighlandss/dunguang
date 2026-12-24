@@ -36,6 +36,7 @@ const valleyLoad = (() => {
     clearTimeout(idle)
     retry.hidden = true
     label.textContent = text
+    bar.classList.add('preparing')
     progress(value)
     // Give the browser a paint before synchronous terrain or shader work.
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
@@ -48,14 +49,17 @@ const valleyLoad = (() => {
     bar.hidden = percent.hidden = true
   }
 
+  async function finish() {
+    await stage(100, '山门已就绪')
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      await panel.animate({ opacity: [1, 0] }, { duration: 240, easing: 'ease-in' }).finished
+    }
+    panel.hidden = true
+  }
+
   async function start(load: () => Promise<unknown>) {
     try {
       await load()
-      await stage(100, '黄枫谷已就绪')
-      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        await panel.animate({ opacity: [1, 0] }, { duration: 320, easing: 'ease-in' }).finished
-      }
-      panel.hidden = true
     } catch (error) {
       if (!bar.hidden) fail('场景加载失败，请重新加载')
       console.error(error)
@@ -89,5 +93,5 @@ const valleyLoad = (() => {
   }
 
   if (total) document.addEventListener('DOMContentLoaded', () => start(loadEmbedded), { once: true })
-  return { read, download, stage, fail, start }
+  return { read, download, stage, fail, start, finish }
 })()

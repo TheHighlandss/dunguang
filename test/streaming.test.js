@@ -4,7 +4,7 @@ import * as T from 'three'
 import { ChunkStream } from '../src/core/chunks.ts'
 import { disposeScene } from '../src/core/dispose.ts'
 import { FrameMonitor } from '../src/core/performance.ts'
-import { ground, terrain } from '../src/world/valley.ts'
+import { ground, sun, terrain } from '../src/world/valley.ts'
 import { makeVisitors } from '../src/npc/visitors.ts'
 
 test('120 m/s dash, immediate reversal and re-entry keep continuous terrain without late builds', () => {
@@ -66,7 +66,28 @@ test('directional prefetch warms offscreen buffers within budget and drops obsol
 })
 
 const landscape = new T.Scene(), chunks = new ChunkStream(landscape)
-terrain(landscape, new T.MeshBasicMaterial(), chunks)
+const land = terrain(landscape, new T.MeshBasicMaterial(), chunks)
+
+test('the mist shadow ceiling follows the sun over the ridges and preserves lake lighting', () => {
+  const { width, data } = land.map.image
+  const step = land.width / (width - 1)
+  const ceiling = k => data[4 * k + 2] * 2
+  let valleys = 0
+  for (let j = 1; j < width; j += 9) {
+    for (let i = 1; i < width - 1; i += 9) {
+      const k = i + j * width
+      const x = i * step - land.width / 2, z = j * step - land.width / 2
+      assert.equal(data[4 * k], Math.round(land.lightAt(x, z) * 255))
+      const level = Math.max(0, ground(x, z))
+      const incoming = T.MathUtils.lerp(ceiling(k - width), ceiling(k - width + 1), sun.x / -sun.z)
+      const expected = Math.max(level, incoming - step * sun.y / -sun.z)
+      // The current and previous rows each round to the nearest two metres.
+      assert.ok(Math.abs(ceiling(k) - expected) <= 2)
+      if (ceiling(k) - level > 30) valleys++
+    }
+  }
+  assert.ok(valleys > 0)
+})
 
 test('far terrain retains every edge vertex and the same shading after unloading and returning', () => {
   const fallback = landscape.children.find(o => {

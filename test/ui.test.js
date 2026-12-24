@@ -8,6 +8,25 @@ import { makeFolio } from '../src/story/folio.ts'
 import { residentPaths } from '../src/npc/disciples.ts'
 import { Tales, chenGift } from '../src/story/tales.ts'
 
+test('scene selection is separate from the pause menu, HUD and saved progression', () => {
+  const ui = useGameUI(createPinia())
+  const channel = createGameChannel({
+    enterValley: () => channel.emit({ type: 'sceneSelect', open: false }),
+  })
+  channel.subscribe(ui.receive)
+  assert.equal(ui.selecting, false)
+  assert.equal(ui.settings.firstPerson, true)
+  channel.emit({ type: 'sceneSelect', open: true })
+  assert.equal(ui.selecting, true)
+  assert.equal(ui.pause.paused, false)
+  assert.equal(ui.hud.launch, true)
+  channel.commands.enterValley()
+  assert.equal(ui.selecting, false)
+  assert.equal(ui.pause.day, 1)
+  assert.deepEqual(ui.history, [])
+  assert.equal(ui.folio, null)
+})
+
 test('steady frames produce no reactive work and gauges do not invalidate menus', () => {
   const ui = useGameUI(createPinia())
   const { frame, flush } = hudBuffer(ui.hud)

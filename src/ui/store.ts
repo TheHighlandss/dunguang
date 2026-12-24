@@ -5,7 +5,8 @@ import { createHud, type FolioPage, type GameEvent, type Hud, type Weather } fro
 
 export const useGameUI = defineStore('game-ui', () => {
   const hud = shallowReactive(createHud())
-  const settings = shallowRef({ firstPerson: false, muted: true, weather: 'auto' as Weather })
+  const selecting = ref(false)
+  const settings = shallowRef({ firstPerson: true, muted: true, weather: 'auto' as Weather })
   const pause = shallowRef<{ paused: boolean, day: number, court?: string }>({ paused: false, day: 1 })
   const history = shallowRef<{ source: string, text: string }[]>([])
   const folio = shallowRef<FolioPage | null>(null)
@@ -14,6 +15,9 @@ export const useGameUI = defineStore('game-ui', () => {
 
   function receive(event: GameEvent) {
     switch (event.type) {
+      case 'sceneSelect':
+        selecting.value = event.open
+        break
       case 'performance':
         sample.value = event.sample
         break
@@ -35,7 +39,7 @@ export const useGameUI = defineStore('game-ui', () => {
     }
   }
 
-  return { hud, settings, pause, history, folio, sample, saveFailed, receive }
+  return { hud, selecting, settings, pause, history, folio, sample, saveFailed, receive }
 })
 
 // Keep the frame loop out of Pinia's action instrumentation. Only assign changed

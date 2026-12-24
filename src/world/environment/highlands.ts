@@ -2,11 +2,13 @@ import type { WorldUniforms } from '../scenery.ts'
 import * as T from 'three'
 import { falls, ancientTree } from '../valley.ts'
 
-// The eastern cloud bank has a rolling surface at two depths. The tops
-// share their wind with the smaller wisps that pass in front of the peaks.
+export const easternSea = { x: ancientTree.x + 235, y: 184, z: ancientTree.z, width: 1170, depth: 1320 }
+
+// Two depth intervals fade independently as the camera passes through.
+// Follow the moving density field so the intervals are staggered at the horizon.
 function cloudSea(scene: T.Scene, uniforms: WorldUniforms, common: string) {
   const group = new T.Group()
-  const geometry = new T.PlaneGeometry(1, 1, 168, 144).rotateX(-Math.PI / 2)
+  const geometry = new T.PlaneGeometry(1, 1, 124, 132).rotateX(-Math.PI / 2)
   for (let layer = 0; layer < 2; layer++) {
     const material = new T.ShaderMaterial({
       uniforms: { ...uniforms, layer: { value: layer } },
@@ -15,49 +17,67 @@ function cloudSea(scene: T.Scene, uniforms: WorldUniforms, common: string) {
       forceSinglePass: true,
       depthWrite: false,
       vertexShader: `
-        uniform sampler2D noiseMap;
+        uniform highp sampler3D cloudMap;
         uniform float time, layer;
         varying vec3 p;
         varying vec2 coord;
+        varying float crest, verticalGap;
         void main(){
           p=(modelMatrix*vec4(position,1.)).xyz;
           coord=position.xz*2.;
-          vec2 move=vec2(-.00078,.00031)*time;
-          vec2 q=p.xz*.00127+move+layer*.37;
-          vec4 a=texture2D(noiseMap,q);
-          vec4 b=texture2D(noiseMap,q*2.3+move*.38);
-          p.y+=(dot(a,vec4(.69,.25,.06,0.))+.29*b.r-.645)*44.;
+          vec2 q=(p.xz+vec2(-.83,.23)*time)/274.+.36*layer;
+          crest=texture(cloudMap,vec3(q.x,.42,q.y)).r;
+          float distanceToEye=length(p-cameraPosition);
+          verticalGap=abs(cameraPosition.y-p.y);
+          float swell=smoothstep(28.,102.,distanceToEye)*smoothstep(9.,44.,verticalGap);
+          p.y+=(crest-.55)*(27.+13.*layer)*swell;
           gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
         }`,
       fragmentShader: common + `
         varying vec2 coord;
-        uniform float layer, width;
-        uniform sampler2D shadowMap;
+        varying float crest, verticalGap;
+        uniform highp sampler3D cloudMap;
+        uniform float layer;
         void main(){
-          vec3 dir=p-cameraPosition;
-          float dist=length(dir);
-          float r=length(coord);
-          vec2 q=p.xz*.00127+vec2(-.00078,.00031)*time+layer*.37;
-          float field=fbm(q);
-          float small=fbm(q*3.2+vec2(time*.0005,0.));
-          float curls=fbm(q*8.+.017*small);
-          float density=.74*field+.18*small+.08*curls;
-          float land=texture2D(shadowMap,p.xz/width+.5).g*255.;
-          float fade=(1.-smoothstep(.58,1.,r+.13*(field-.5)))*smoothstep(-9.,14.,p.y-land);
-          float alpha=mix(.97,.83*smoothstep(.29,.64,density),layer)*fade;
-          alpha*=smoothstep(2.,32.,dist)*(1.-smoothstep(540.,1010.,dist));
-          if(alpha<.008)discard;
-          float shadow=fbm(q+sun.xz*.017);
-          float sunlit=smoothstep(.19,.79,density+(density-shadow)*1.17+.25*(small-.5));
-          vec3 glow=mix(vec3(.507,.625,.769),vec3(1.,.98,.92),sunlit);
-          glow+=.12*(curls-.4)+layer*.045;
-          vec3 color=mix(lighting(glow),air(dir/dist),.6*smoothstep(110.,830.,dist));
-          gl_FragColor=vec4(color,alpha);
+          vec3 ray=p-cameraPosition;
+          float dist=length(ray);
+          vec3 dir=ray/max(dist,.01);
+          // Dissolve each interval as the camera enters it. Only the
+          // free-standing banks remain visible at the crossing itself.
+          float fade=(1.-smoothstep(.57,1.,length(coord)))*smoothstep(18.,77.,dist);
+          fade*=smoothstep(6.,33.,verticalGap);
+          fade*=smoothstep(.003,.099,abs(dir.y))*(1.-smoothstep(535.,1010.,dist));
+          if(fade<.005)discard;
+          vec3 wind=vec3(-.83,-.07,.23)*time;
+          vec4 curl=texture2D(noiseMap,(p.xz+wind.xz)*.0054)-.5;
+          vec3 origin=(p+wind)/163.+curl.rgb*.032;
+          float span=min(48.,11./max(abs(dir.y),.01));
+          float alpha=0., light=0.;
+          for(int i=0;i<4;i++){
+            vec3 delta=dir*span*(float(i)-1.5)*.5;
+            vec3 pos=p+delta;
+            vec2 vapor=texture(cloudMap,origin+delta/163.).rg;
+            vec3 terrain=terrainLight(pos.xz);
+            float openAir=smoothstep(-3.,18.,pos.y-terrain.g*255.);
+            float altitude=(pos.y-180.)/40.;
+            float fill=vapor.r+.16*curl.g+.12*curl.b-.20*altitude*altitude+.61*(crest-.52);
+            float opacity=smoothstep(.17,.71,fill)*.58*openAir;
+            float weight=opacity*(1.-alpha);
+            float lit=sunlightAt(pos.y,terrain.b);
+            light+=weight*(.54+.46*lit)*clamp(.25+.86*vapor.g+.44*altitude,0.,1.);
+            alpha+=weight;
+          }
+          float phase=pow(max(0.,dot(dir,sun)),5.);
+          float sunlit=smoothstep(.08,.88,light/max(alpha,.01)+.19*curl.g+.093*curl.b);
+          vec3 glow=cloudLight(sunlit,.38*weather.x+.62*phase);
+          glow*=.88+.1*layer+.18*curl.r;
+          vec3 color=mix(glow,air(dir),.6*smoothstep(110.,830.,dist));
+          gl_FragColor=vec4(color,alpha*fade);
         }`,
     })
     const bank = new T.Mesh(geometry, material)
-    bank.scale.set(1170, 1, 1320)
-    bank.position.set(ancientTree.x + 235, 172 + layer * 21, ancientTree.z)
+    bank.scale.set(easternSea.width, 1, easternSea.depth)
+    bank.position.set(easternSea.x, easternSea.y - 13 + layer * 26, easternSea.z)
     bank.renderOrder = layer - 3
     group.add(bank)
   }

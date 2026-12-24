@@ -1,180 +1,129 @@
 import * as T from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
 const { cos, sin, PI } = Math
-const metal = (color: number, shine = 42) =>
-  new T.MeshPhongMaterial({ color, specular: 0xffefd3, shininess: shine, side: T.DoubleSide })
 
 // Distance from the blade origin to the pommel along local +Z, in metres.
 export const flyingSword = { build: makeSword, grip: 1.69 }
 
-export function makeSword(root: T.Group) {
-  const gold = metal(0xbe9553),
-    brass = metal(0x705131),
-    silver = metal(0xabc8c7, 75)
-  const steel = metal(0x487581, 58),
-    leather = metal(0x1b2932, 16)
-  const jade = new T.MeshPhongMaterial({
-    color: 0x42a589,
-    specular: 0xf1fffa,
-    emissive: 0x0b5048,
-    shininess: 63,
-  })
-  const glow = new T.MeshBasicMaterial({ color: 0xadffed })
-  const sphere = new T.SphereGeometry(1, 18, 12)
-  function add(geometry: T.BufferGeometry, material: T.Material, x = 0, y = 0, z = 0) {
-    const mesh = new T.Mesh(geometry, material)
-    mesh.position.set(x, y, z)
-    root.add(mesh)
-    return mesh
+// The bevels share positions but not normals. A narrow highlight should travel
+// along one plane of the blade instead of rounding over the cutting edge.
+function forge(root: T.Group, environment?: T.Texture) {
+  const silver = 0xdfe9e5, steel = 0x769aab, blue = 0x304451
+  const bronze = 0x88603d, gold = 0xe3b86d, gilt = 0xffe4a0, ink = 0x1a2430
+  const metal: T.BufferGeometry[] = [], wrap: T.BufferGeometry[] = [], gems: T.BufferGeometry[] = []
+  const pearl = new T.SphereGeometry(1, 18, 10)
+  function tint(geo: T.BufferGeometry, color: number, parts = metal) {
+    const count = geo.attributes.position.count
+    const c = new T.Color(color)
+    const rgb = new Float32Array(count * 3)
+    for (let i = 0; i < count; i++) c.toArray(rgb, i * 3)
+    geo.setAttribute('color', new T.BufferAttribute(rgb, 3))
+    geo.deleteAttribute('uv')
+    parts.push(geo)
   }
-  function bead(material: T.Material, x: number, y: number, z: number, w: number, h: number, d: number) {
-    add(sphere, material, x, y, z).scale.set(w, h, d)
+  function bead(x: number, y: number, z: number, w: number, h: number, d: number, color: number, parts = metal) {
+    tint(pearl.clone().scale(w, h, d).translate(x, y, z), color, parts)
   }
-  function curve(points: number[][], radius: number, material: T.Material) {
-    const line = new T.CatmullRomCurve3(points.map((p) => new T.Vector3(...p)))
-    add(new T.TubeGeometry(line, 20, radius, 6, false), material)
+  function wire(points: number[][], r: number, color: number, parts = metal) {
+    const line = new T.CatmullRomCurve3(points.map(p => new T.Vector3(...p)))
+    tint(new T.TubeGeometry(line, Math.max(12, points.length * 2), r, 6, false), color, parts)
   }
-  // The raised spine and two polished cutting edges share a tapered point.
-  const blade = new T.BufferGeometry(),
-    positions = [],
-    colors = [],
-    indices = []
-  const bevel = [
-    [-1, 0, 0xf4ffff],
-    [-0.83, 0.011, 0x94c8ce],
-    [-0.23, 0.021, 0x335761],
-    [0, 0.032, 0x83a2a6],
-    [0.23, 0.021, 0x274351],
-    [0.83, 0.011, 0x6c939d],
-    [1, 0, 0xe1fffc],
-  ]
-  for (const side of [-1, 1]) {
-    for (const [z, w] of [
-      [-2.86, 0.001],
-      [-2.32, 0.103],
-      [-1.66, 0.134],
-      [0.69, 0.151],
-      [0.91, 0.115],
-    ]) {
-      for (const [x, y, c] of bevel) {
-        const i = positions.length / 3
-        positions.push(w * x, side * y * Math.min(1, w * 10), z)
-        colors.push(...new T.Color(c).toArray())
-        if (z !== 0.91 && x < 1) indices.push(i, i + 7, i + 1, i + 1, i + 7, i + 8)
+  // A faceted section swept through [z, half width, height, centre x, centre y].
+  function sweep(rows: number[][], section: number[][]) {
+    for (let j = 1; j < section.length; j++) {
+      const xyz: number[] = [], index: number[] = []
+      for (const [z, w, h, x = 0, y = 0] of rows) {
+        const i = xyz.length / 3
+        for (const [u, v] of [section[j - 1], section[j]]) xyz.push(x + w * u, y + h * v, z)
+        if (i) index.push(i - 2, i, i - 1, i - 1, i, i + 1)
       }
+      const geo = new T.BufferGeometry()
+      geo.setAttribute('position', new T.Float32BufferAttribute(xyz, 3))
+      geo.setIndex(index)
+      geo.computeVertexNormals()
+      tint(geo, section[j][2])
     }
   }
-  blade.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
-  blade.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
-  blade.setIndex(indices)
-  blade.computeVertexNormals()
-  add(
-    blade,
-    new T.MeshPhongMaterial({
-      vertexColors: true,
-      side: T.DoubleSide,
-      specular: 0xccffff,
-      shininess: 54,
-      emissive: 0x071d22,
-    })
-  )
+  const blade = [
+    [-2.86, .0001, .0001], [-2.55, .082, .018], [-2.19, .115, .026],
+    [-.91, .134, .03], [.53, .149, .032], [.704, .153, .033], [.913, .106, .035],
+  ]
   for (const s of [-1, 1]) {
-    const path = (points: number[][], r: number, m: T.Material) =>
-      curve(
-        points.map(([x, y, z]) => [x * s, y, z]),
-        r,
-        m
-      )
-    path(
-      [
-        [0, 0.005, -2.76],
-        [0.092, 0.014, -2.21],
-        [0.114, 0.013, -1.3],
-        [0.132, 0.009, 0.72],
-      ],
-      0.0055,
-      glow
-    )
-    path(
-      [
-        [0, 0.033, -2.295],
-        [0.044, 0.026, -1.67],
-        [0.038, 0.028, 0.54],
-        [0.082, 0.028, 0.75],
-      ],
-      0.004,
-      gold
-    )
-    // Swept guard with a pierced space between the bronze wings.
-    path(
-      [
-        [0, 0.014, 0.96],
-        [0.135, 0.034, 0.891],
-        [0.241, 0.055, 0.716],
-        [0.344, 0.082, 0.66],
-      ],
-      0.029,
-      brass
-    )
-    path(
-      [
-        [0, 0.054, 0.954],
-        [0.115, 0.061, 0.894],
-        [0.233, 0.079, 0.7],
-        [0.354, 0.096, 0.64],
-      ],
-      0.012,
-      gold
-    )
-    path(
-      [
-        [0.011, 0.023, 0.842],
-        [0.118, 0.054, 0.785],
-        [0.173, 0.071, 0.633],
-        [0.273, 0.081, 0.577],
-      ],
-      0.017,
-      silver
-    )
-    path(
-      [
-        [0.042, 0.044, 0.897],
-        [0.124, 0.059, 0.854],
-        [0.114, 0.064, 0.707],
-        [0.069, 0.052, 0.754],
-        [0.097, 0.064, 0.785],
-      ],
-      0.009,
-      gold
-    )
-    path(
-      [
-        [0.26, 0.063, 0.692],
-        [0.29, 0.082, 0.65],
-        [0.314, 0.087, 0.538],
-      ],
-      0.014,
-      gold
-    )
-    for (let i = 0; i < 4; i++)
-      bead(gold, s * (0.09 + i * 0.037), 0.084, 0.916 - i * 0.046, 0.014, 0.012, 0.019)
+    sweep(blade, [
+      [-1, 0], [-.78, s * .44, silver], [-.68, s * .48, steel],
+      [-.63, s * .46, blue], [-.57, s * .57, silver], [-.18, s * .93, steel],
+      [-.11, s * .78, blue], [0, s * 1.08, silver], [.11, s * .78, steel],
+      [.18, s * .93, blue], [.57, s * .57, steel], [.63, s * .46, silver],
+      [.68, s * .48, blue], [.78, s * .44, steel], [1, 0, silver],
+    ])
+    const inlay = (path: number[][], r: number, color: number, parts = metal) =>
+      wire(path.map(([x, y, z]) => [s * x, y, z]), r, color, parts)
+    inlay([[0, .019, -2.51], [.029, .026, -2.08], [.041, .028, -.61],
+      [.051, .028, .42], [.092, .024, .642]], .0028, gilt)
+    // Fluted quillons curve towards the point. The return curl leaves
+    // an open space between the inset silver feather and its bronze frame.
+    sweep([
+      [.508, .001, .001, s * .324, .069], [.615, .024, .015, s * .29, .066],
+      [.686, .048, .026, s * .237, .056], [.736, .067, .03, s * .191, .039],
+      [.796, .094, .042, s * .133, .025], [.896, .108, .053, s * .058, .009],
+      [.963, .053, .047, s * .024, .004],
+    ], [[-1, 0], [-.78, .58, gilt], [0, 1, gold], [.76, .58, bronze], [1, 0, gold],
+        [.61, -.67, bronze], [0, -1, gold], [-.61, -.67, bronze], [-1, 0, gilt]])
+    inlay([[.03,.062,.939],[.151,.075,.817],[.267,.092,.674],[.317,.076,.552]], .009, gilt)
+    inlay([[.042,.041,.848],[.066,.06,.753],[.137,.06,.648],[.199,.079,.612],
+      [.187,.082,.652],[.155,.081,.665]], .013, silver)
+    inlay([[.101,.051,.857],[.193,.068,.815],[.263,.083,.769],[.344,.092,.67],
+      [.324,.095,.644],[.299,.094,.685]], .01, gold)
+    for (let j = 0; j < 4; j++)
+      bead(s * (.1 + j * .032), .063 + j * .003, .844 - j * .036, .01, .012, .014, silver)
+    bead(s * .155, .081, .665, .014, .014, .014, silver)
+    bead(s * .299, .094, .685, .011, .011, .011, gold)
   }
-  const grip = (z: number, len: number, r1: number, r2: number, mat: T.Material) => {
-    add(new T.CylinderGeometry(r1, r2, len, 20), mat, 0, 0, z).rotation.x = PI / 2
+  const ring = (z: number, length: number, r: number, color: number, parts = metal) =>
+    tint(new T.CylinderGeometry(r, r, length, 24).rotateX(PI / 2).translate(0, 0, z), color, parts)
+  ring(1.235, .61, .042, ink, wrap)
+  for (let j = 0; j < 11; j++) {
+    const band = new T.TorusGeometry(.042, .0055, 6, 20).rotateX(j % 2 ? .36 : -.36)
+    tint(band.translate(0, 0, 1.061 + j * .04), j % 2 ? 0x57717a : 0x384350, wrap)
   }
-  grip(1.226, 0.594, 0.036, 0.041, leather)
-  for (let i = 0; i < 12; i++) grip(1.045 + i * 0.034, 0.012, 0.041, 0.041, i % 3 ? steel : brass)
-  for (const z of [0.972, 1.495]) {
-    grip(z, 0.072, 0.056, 0.055, brass)
-    for (const dz of [-0.029, 0.026]) grip(z + dz, 0.013, 0.058, 0.058, gold)
+  for (const z of [.984, 1.525]) {
+    ring(z, .081, .055, bronze)
+    ring(z, .055, .057, blue)
+    for (const dz of [-.038, -.021, .021, .038]) ring(z + dz, .008, .06, gold)
   }
-  bead(brass, 0, 0.025, 0.87, 0.113, 0.049, 0.131)
-  bead(gold, 0, 0.061, 0.86, 0.081, 0.031, 0.11)
-  bead(jade, 0, 0.084, 0.855, 0.057, 0.028, 0.082)
-  bead(gold, 0, 0, 1.573, 0.069, 0.052, 0.079)
-  bead(jade, 0, 0.031, 1.578, 0.047, 0.023, 0.058)
-  add(new T.TorusGeometry(0.048, 0.009, 8, 22), gold, 0, 0, 1.664).rotation.x = PI / 2
+  for (const [z, w] of [[.854, .108], [1.599, .068]]) {
+    bead(0, .009, z, w, w * .62, w * 1.3, bronze)
+    bead(0, .026, z, w * .88, w * .55, w * 1.21, gilt)
+    bead(0, .045, z, w * .65, w * .42, w, blue)
+    // Light collecting at the base of the cabochon under a darker crown.
+    bead(0, .057, z, w * .54, w * .36, w * .81, gold)
+    const stone = pearl.clone()
+    tint(stone, 0xffffff, gems)
+    const { position, color } = stone.attributes
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i), y = position.getY(i), depth = position.getZ(i)
+      const value = .58 - .33 * y + .29 * depth + .08 * cos(16 * x + 6 * depth)
+      color.setXYZ(i, .008 + .05 * value, .045 + .62 * value, .047 + .52 * value)
+    }
+    stone.scale(w * .48, w * .39, w * .74).translate(0, .06, z)
+  }
+  tint(new T.TorusGeometry(.044, .009, 8, 24).rotateX(PI / 2).translate(0, 0, 1.666), gold)
+  function assemble(name: string, parts: T.BufferGeometry[], params: T.MeshStandardMaterialParameters) {
+    const material = new T.MeshStandardMaterial({
+      vertexColors: true, envMap: environment ?? null, envMapIntensity: .86, ...params,
+    })
+    const mesh = new T.Mesh(mergeGeometries(parts), material)
+    mesh.name = name
+    root.add(mesh)
+  }
+  assemble('tempered-steel', metal, { metalness: .78, roughness: .26, side: T.DoubleSide })
+  assemble('braided-grip', wrap, { metalness: .09, roughness: .66 })
+  assemble('jade-inlay', gems, { roughness: .12, emissive: 0x031a17 })
+}
 
+export function makeSword(root: T.Group, environment?: T.Texture) {
+  forge(root, environment)
   const time = { value: 0 },
     wind = { value: 0 }
   const aura = new T.ShaderMaterial({
@@ -197,10 +146,13 @@ export function makeSword(root: T.Group) {
         float beam=exp(-abs(x)*8.)*(.71+.17*sin(phase)+.12*sin(phase*1.83));
         float mist=exp(-abs(side-.058-.038*sin(phase+x*7.))*29.);
         vec3 col=vec3(.12,.7,.86)*beam+vec3(.37,1.,.84)*gleam*.54+vec3(.27,.66,.91)*mist*.27;
-        gl_FragColor=vec4(col,envelope*(.57+.41*wind+.073*sin(time*2.3)));
+        gl_FragColor=vec4(col,envelope*(.39+.41*wind+.073*sin(time*2.3)));
       }`,
   })
-  add(new T.PlaneGeometry(1.93, 5.83), aura, 0, -0.026, -0.51).rotation.x = -PI / 2
+  const glow = new T.Mesh(new T.PlaneGeometry(1.93, 5.83), aura)
+  glow.rotation.x = -PI / 2
+  glow.position.set(0, -0.026, -0.51)
+  root.add(glow)
 
   const dust = new T.BufferGeometry()
   dust.setAttribute(
@@ -240,43 +192,56 @@ export function makeSword(root: T.Group) {
   )
   motes.frustumCulled = false
   root.add(motes)
-  const threads = new T.BufferGeometry(),
-    strands = 15,
-    segments = 15
-  const vertices = new T.BufferAttribute(new Float32Array(strands * segments * 6), 3)
-  const shades = []
-  for (let i = 0; i < strands * segments; i++) {
-    const c = new T.Color(i % 3 === 0 ? 0xde7756 : 0x942f22)
-    shades.push(...c.toArray(), ...c.toArray())
+  // Give the silk cords a width in world space so they do not break up
+  // into dotted one-pixel lines. Only the bend and time change each frame.
+  const threads = new T.BufferGeometry()
+  const positions: number[] = [], indices: number[] = []
+  for (let strand = 0; strand < 22; strand++) {
+    for (let j = 0; j <= 20; j++) {
+      const n = positions.length / 3
+      positions.push(-1, j / 20, strand, 1, j / 20, strand)
+      if (j) indices.push(n - 2, n - 1, n, n, n - 1, n + 1)
+    }
   }
-  threads.setAttribute('position', vertices)
-  threads.setAttribute('color', new T.Float32BufferAttribute(shades, 3))
-  const tassel = new T.LineSegments(
-    threads,
-    new T.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.86 })
-  )
+  threads.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  threads.setIndex(indices)
+  const bend = { value: 0 }
+  const tassel = new T.Mesh(threads, new T.ShaderMaterial({
+    side: T.DoubleSide,
+    uniforms: { time, wind, bend },
+    vertexShader: `
+      uniform float time,wind,bend;
+      varying vec3 silk;
+      void main(){
+        float t=position.y, seed=position.z;
+        float free=smoothstep(.21,.87,t);
+        float phase=time*2.1-t*4.;
+        float knot=1.-smoothstep(.029,.081,abs(t-.17));
+        float radius=.006+.024*knot+.034*free;
+        vec2 spread=vec2(cos(seed*2.4+free),sin(seed*2.4-free*.5));
+        vec2 swing=vec2(.079*sin(phase)-.29*bend,-.37+.26*wind+.069*cos(phase));
+        vec3 p=vec3(t*swing+radius*spread,1.7+t*(.34+.38*wind)+.08*free*sin(seed));
+        vec4 v=modelViewMatrix*vec4(p,1.);
+        float width=(.006+.009*knot)*(1.-smoothstep(.64,1.04,t));
+        v.xy+=position.x*width*normalize(vec2(.77+.17*sin(seed),.57*cos(seed)));
+        silk=vec3(t,spread.y,knot);
+        gl_Position=projectionMatrix*v;
+      }`,
+    fragmentShader: `
+      varying vec3 silk;
+      void main(){
+        vec3 red=mix(vec3(.38,.034,.044),vec3(.77,.158,.115),.5+.5*silk.y);
+        float gold=1.-smoothstep(.008,.016,abs(silk.x-.233));
+        gl_FragColor=vec4(mix(red*(1.+.29*silk.z),vec3(.98,.69,.32),gold),1.);
+      }`,
+  }))
   tassel.frustumCulled = false
   root.add(tassel)
-  return (t: number, turn: number, power: number, dt: number, reset: boolean) => {
+  return (_t: number, turn: number, power: number, dt: number, reset: boolean) => {
     if (reset) time.value = 0
     time.value += dt * (1 + power * 1.45)
     wind.value = power
-    for (let i = 0; i < strands; i++) {
-      let x = 0,
-        y = 0,
-        z = 1.705
-      for (let j = 0; j < segments; j++) {
-        const a = (j + 1) / segments,
-          phase = time.value * 2.1 - a * 4
-        const n = 2 * (i * segments + j)
-        vertices.setXYZ(n, x, y, z)
-        x = a * (0.058 * sin(phase) + 0.087 * cos(t * 1.4) - 0.302 * turn + 0.036 * sin(i * 8 + a * 3))
-        y = a * (-0.28 + 0.22 * power + 0.031 * cos(phase + i * 0.1))
-        z = 1.705 + a * (0.31 + 0.36 * power + 0.057 * sin(i))
-        vertices.setXYZ(n + 1, x, y, z)
-      }
-    }
-    vertices.needsUpdate = true
+    bend.value = turn
   }
 }
 

@@ -28,6 +28,7 @@ interface MotionSource {
   pitch: number
   lift: number
   turn: number
+  slide: number
   yaw: number
   dashRemaining: number
   position: { y: number }
@@ -60,14 +61,16 @@ export class CharacterMotion {
   overFloor = false
   contact = false
   glide = 0
+  wideSleeves = false
   clothWind = 0
+  slip = 0
   bladeWind = 0
   speedBlend = 0
   boost = 0
   trail = 0
 
   clear() {
-    this.speedBlend = this.bank = this.lift = this.wind = this.dash = this.brake = 0
+    this.speedBlend = this.bank = this.lift = this.wind = this.dash = this.brake = this.slip = 0
     this.boost = this.accelerate = this.gather = this.recover = 0
     this.shock = 1
     this.sample(0, 0, true)
@@ -101,6 +104,7 @@ export class CharacterMotion {
       : 0
     const airflow = clamp(0.73 * target + 0.3 * power * target + this.dash + gust, 0, 1)
     this.wind = damp(this.wind, airflow, 6, dt)
+    this.slip = damp(this.slip, action || rushing ? 0 : clamp(flight.slide / 44, -1, 1), 9, dt)
     this.brake = damp(this.brake, Math.max(0, this.wind - airflow), 13, dt)
     const steer = action ? flight.turn : clamp((flight.yaw - cameraYaw) * 7, -1, 1)
     this.bank = damp(this.bank, steer * (0.25 + 0.75 * this.speedBlend) * (visit ? mounted : 1), 10, dt)

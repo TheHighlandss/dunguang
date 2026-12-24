@@ -2,9 +2,10 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
 // Bake each courtyard into a single static mesh, including beams and roof tiles.
-export function makeHalls(scene: T.Scene, halls: number[][]) {
+export function makeHalls(scene: T.Scene, halls: number[][], atmosphere: T.Material['onBeforeCompile']) {
   const cube = new T.BoxGeometry().toNonIndexed()
   const material = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
+  material.onBeforeCompile = atmosphere
   const buildings = []
   for (const [cx, cz, cy, scale, levels] of halls) {
     const pieces: T.BufferGeometry[] = []

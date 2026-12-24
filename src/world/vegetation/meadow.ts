@@ -1,7 +1,7 @@
 import type { WorldUniforms } from '../scenery.ts'
 import type { ChunkStream, Tile } from '../../core/chunks.ts'
 import * as T from 'three'
-import { type Site, meadow, glade, gladeRadius, ancientTree, flowerPatch, ground, fieldPoint, noise } from '../valley.ts'
+import { type Site, cliff, meadow, glade, gladeRadius, ancientTree, flowerPatch, ground, fieldPoint, noise } from '../valley.ts'
 
 // One cutout atlas for several clusters of fine grass, wild chrysanthemums
 // and seed heads. It is painted at load time, not redrawn when the wind blows.
@@ -204,11 +204,27 @@ export function makeMeadow(scene: T.Scene, { time, rider, weather }: WorldUnifor
       anchors.push(p.x, p.y - 0.055, p.z, size)
       details.push(kind, random(), patch, field ? i / count : -1)
     }
+    // Continue the ferry meadow up to the path without changing the seed
+    // used to plant the glade. Both banks share the existing grass draw.
+    if (site === meadow) {
+      const previous = seed
+      for (let i = 0; i < 6100; i++) {
+        const x = random() * 35 - 20, back = random() * 31, z = cliff.z + back
+        const patch = noise(x * 0.45, back * 0.36)
+        const edge = Math.min(Math.abs(x) - 1.78, Math.hypot(Math.min(0, x), back - 5.55) - 1.08)
+        if (edge < 0.1 + patch * 0.32 || patch + random() < -0.22) continue
+        const size = (0.26 + 0.44 * random() + 0.15 * patch) * (0.5 + 0.5 * T.MathUtils.smoothstep(edge, 0, 2))
+        anchors.push(x, ground(x, z) - size * 0.17, z, size)
+        details.push(0, random(), patch, -1)
+      }
+      seed = previous
+    }
     if (!anchors.length) return
     // Keep the original seeded distribution. Crossing the valley must never
     // repeat the per-flower noise and terrain sampling on the flight thread.
     const cluster = new Float32Array(anchors), variant = new Float32Array(details)
     const sphere = new T.Sphere(new T.Vector3(site.x + cx, site.y, site.z + cz), Math.hypot(w, d) + 4)
+    if (site === meadow) sphere.set(new T.Vector3(35, cliff.y, meadow.z), 70)
     function build() {
       const g = new T.InstancedBufferGeometry()
       g.setAttribute('position', new T.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, -0.5, 1, 0, 0.5, 1, 0], 3))

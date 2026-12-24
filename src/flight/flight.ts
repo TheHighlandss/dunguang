@@ -4,7 +4,9 @@ import { Visit, canTouchDown, landingSite, piers } from '../world/courtyard.ts'
 import { ferryLanding, ferryStop, gateDepth } from '../ferry/ferry.ts'
 import { atPier, Voyage, waitTime } from '../ferry/voyage.ts'
 import { Launch } from './launch.ts'
-import { type Site, meadow, mainHall, start, boundary, ceiling, deckHeight, nearBridge, riderFloor, flightFloor } from '../world/valley.ts'
+import {
+  type Site, meadow, mainHall, cliff, gate, start, boundary, ceiling, deckHeight, nearBridge, riderFloor, flightFloor,
+} from '../world/valley.ts'
 
 const { clamp, damp, smoothstep } = T.MathUtils
 export const dashDuration = 5
@@ -55,6 +57,11 @@ export class Flight {
   startOnCliff() {
     this.reset()
     this.launch = new Launch(this.position)
+  }
+  startAtGate() {
+    this.reset()
+    this.position.copy(gate)
+    this.visit = Visit.onFoot(this, meadow)
   }
   constructor() {
     this.reset()
@@ -170,6 +177,12 @@ export class Flight {
       } else this.step(remaining / n, input)
     }
     this.time = end
+    if (this.visit?.phase === 'walking' && this.visit.court.site === meadow && !this.visit.onDeck &&
+        this.position.z <= cliff.z + 0.22 && Math.abs(this.position.x - cliff.x) <= 2.85 &&
+        input.forward > 0 && this.heading.z < -0.76 && this.position.z < this.previous.z) {
+      this.visit = null
+      this.launch = new Launch(this.position, this.heading)
+    }
     if (this.visit?.phase === 'walking') this.previous.y = this.position.y
     const distance = deck && this.visit === deck
       ? Math.hypot(deck.point.x - x!, deck.point.z - z!)

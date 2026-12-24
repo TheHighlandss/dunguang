@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<title>遁光 · 黄枫谷</title>
+<title>云游 · 凡人世界</title>
 <style>
 *{box-sizing:border-box}
 :root{--paper:#fff9e3;--gold:#ffe2a3;--jade:#adfff6;--kai:STKaiti,KaiTi,"Kaiti SC",BiauKai,serif;--edge:clamp(18px,3.1vw,60px)}
@@ -17,17 +17,8 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin
 [hidden]{display:none!important}
 #sky,#hud,#rush,#shade{position:fixed;inset:0;width:100%;height:100%}
 #hud,#shade,#rush{pointer-events:none}
-#shade{background:linear-gradient(180deg,#051d315c 0%,#091f2d00 19%,transparent 70%,#001522a6 100%),radial-gradient(ellipse at center,transparent 48%,#001e312e)}
+#shade{background:linear-gradient(180deg,#12182714 0%,transparent 17%,transparent 70%,#00152299 100%),radial-gradient(ellipse at center,transparent 50%,#08182742)}
 #rush{opacity:0;background:radial-gradient(ellipse,transparent 52%,#6ce3d834 74%,#adffdf96)}
-#loading{position:fixed;inset:0;z-index:2;overflow:hidden;background:radial-gradient(ellipse at 74% 42%,#ffe4ae80,transparent 41%),linear-gradient(#113340 0%,#497075 34%,#ddccb0 64%,#446467 83%,#102d35);font-family:var(--kai)}
-#loading:not([hidden])~#ui #hud{visibility:hidden}
-#loadHills{position:absolute;left:50%;top:-4%;transform:translateX(-50%);width:max(100%,95vh);height:104%;stroke:none}
-#loadSun{position:absolute;left:73%;top:36%;width:clamp(35px,7vmin,94px);aspect-ratio:1;border-radius:50%;background:linear-gradient(#ffedc9,#ffe6bd44);box-shadow:0 0 34px #ffe9b149,0 0 120px 36px #ffdfa22e}
-#loadHills .mist{fill:url(#lowMist);filter:blur(12px)}
-#loadName{position:absolute;left:50%;top:32%;transform:translate(-50%,-50%);display:flex;align-items:flex-start;gap:.13em;font-size:clamp(56px,11vmin,120px)}
-#loadName b{font-weight:600;line-height:1.15;letter-spacing:.1em;transform:skew(-7deg);color:var(--paper);text-shadow:0 3px 15px #16333370;white-space:nowrap}
-#loadName .seal{font-size:clamp(13px,1.9vmin,20px);margin-top:.73em;padding:4px 1px}
-#loadInfo{position:absolute;left:50%;bottom:12%;transform:translateX(-50%);width:min(75%,480px);color:var(--paper);text-shadow:0 1px 6px #062028;font-size:clamp(16px,2.2vmin,21px);letter-spacing:.095em}
 #loadStatus{display:flex;align-items:baseline;justify-content:center;gap:12px;line-height:1.6;text-align:center}
 #loadPercent{margin-left:auto;font:normal 1.16em Georgia,serif;letter-spacing:.035em;color:var(--gold);font-variant-numeric:tabular-nums}
 #loadBar{position:relative;height:3px;margin:15px 4px 0;background:#fff4d340;box-shadow:0 1px 4px #0a273755;--loaded:0%}
@@ -37,10 +28,7 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin
 #loadBar i{display:block;position:relative;height:100%;width:var(--loaded);background:linear-gradient(90deg,#c09960,#ffe7ad 85%,#fffce3);box-shadow:0 0 9px #ffd9985c;transition:width .14s linear}
 #loadBar i::after{left:100%;background:#fff7d6;box-shadow:0 0 5px 1px #ffdd97,0 0 16px 2px #ffdf87a3}
 #loadRetry{display:block;margin:16px auto 0;padding:8px 22px;border:1px solid #f6d79399;color:var(--gold);border-radius:3px;background:#08283299}
-#loadInfo:has(#loadRetry:not([hidden])):before{content:"";position:absolute;inset:-15vh -50vw -12vh;background:linear-gradient(transparent,#071f2be8 65%);z-index:-1}
-#loadBar[aria-valuenow="100"] i{transition:none}
-@media(max-height:520px){#loadInfo{bottom:10%;width:min(71%,410px)}#loadBar{margin-top:10px}}
-@media(max-width:540px){#loadSun{top:40%}#loadName{top:28%}#loadInfo{letter-spacing:.05em}}
+#loadBar.preparing i{transition:none}
 @media(prefers-reduced-motion:reduce){#loadBar i{transition:none}}
 #hud{text-shadow:0 1px 5px #123344ac}
 #performance{position:absolute;left:var(--edge);top:calc(4.2% + 58px);padding:9px 13px;border-left:2px solid var(--jade);background:#061e26d9;font:12px/1.65 ui-monospace,monospace;color:var(--paper);text-shadow:none}
@@ -48,7 +36,7 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin
 #hud.showRobe{visibility:hidden}
 header,nav,#stats,#ability{position:absolute;display:flex;align-items:center}
 header{left:var(--edge);top:4.2%;gap:12px}
-h1{font:600 clamp(32px,3.4vw,57px)/1 var(--kai);letter-spacing:.075em;margin:0;transform:skew(-7deg);text-shadow:0 2px 8px #173039a6}
+h1{font-size:clamp(32px,3.4vw,57px);margin:0}
 .seal{font:15px/1 var(--kai);writing-mode:vertical-rl;background:#a93d2e;color:#fff5d9;border:1px solid #ffd9aaab;box-shadow:0 0 0 2px #a83626;padding:2px 0;letter-spacing:.09em;transform:rotate(4deg)}
 .location{border-left:1px solid #ffe7a07d;padding:3px 0 3px 18px;margin-left:6px;letter-spacing:.22em;font:20px var(--kai)}
 nav{right:var(--edge);top:4.3%;gap:13px}
@@ -101,12 +89,13 @@ kbd{display:inline-block;border:1px solid #ffedc28c;color:#fff8de;background:#00
 :is(#mount,#board) kbd{color:var(--paper);font-size:15px;line-height:23px}
 #hud.walking :is(#meter,#vertical,#dash,#ability div,.air),#hud:not(.walking) .foot{display:none}
 #hud.walking #mount{bottom:5.5%}
-#leave{position:absolute;bottom:9%;left:0;right:0;margin:auto;width:max-content;display:flex;align-items:center;gap:14px;color:var(--paper);font:21px var(--kai);letter-spacing:.16em;text-shadow:0 1px 4px #0b2334,0 0 12px #132129}
-#leave:before,#leave:after{content:"";height:1px;width:clamp(44px,7vw,123px);background:linear-gradient(90deg,transparent,#ffe8af)}
-#leave:after{transform:scaleX(-1)}
-#leave kbd{font:18px/32px Georgia;min-width:35px;letter-spacing:0;color:#ffe6ac;border-color:#ffe6ac}
-#leave .tap{display:none}
-@media(pointer:coarse){#leave .tap{display:inline}#leave kbd{display:none}}
+#arrival{position:absolute;bottom:5.4%;left:50%;transform:translateX(-50%);width:max-content;padding:9px 54px;text-align:center;letter-spacing:.085em;font:17px/1.65 var(--kai);color:var(--paper);text-shadow:0 1px 6px #111;background:linear-gradient(90deg,transparent,#102225a3 23% 77%,transparent);pointer-events:none}
+#arrival kbd{padding:0 6px;color:var(--gold);border-color:#e7d7999c}
+#arrival small{display:block;margin-top:4px;color:var(--gold);font-size:.9em}
+#arrival .swipe,#hud #arrival~:is(#help,#touch,#stats){display:none}
+@media(pointer:coarse){#arrival .keys{display:none}#arrival .swipe{display:block}}
+@media(max-width:790px),(max-height:520px){#arrival{font-size:14px;bottom:3.8%;padding:5px 16px;letter-spacing:.025em}}
+@media(max-width:620px){#arrival{bottom:28%}}
 #prompt{position:absolute;text-shadow:0 1px 3px #082633,0 0 8px #082633;left:50%;top:20%;transform:translateX(-50%);font:22px var(--kai);color:var(--gold);transition:opacity .26s;white-space:nowrap}
 #screen{position:fixed;inset:0;display:grid;place-content:center;text-align:center;background:#00162187;backdrop-filter:blur(6px);pointer-events:auto;gap:24px}
 #screen h2{font:48px var(--kai);letter-spacing:.15em;margin:0}
@@ -286,51 +275,23 @@ kbd{display:inline-block;border:1px solid #ffedc28c;color:#fff8de;background:#00
   #folio.flowers footer{clear:both}
 }
 </style>
+<!--scene-style-->
 </head>
 <body>
-<canvas id="sky" aria-label="遁光，黄枫谷自由御剑"></canvas>
+<canvas id="sky" aria-label="云游 · 凡人世界，黄枫谷自由御剑"></canvas>
 <div id="shade"></div><div id="rush"></div>
-<section id="loading" aria-label="进入黄枫谷">
-<div id="loadSun"></div>
-<svg id="loadHills" aria-hidden="true" viewBox="0 0 1440 800" preserveAspectRatio="none">
-<defs>
-  <linearGradient id="farHills" x2="0" y2="1"><stop stop-color="#2d545b"/><stop offset="1" stop-color="#a4b5a6" stop-opacity=".08"/></linearGradient>
-  <linearGradient id="midHills" x2="0" y2="1"><stop stop-color="#214750"/><stop offset="1" stop-color="#628181" stop-opacity=".28"/></linearGradient>
-  <linearGradient id="nearHills" x2="0" y2="1"><stop stop-color="#133a41"/><stop offset=".65" stop-color="#183c41"/><stop offset="1" stop-color="#081f2a"/></linearGradient>
-  <linearGradient id="lowMist" x2="0" y2="1"><stop stop-color="#fff3cf" stop-opacity="0"/><stop offset=".48" stop-color="#f4e2bd" stop-opacity=".46"/><stop offset="1" stop-color="#fff3cf" stop-opacity="0"/></linearGradient>
-  <path id="pine" d="M-1 0l-1-18-11-1 4-4-6 1 9-6 5 1v-7l-8 1 4-6 8-4 6 3-4 3-4 1v5l6-1 9 4-3 3H1v9l5-5 6 1 7 5-8 2-4-2-6 3L2 0Z"/>
-  <path id="roof" d="M-31 0Q-20 3-5-7L0-11 5-7Q20 3 31 0L27 4Q0 9-27 4Z"/>
-</defs>
-<path fill="url(#farHills)" opacity=".68" d="M0 297l73-39 46 16 23-33 18-10 32-77 26-19 26 20 21 54 31 31 15 60 25 16 31-9 26-37 18 14 14 32 13 6 25 62 25 9 22-17 17-33 13 7 18 42 33 23 29 31 25-8 23-43 17-7 27 42 21 10 27 38 34-27 26-39 22 17 23-8 15-40 18-8 14 22 48-51 15-39 19-15 22 22 12 39 42 33 44-24 27-71 20-16 9-46 25-27 30 15 25-35 28-17 36 25 10 87 51 63 44-57 80 22V610H0Z"/>
-<path class="mist" d="M0 375Q175 327 551 376T1180 345L1440 352V451Q1024 388 674 439T0 420Z"/>
-<g fill="url(#midHills)">
-  <path d="M0 162l40 19 9 45 30 33 19-16 13 17 23 80 30 26 16 30 19 6 9 27 48-22 28-57 11 11 17-19 35 21 17 58 24 36 29 9 40 32 38-16 25-39 14 1 19 31 27 13 15 29 42 15 74 54 91 36H0Z"/>
-  <path d="M1440 128l-32 19-17 63-39 49-13 48-18-7-20 41-23 6-11-35-24 17-25 69-15 2-17 52-23 15-26 5-15-47-29-38-19 5-18 31-19-4-14 40-25 5-14 19-21-7-42 18-32 40-39 5-29 15-60 9-55 35-96 39h869Z"/>
-</g>
-<path class="mist" d="M0 482Q297 443 518 500T980 472L1440 409V548L762 587 152 550 0 578Z"/>
-<g fill="#21444a" transform="translate(1163 336)">
-  <path d="M-23 0V-23H23V0H16V-17H12V0H5V-17H-5V0H-12V-17H-16V0ZM-15-23V-41H15V-23H7V-36H-7V-23ZM-7-45L0-72 7-45Z"/>
-  <use href="#roof" transform="translate(0 -24) scale(1.24 1)"/><use href="#roof" transform="translate(0 -44) scale(.88)"/>
-  <path d="M-45 0h90v6h-90zM-30-4h60v5h-60z"/>
-  <use href="#pine" transform="translate(-49 9) scale(.72)"/><use href="#pine" transform="translate(51 5) scale(.85)"/>
-</g>
-<path fill="url(#midHills)" d="M1440 317l-46 48-65 17-49 42-28 2-30-88-18-2-4 5-83-2-13 12-5 58-9 6-7 39-24 36-22 4-16 32-35 9-62 32-62 11-84 61h662Z"/>
-<g fill="#183e45">
-  <use href="#pine" transform="translate(133 361) scale(1.32)"/><use href="#pine" transform="translate(177 369) scale(.9)"/>
-  <use href="#pine" transform="translate(220 437) scale(.65)"/><use href="#pine" transform="translate(303 484) scale(.82)"/>
-  <use href="#pine" transform="translate(1352 396) scale(1.1)"/><use href="#pine" transform="translate(1323 403) scale(.81)"/>
-</g>
-<path fill="url(#nearHills)" d="M0 254l35 12 21 48 29 8 23 32 67 9 18 21 10 39 39 19 21 29 58 13 33 52 43 14 19 21 79 15 66 29 116 15 96-28 54 4 69-26 57 3 34-21 36-15 89-5 60-37 38-7 60-52 27-1 25-40 56-19 28-56 54-22V800H0Z"/>
-<path fill="#173940" opacity=".8" d="M869 293q8-5 14 2 4-9 16-7-10 1-15 11-6-6-15-6m49-16q6-3 10 2 5-6 12-4-8 0-12 7-3-4-10-5m-9 39q4-2 8 1 3-4 8-3-5 1-8 6-3-3-8-4"/>
-</svg>
-<div id="loadName"><b>遁光</b><span class="seal">黄枫谷</span></div>
-<div id="loadInfo">
-  <div id="loadStatus"><span id="loadStage" role="status">正在读取资源</span><span id="loadPercent" aria-hidden="true">0%</span></div>
-  <div id="loadBar" role="progressbar" aria-label="游戏加载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
-  <button id="loadRetry" hidden>重新加载</button>
-</div>
+<section id="opening" aria-label="云游 · 凡人世界">
+  <div class="entry-art" aria-hidden="true"></div>
+  <div id="entryPanel">
+    <div class="entry-title"><b class="wordmark">云游</b><span class="seal">凡人世界</span></div>
+    <div id="loading" aria-label="游戏加载">
+      <div id="loadStatus"><span id="loadStage" role="status">正在读取资源</span><span id="loadPercent" aria-hidden="true">0%</span></div>
+      <div id="loadBar" role="progressbar" aria-label="游戏加载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+      <button id="loadRetry" hidden>重新加载</button>
+    </div>
+  </div>
 </section>
-<div id="ui"></div>
+<div id="ui" inert></div>
 <!--code-->
 </body>
 </html>

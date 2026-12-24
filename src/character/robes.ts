@@ -4,23 +4,29 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { drape } from './drape.ts'
 import { tailorCoats, type Weights } from './disciple.ts'
-import { fingerlessGloves } from './gift.ts'
+import { fingerlessGloves, silkSkirt } from './gift.ts'
 import { type Piece, type Dye, Wardrobe } from './wardrobe.ts'
 import { makeFace } from './portraits.ts'
+import { sun, rimLight } from '../world/environment/sun.ts'
 
 const tau = Math.PI * 2
 const { sin, cos } = Math
 const { lerp, smoothstep } = T.MathUtils
 const trim = 0xb1a277
 
-export function dress(rig: Rig, portraits: T.Texture, weather: T.Vector4) {
+export function dress(rig: Rig, portraits: T.Texture, weather: T.Vector4, skirt?: T.BufferGeometry, environment?: T.Texture) {
   const { body, joints } = rig
   const wardrobe = new Wardrobe()
   const waist = new T.Group(),
     head = new T.Group(),
     chest = new T.Group()
-  const fabric = drape(body, head, waist, chest, wardrobe)
+  const fabric = drape(body, head, waist, chest, wardrobe, weather)
   const wind = { value: 0 }
+  if (skirt) {
+    const silk = silkSkirt(skirt, fabric.hem, fabric.clock, wind, environment)
+    waist.add(silk)
+    wardrobe.add('skirt', silk, 'gift')
+  }
   const materials = new Map<number | string, T.Material>()
   const { face, updateFace } = makeFace(portraits, weather, rig.portrait)
   head.add(face)
@@ -30,8 +36,10 @@ export function dress(rig: Rig, portraits: T.Texture, weather: T.Vector4) {
     const mat = new T.ShaderMaterial({
       uniforms: {
         time: fabric.clock,
+        breeze: fabric.breeze,
         wind,
         weather: { value: weather },
+        sunDirection: { value: sun },
         hemCurve: { value: fabric.hem },
         reward: wardrobe.reward,
         wideSleeve: wardrobe.wideSleeve,
@@ -44,6 +52,7 @@ export function dress(rig: Rig, portraits: T.Texture, weather: T.Vector4) {
       vertexShader: `
         #include <skinning_pars_vertex>
         uniform float time,wind,flow,wideSleeve,reward;
+        uniform vec3 breeze;
         attribute vec4 sleeve;
         uniform vec3 hemCurve[${fabric.hem.length}];
         vec3 fabricPoint(float v,float x){
@@ -70,23 +79,28 @@ export function dress(rig: Rig, portraits: T.Texture, weather: T.Vector4) {
             // Back panels open independently. The apron remains over the knees.
             if(flow<.8||reward<.5)transformed.xz*=1.-.091*(1.-smoothstep(.041,.128,s));
             float freeEdge=smoothstep(-.154,.208,position.z);
-            float lift=flow*mix(.04,1.,freeEdge);
+            float lift=flow*mix(.04,.9,freeEdge);
             vec3 offset=fabricPoint(s,position.x);
             transformed+=offset*lift;
-            float knee=exp(-24.*(s-.48)*(s-.48));
-            transformed.z-=knee*(.036+.183*wind)*(1.-freeEdge);
+            float knee=smoothstep(.15,.64,s)*(1.-freeEdge);
+            transformed.z-=knee*(.024+.046*wind)*(1.-.52*smoothstep(-.04,.14,position.x));
             float loose=s*s*flow;
-            transformed.x+=loose*(position.x*wind*(.43+.32*freeEdge)+.045*wave);
-            transformed.y+=loose*(.028*cos(time*.87+a*4.)+.043*wind*wave);
-            transformed.z+=loose*(.033*sin(time*1.32+a*5.)+.062);
+            float pressure=smoothstep(.04,.69,offset.z);
+            float gust=sin(time*.88-6.9*s+a+flow*2.);
+            float flutter=(.015+.051*pressure)*gust+.018*wave;
+            transformed.x+=loose*(position.x*pressure*(.38+.25*freeEdge)+flutter*cos(a));
+            transformed.y+=loose*(.018*cos(time*.87+a*4.)+flutter*(.3+freeEdge)+.086*wind*wind);
+            transformed.z+=loose*(.028*sin(time*1.19-5.2*s+a*3.)+.033*pressure);
           }else if(flow>0.){
             vec3 center=(skinMatrix*vec4(sleeve.xyz,1.)).xyz;
             float hang=smoothstep(.36,1.16,sleeve.w);
-            transformed+=(transformed-center)*(.11*hang*hang*wideSleeve);
+            transformed+=(transformed-center)*(.33*hang*hang*wideSleeve);
             float weight=smoothstep(-.072,.106,center.y-transformed.y);
-            float flutter=sin(time*1.12+sleeve.w*2.5+sign(position.x));
-            transformed.y-=hang*weight*(.035+.026*wind+.008*flutter);
-            transformed.z+=hang*weight*(.007+.053*wind+.012*flutter);
+            float flutter=sin(time*1.12-sleeve.w*3.7+sign(position.x)+a);
+            float cuff=hang*weight;
+            transformed.x+=cuff*(.11*breeze.x+.016*breeze.z*flutter);
+            transformed.y-=cuff*(.108-.067*breeze.y+.018*flutter);
+            transformed.z+=cuff*(.012+.132*breeze.z+.016*flutter);
           }
           vec4 view=modelViewMatrix*vec4(transformed,1.);
           eye=-view.xyz;
@@ -101,7 +115,7 @@ export function dress(rig: Rig, portraits: T.Texture, weather: T.Vector4) {
         }`,
       fragmentShader: `
         uniform vec3 cloth,azure;
-        uniform vec4 weather;
+        ${rimLight}
         uniform float hem,flow,reward,silverTrim;
         varying vec3 n,eye;
         varying vec2 tc;
@@ -158,10 +172,14 @@ export function dress(rig: Rig, portraits: T.Texture, weather: T.Vector4) {
               float across=min(tc.x,1.-tc.x);
               float outseam=abs(across-.25);
               float stripes=line(outseam-.022,.0038)+.66*line(outseam,.003);
-              float cuff=line(y-.01,.006)+line(y-.058,.005);
+              float cuff=line(y-.013,.008)+line(y-.061,.005);
               float thread=max(cuff,stripes*smoothstep(.046,.057,y));
               float crease=sin(23.*y+2.4*cos(3.*a))+sin(17.*a-13.*y);
-              col=mix(base*(1.+.044*crease),silk,.79*min(1.,thread));
+              vec3 dye=base*(.94+.064*crease);
+              float damask=cos(30.*a+2.7*sin(70.*y+2.*sin(10.*a)));
+              dye+=silk*.22*band*smoothstep(.6,.96,damask)*visibility;
+              dye+=silk*(.4*braid+.31*threads)*visibility;
+              col=mix(dye,silk,.88*min(1.,thread));
               if(gl_FrontFacing)col*=.57;
             }else if(flow>.8){
               float facing=line(border-.008,.0075);
@@ -170,6 +188,7 @@ export function dress(rig: Rig, portraits: T.Texture, weather: T.Vector4) {
             }
           }
           col+=edge*vec3(.76,.78,.73)*(.09+.34*sun)*mix(1.,.48,reward);
+          col+=.53*rimLight(normal,v,edge);
           col*=vec3(1.)-weather.z*vec3(.44,.33,.16)-weather.w*vec3(.11,.075,.055);
           gl_FragColor=vec4(col,1.);
         }`,
@@ -385,7 +404,7 @@ export function dress(rig: Rig, portraits: T.Texture, weather: T.Vector4) {
     y < 1.226
       ? ['Hips', 'UpperSpine', smoothstep(y, 1.082, 1.226)]
       : ['UpperSpine', 'Chest', smoothstep(y, 1.226, 1.398)]
-  tailorCoats(rig, wardrobe, weather, torso, wind, fabric.clock)
+  tailorCoats(rig, wardrobe, weather, torso, fabric.breeze, fabric.clock)
   fingerlessGloves(rig, wardrobe)
   robe(
     'belt',
@@ -555,10 +574,10 @@ export function dress(rig: Rig, portraits: T.Texture, weather: T.Vector4) {
     robe(
       'outerSleeves',
       [
-        sleeveRow(1.16, 0.129, 0.143),
-        sleeveRow(1.08, 0.122, 0.137),
-        sleeveRow(0.92, 0.111, 0.123),
-        sleeveRow(0.74, 0.104, 0.12),
+        sleeveRow(1.21, 0.135, 0.146),
+        sleeveRow(1.17, 0.13, 0.139),
+        sleeveRow(1.03, 0.112, 0.125),
+        sleeveRow(0.79, 0.105, 0.119),
         sleeveRow(0.46, 0.097, 0.11),
         sleeveRow(0.17, 0.098, 0.112),
         sleeveRow(-0.07, 0.093, 0.102),
@@ -586,7 +605,8 @@ export function dress(rig: Rig, portraits: T.Texture, weather: T.Vector4) {
     const a = (u - 0.5) * tau
     const front = Math.max(0, cos(a))
     const temple = smoothstep(front, 0.49, 0.841)
-    const line = 1.64 + 0.122 * temple + 0.005 * sin(4 * a) ** 2 + 0.001 * cos(29 * a)
+    const nape = smoothstep(-cos(a), 0, .73)
+    const line = 1.64 - .042 * nape + .122 * temple + .005 * sin(4 * a) ** 2 + .001 * cos(29 * a)
     const b = a + 0.21 * sin(a) * sin(v * Math.PI)
     const lift = sin(v * Math.PI / 2)
     const grooves = 0.012 * sin(23 * a + 1.5 * lift) + 0.007 * sin(39 * a - v * 3)
@@ -601,7 +621,7 @@ export function dress(rig: Rig, portraits: T.Texture, weather: T.Vector4) {
   cap.computeVertexNormals()
   materials.set('crown', new T.ShaderMaterial({
     side: T.DoubleSide,
-    uniforms: { weather: { value: weather } },
+    uniforms: { weather: { value: weather }, sunDirection: { value: sun } },
     vertexShader: `
       varying vec2 tc;
       varying vec3 n,eye;
@@ -613,7 +633,7 @@ export function dress(rig: Rig, portraits: T.Texture, weather: T.Vector4) {
         gl_Position=projectionMatrix*view;
       }`,
     fragmentShader: `
-      uniform vec4 weather;
+      ${rimLight}
       varying vec2 tc;
       varying vec3 n,eye;
       void main(){
@@ -627,14 +647,15 @@ export function dress(rig: Rig, portraits: T.Texture, weather: T.Vector4) {
         float edge=pow(1.-clamp(dot(V,N),0.,1.),3.);
         float glow=pow(max(0.,dot(N,normalize(V+light))),9.);
         float sheen=.45*pow(max(0.,dot(N,normalize(V+vec3(.7,.3,.06)))),13.);
-        vec3 col=vec3(.076,.057,.054)+fiber+vec3(.295,.224,.163)*(glow+sheen)*(.86+12.*fiber);
-        col+=edge*vec3(.33,.229,.15);
+        vec3 col=vec3(.076,.057,.054)+fiber+vec3(.235,.192,.165)*(glow+sheen)*(.81+12.*fiber);
+        col*=.55+.45*smoothstep(.0,.26,tc.y);
+        col+=edge*vec3(.21,.164,.123)+.77*rimLight(N,V,edge);
         gl_FragColor=vec4(col*(1.-.32*weather.z),1.);
       }`,
   }))
   add(head, cap, 'crown')
   oval(head, -0.006, 1.734, 0.003, 0.077, 0.092, 0.101, black)
-  oval(head, -0.005, 1.685, 0.049, 0.082, 0.086, 0.083, black)
+  oval(head, -0.005, 1.685, 0.046, 0.081, 0.079, 0.079, black)
   // Small silver binding, mostly hidden by the swept hair from the front.
   oval(head, -0.006, 1.843, 0.061, 0.04, 0.046, 0.044, black)
   const silver = 0xada99a
@@ -715,7 +736,7 @@ export function dress(rig: Rig, portraits: T.Texture, weather: T.Vector4) {
     pouch.rotation.x = -0.055 - 0.36 * speed + 0.049 * sin(t * 3.4)
     pouch.rotation.z = -0.076 + 0.09 * bank
     wind.value = speed
-    fabric.update(dt, clothWind, bank, lift, brake, reset)
+    fabric.update(dt, clothWind, bank, lift, brake, reset, motion.slip)
   }
   return { garments, pouch, wardrobe }
 }

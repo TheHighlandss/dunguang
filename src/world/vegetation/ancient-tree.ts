@@ -99,10 +99,17 @@ export function makeAncientTree(scene: T.Scene, uniforms: WorldUniforms, common:
       varying vec2 tc;
       uniform sampler2D bark;
       void main(){
-        float grain=texture2D(bark,fract(tc)).g;
-        float ridge=fbm(tc*vec2(.55,.09));
-        float side=.46+.66*max(0.,dot(normalize(n),normalize(vec3(.62,.39,-.7))));
-        vec3 col=vec3(.54,.351,.226)*(.2+1.85*grain)*side*(.54+ridge);
+        float ridge=fbm(tc*vec2(.51,.093));
+        vec2 uv=tc+vec2(.072*ridge,0.);
+        float grain=texture2D(bark,uv).g;
+        float fibre=fbm(uv*vec2(2.2,.21));
+        float barkLight=.62+.38*smoothstep(.22,.6,fibre);
+        vec3 N=normalize(n);
+        vec3 bump=normalize(N+cross(N,vec3(0.,1.,0.))*(fibre-.5)*1.7);
+        float side=.52+.26*bump.y+.58*max(0.,dot(bump,sun));
+        vec3 col=vec3(.43,.314,.23)*(.37+1.91*grain)*side*(.58+ridge)*barkLight;
+        float moss=smoothstep(.41,.73,.57*ridge+.43*fibre+.29*N.y);
+        col=mix(col,vec3(.21,.282,.106)*side*(.7+grain),moss*.72);
         gl_FragColor=vec4(haze(col,p),1.);
       }`,
   })
@@ -127,9 +134,13 @@ export function makeAncientTree(scene: T.Scene, uniforms: WorldUniforms, common:
       varying vec3 tint;
       uniform sampler2D leaf;
       void main(){
-        vec4 tex=texture2D(leaf,tc);
+        vec4 tex=texture2D(leaf,tc,-.33);
         if(tex.a<.37)discard;
-        gl_FragColor=vec4(haze(tint*(.31+1.48*tex.g),p),1.);
+        vec3 ray=normalize(p-cameraPosition);
+        float through=pow(max(0.,dot(ray,sun)),6.)*(1.-weather.z)*(1.-weather.w);
+        vec3 color=tint*(.29+1.53*tex.g)*vec3(.98,.89,.83);
+        color+=vec3(.39,.28,.063)*through*tex.g;
+        gl_FragColor=vec4(haze(color,p),1.);
       }`,
   })
   const leaves = new T.InstancedMesh(new T.PlaneGeometry(1,1), leaf, clusters.length * 62)

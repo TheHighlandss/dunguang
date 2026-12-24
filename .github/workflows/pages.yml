@@ -1,4 +1,4 @@
-name: 发布遁光到 GitHub Pages
+name: 发布「云游 · 凡人世界」到 GitHub Pages
 
 on:
   push:

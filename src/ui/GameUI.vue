@@ -5,6 +5,7 @@ import FlightStats from './FlightStats.vue'
 import Folio from './Folio.vue'
 import Performance from './Performance.vue'
 import PauseMenu from './PauseMenu.vue'
+import SceneSelect from './SceneSelect.vue'
 import type { GameCommands } from '../core/channel.ts'
 import { useGameUI } from './store.ts'
 
@@ -24,13 +25,16 @@ function fullscreen() {
 </script>
 
 <template>
+  <Teleport v-if="ui.selecting" to="#entryPanel">
+    <SceneSelect @enter="commands.enterValley" />
+  </Teleport>
   <div
     id="hud"
     :hidden="hud.hidden || !!ui.folio"
     :class="{ launch: hud.launch, walking: hud.walking, showRobe: hud.showRobe, aboard: hud.aboard }"
   >
     <header>
-      <h1>遁光</h1>
+      <h1 class="wordmark" aria-label="云游 · 凡人世界">云游</h1>
       <span class="seal">筑基</span>
       <span class="location" id="location">{{ hud.location }}</span>
     </header>
@@ -104,10 +108,11 @@ function fullscreen() {
       <kbd>J</kbd>
       <span id="taleLabel">{{ hud.taleLabel }}</span>
     </button>
-    <button id="leave" :hidden="!hud.canLaunch" @click="commands.takeOff()">
-      <kbd>W</kbd>
-      <span><span class="tap">点击</span>助跑跃崖</span>
-    </button>
+    <div v-if="hud.arriving" id="arrival">
+      <span class="keys"><kbd>W A S D</kbd> 走动　{{ hud.freeLook ? '移鼠环顾' : '点击画面环顾' }}　<kbd>B</kbd> 切换视角</span>
+      <span class="swipe">左侧滑动行走　右侧滑动环顾</span>
+      <small>沿石径走出崖口，可跃崖御剑</small>
+    </div>
     <FlightStats />
     <Performance />
     <button id="board" :hidden="!hud.showBoard" @click="commands.ferry()">
@@ -129,7 +134,7 @@ function fullscreen() {
       <span class="air">双击 W 巡航</span>
       <span><kbd>P</kbd> 设置</span>
     </div>
-    <div id="touch">上下拖动进退　左右拖动转向</div>
+    <div id="touch">{{ hud.walking ? '左侧滑动行走　右侧滑动环顾' : '上下拖动进退　左右拖动转向' }}</div>
     <Ability :commands="commands" />
     <div id="stick" hidden><i></i></div>
     <div id="markers"></div>

@@ -3,6 +3,8 @@ import type { Weather } from '../core/channel.ts'
 import type { TalkTarget } from '../story/tales.ts'
 import { weatherAt } from './environment/almanac.ts'
 import { makeDrift } from './environment/drift.ts'
+import { fractureMap } from './environment/rock.ts'
+import { cloudBanks, cloudField } from './environment/clouds.ts'
 import { paintedSilk } from '../ferry/airship.ts'
 import { makeMeadow } from './vegetation/meadow.ts'
 import { makeAncientTree } from './vegetation/ancient-tree.ts'
@@ -11,7 +13,7 @@ import { makeBlossoms } from './vegetation/blossom.ts'
 import * as T from 'three'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { ChunkStream } from '../core/chunks.ts'
-import { type Terrain, cliff, meadow, random, terrain, sun, halls, ground, noise } from './valley.ts'
+import { type Terrain, cliff, stele, meadow, random, terrain, sun, halls, ground, noise } from './valley.ts'
 import { plantForest } from './vegetation/forest.ts'
 import { makeVisitors } from '../npc/visitors.ts'
 import { makeLandmarks, inscription, valleyStele } from './landmarks.ts'
@@ -47,8 +49,10 @@ function makeNoise() {
   t.needsUpdate = true
   return t
 }
-const common = `
+const atmosphere = `
 uniform sampler2D noiseMap;
+uniform sampler2D shadowMap;
+uniform float width;
 uniform vec3 sun;
 uniform vec4 weather;
 uniform float cloudHeight;
@@ -58,45 +62,100 @@ vec3 lighting(vec3 color) {
   return mix(color,color*vec3(.61,.74,.82)+vec3(.027,.039,.047),weather.w);
 }
 uniform float time;
-varying vec3 p;
 float fbm(vec2 q){
   return dot(texture2D(noiseMap,q),vec4(.52,.26,.14,.08));
 }
 vec3 air(vec3 d){
   float s=max(0.,dot(d,sun));
-  vec3 sky=mix(vec3(.57,.705,.877),vec3(.89,.806,.756),s*s*s*s)+vec3(.085,.06,.028)*pow(s,20.);
-  sky=mix(sky,vec3(.84,.84,.83)+s*s*vec3(.13,.046,.018),weather.x*.83);
-  sky=mix(sky,mix(vec3(.63,.446,.51),vec3(1.,.63,.32),s*s),weather.y);
+  vec3 sky=mix(vec3(.55,.715,.846),vec3(.95,.843,.719),pow(s,6.));
+  sky=mix(sky,mix(vec3(.59,.697,.765),vec3(1.,.835,.61),pow(s,8.)),weather.x);
+  sky=mix(sky,mix(vec3(.545,.409,.514),vec3(1.,.592,.275),s*s*s*s),weather.y);
   sky=mix(sky,vec3(.099,.172,.29),weather.z);
   return mix(sky,vec3(.52,.606,.65),weather.w);
 }
-vec3 haze(vec3 color,vec3 point){
+vec3 terrainLight(vec2 xz){
+  float grid=float(textureSize(shadowMap,0).x);
+  return texture2D(shadowMap,xz/width*(1.-1./grid)+.5).rgb;
+}
+float sunlightAt(float y, float encoded){
+  return smoothstep(-14.,19.,y-encoded*510.);
+}
+vec3 cloudLight(float exposure, float glow){
+  vec3 shade=mix(vec3(.373,.498,.61),vec3(.57,.563,.59),glow);
+  vec3 lit=mix(vec3(.953,.969,.998),vec3(1.07,.933,.752),glow);
+  return lighting(mix(shade,lit,exposure));
+}
+// A soft fan of gaps between high clouds. Use the sun's tangent plane so
+// the bands continue from the sky into the mist and reflect on the water.
+float shafts(vec3 d){
+  vec3 across=d-sun*dot(sun,d);
+  vec2 angle=vec2(dot(across.xz,normalize(vec2(-sun.z,sun.x))),across.y);
+  float radius=length(angle);
+  float gaps=fbm(.51*angle/max(.038,radius)+vec2(.0017*time,.31));
+  return smoothstep(.24,.77,gaps)*smoothstep(.035,.15,radius);
+}
+vec3 aerialPerspective(vec3 color,vec3 point){
   vec3 ray=point-cameraPosition;
   float dist=length(ray);
   vec3 d=ray/max(dist,.01);
   vec3 tint=air(d);
-  // Integrate a shallow layer along the view ray, not just at its end.
-  float depth=dist*(.00143+.00107*weather.x+.00146*weather.w);
+  float phase=pow(max(0.,dot(sun,d)),13.);
+  float clear=(1.-weather.z)*(1.-weather.w);
+  // Sample the precomputed mountain shadow through the air. Positions are
+  // in world space so the lit gaps follow the ridges even in the lake mirror.
+  float light=0., valley=0.;
+  bool shaftsVisible=phase*clear>.002;
   for(int i=0;i<3;i++){
     vec3 q=cameraPosition+ray*(.2+.315*float(i));
-    float mask=fbm(q.xz*.00109+vec2(.00082*time,0.));
-    float h=q.y-7.-28.*mask;
-    depth+=dist*(.00082+.002*weather.x+.001*weather.w)*exp(-h*h*.00082)*smoothstep(.25,.78,mask);
+    if(shaftsVisible)light+=sunlightAt(q.y,terrainLight(q.xz).b);
+    float h=q.y-24.;
+    valley+=exp(-h*h*.00065);
   }
-  float k=exp(-depth);
-  if(cameraPosition.y>cloudHeight&&d.y<-.025){
-    float l=(cameraPosition.y-cloudHeight)/(-d.y);
-    if(l>0.&&l<dist){
-      vec2 st=(cameraPosition+d*l).xz*.00106+vec2(.001*time,.013);
-      float bank=fbm(st)*.72+fbm(st*3.6)*.28;
-      k*=1.-.94*smoothstep(.29,.66,bank)*smoothstep(0.,96.,l)*smoothstep(0.,54.,dist-l);
+  light*=.33333;
+  vec3 mid=cameraPosition+.54*ray;
+  vec2 projected=mid.xz-mid.y*sun.xz/sun.y;
+  float breaks=smoothstep(.28,.76,fbm(projected*.00085+vec2(.00046*time,.17)));
+  float depth=dist*(.00134+.00054*weather.x+.00148*weather.w+
+      (.00043+.00048*weather.x)*valley*(.48+breaks));
+  float fog=1.-exp(-depth*(1.-.27*smoothstep(145.,456.,mid.y)));
+  float beam=light*(.54+.46*breaks)*clear;
+  vec3 scatter=mix(tint*vec3(.39,.58,.73),tint,smoothstep(.07,.92,fog));
+  scatter=mix(scatter,vec3(1.1,.92,.72),phase*beam*.62);
+  vec3 col=mix(color,scatter,fog);
+  float rays=shaftsVisible?shafts(d):0.;
+  col+=phase*beam*vec3(.299,.231,.159)*(.49+rays)*(1.-exp(-dist*.005));
+  // Keep a cooler silhouette above the warm, densely scattering valley.
+  float ridge=smoothstep(820.,1730.,dist)*smoothstep(96.,383.,point.y);
+  col*=1.-ridge*clear*vec3(.163,.122,.068);
+  // Two broken banks fade independently when the camera crosses them.
+  if(cameraPosition.y>cloudHeight-21. && ray.y<0.){
+    for(int i=0;i<2;i++){
+      float layer=float(i);
+      float l=(cameraPosition.y-cloudHeight+21.-layer*21.)/max(.015,-d.y);
+      float fade=smoothstep(6.,120.,l)*smoothstep(0.,70.,dist-l)*smoothstep(.03,.24,-d.y);
+      if(fade>0.){
+        vec3 q=cameraPosition+d*l;
+        vec2 st=q.xz*.00131+vec2(-.001*time,.013)+layer*.43;
+        vec2 curl=texture2D(noiseMap,st*2.9).rg-.5;
+        st+=curl*.009;
+        float base=fbm(st);
+        float bank=base+.15*curl.x+.075*curl.y;
+        float edge=base-fbm(st+.015*sun.xz);
+        float cap=smoothstep(.16,.84,bank+edge*1.13);
+        vec3 cloud=cloudLight(cap,min(1.,phase+.31*weather.x));
+        cloud=mix(cloud,tint,smoothstep(120.,980.,l));
+        float density=smoothstep(.34+.09*layer,.74,bank);
+        col=mix(col,cloud,density*fade*mix(.58,.93,smoothstep(90.,212.,cameraPosition.y)));
+      }
     }
   }
-  vec3 colorFog=mix(tint*vec3(.47,.65,.82),tint,smoothstep(.04,.83,1.-k));
-  vec3 col=mix(colorFog,lighting(color),k);
-  float phase=pow(max(0.,dot(sun,d)),18.);
-  return col+vec3(.22,.125,.059)*phase*(1.-exp(-dist*.004))*(1.-weather.z)*(1.-weather.w);
-
+  return col;
+}
+`
+const common = atmosphere + `
+varying vec3 p;
+vec3 haze(vec3 color,vec3 point){
+  return aerialPerspective(lighting(color),point);
 }
 `
 const vertexShader = `
@@ -123,6 +182,7 @@ const skyShader =
   common +
   `
 uniform sampler2D skyMap;
+uniform highp sampler3D cloudMap;
 void main(){
   vec3 d=normalize(p-cameraPosition);
   float up=max(.0,d.y);
@@ -130,13 +190,31 @@ void main(){
   float u=.59473+(atan(d.x,-d.z)-.1616)*.159155;
   float v=.5-atan(up*4.26,length(d.xz))*.31831;
   vec3 hdr=texture2D(skyMap,vec2(fract(u),v)).rgb;
-  vec3 sky=pow(1.-exp(-1.35*hdr*vec3(1.23,1.,.81)),vec3(.48));
-  float clouds=dot(sky,vec3(.3,.55,.15));
-  sky=mix(sky,sky*vec3(1.05,.94,.83),weather.x);
-  sky=mix(sky,mix(vec3(.31,.23,.44),vec3(1.,.59,.31),clouds*clouds),weather.y);
-  sky=mix(air(d),sky,smoothstep(.005,.32,up)*.92);
-  sky+=vec3(.235,.14,.042)*pow(s,18.)+vec3(.66,.45,.22)*pow(s,358.);
-  sky=mix(sky,vec3(1.,1.,.978),smoothstep(.99936,.99957,s));
+  // Compress the HDR sun before tinting it. Preserve the cloud detail
+  // around the disk instead of clipping all three channels to white.
+  float radiance=dot(hdr,vec3(.26,.63,.11));
+  float clouds=sqrt(radiance/(radiance+1.13));
+  float gold=pow(s,8.)*(.58+.42*max(weather.x,weather.y));
+  vec3 clearSky=mix(vec3(.29,.514,.748),vec3(.954,.704,.416),gold);
+  clearSky=mix(clearSky,vec3(.33,.28,.49)+gold*vec3(.57,.171,-.31),weather.y);
+  vec3 sunward=mix(vec3(1.,.975,.9),vec3(1.12,.893,.683),gold);
+  sunward=mix(sunward,vec3(1.09,.63,.32),weather.y);
+  vec3 sky=mix(clearSky,sunward,smoothstep(.56,.966,clouds));
+  sky*=.54+.56*clouds;
+  // A thin, wind-driven layer breaks up the very broad HDR clouds.
+  vec2 st=d.xz/(.24+up)*.27+vec2(.00053*time,.057);
+  float detail=fbm(st*2.43);
+  vec2 vapor=texture(cloudMap,d*1.32+vec3(.00053*time,0.,.12)+.084*(detail-.5)).rg;
+  float mass=fbm(st);
+  float billow=.44*mass+.37*vapor.r+.19*detail-.081*pow(s,78.);
+  vec2 toSun=sun.xz/(.24+sun.y)-d.xz/(.24+up);
+  float rim=mass-fbm(st+toSun*(.025/max(.03,length(toSun))));
+  vec3 cloud=mix(vec3(.302,.374,.478),sunward,smoothstep(.34,.91,billow+rim*.72+.33*(vapor.g-.19)));
+  cloud+=sunward*gold*(.52-.52*smoothstep(.47,.69,billow));
+  sky=mix(sky,cloud,smoothstep(.386,.55,billow)*.89);
+  sky=mix(air(d),sky,smoothstep(.036,.311,up));
+  sky+=vec3(.224,.167,.093)*pow(s,23.)*(.31+shafts(d))+vec3(.21,.182,.154)*pow(s,226.);
+  sky=mix(sky,vec3(1.,1.,.953),smoothstep(.99948,.99965,s));
   if(weather.z>0.){
     vec3 moon=normalize(vec3(.26,.39,-1.));
     float r=distance(d,moon);
@@ -157,12 +235,12 @@ const terrainShader =
   common +
   `
 uniform vec3 ledge, rider;
-uniform vec2 field;
+uniform vec2 field, marker;
 varying float hollow;
 uniform sampler2D stone;
 uniform sampler2D canopy;
-uniform float width;
 uniform sampler2D crevices;
+uniform sampler2D fractures;
 varying vec3 norm;
 varying float shadow;
 void main(){
@@ -171,26 +249,44 @@ void main(){
   vec3 n=normalize(norm);
   if(n.y<0.)n=-n;
   vec3 local=p-ledge;
-  float top=1.-smoothstep(5.,12.,length(local));
+  float top=1.-smoothstep(14.,20.,length(vec3(local.x,local.y*2.,local.z-12.)));
   // The adjoining vertical face shares the rim vertices with the flat top.
   // Use the actual top normal here so triplanar mapping cannot stretch over it.
   if(top>0. && abs(local.y)<.015)n=vec3(0.,1.,0.);
   vec3 w=pow(abs(n),vec3(4.));
   w/=w.x+w.y+w.z;
+  float cliff=(1.-smoothstep(.32,.9,n.y))*smoothstep(0.,24.,p.y);
+  // Bend the fault lines with the hillside. Cross two scales of stone
+  // so neither the long ribs nor the small chips tile along a sheer wall.
   vec3 q=p*vec3(.034,.021,.034);
+  vec3 stress=texture2D(noiseMap,vec2(p.x+.67*p.z,p.y*.43)*.0043).rgb-.5;
+  q+=cliff*(.041*stress+.014*stress.zxy);
   vec3 stoneColor=texture2D(stone,q.zy).rgb*w.x+texture2D(stone,q.xz).rgb*w.y+texture2D(stone,q.xy).rgb*w.z;
   vec2 surface=(abs(n.x)>abs(n.z)?q.zy:q.xy);
   if(n.y>.77)surface=q.xz;
-  float close=1.-smoothstep(35.,210.,length(p-cameraPosition));
-  vec3 detail=texture2D(stone,surface*4.15).rgb;
+  float dist=length(p-cameraPosition);
+  float close=1.-smoothstep(35.,210.,dist);
+  vec3 detail=vec3(.47);
   vec2 cracks=texture2D(crevices,surface).rg*2.-1.;
   // Match the normal-map axes to the dominant projection. The fine layer
   // uses the same coordinates as the close-range stone colour.
   vec2 relief=cracks;
-  if(close>0.)relief+=close*(texture2D(crevices,surface*4.15).rg-.5)*1.15;
+  if(close>0.){
+    detail=texture2D(stone,surface*4.15).rgb;
+    relief+=close*(texture2D(crevices,surface*4.15).rg-.5)*1.15;
+  }
   vec3 slope=abs(n.x)>abs(n.z)?vec3(0.,relief.y,relief.x):vec3(relief,0.);
   if(n.y>.77)slope=vec3(relief.x,0.,relief.y);
-  vec3 perturbed=normalize(n+.78*(slope-n*dot(n,slope)));
+  vec2 joint=vec2(1.,.55);
+  if(cliff>0.){
+    vec2 bed=vec2(dot(p.xz,vec2(.041,.027)),p.y*.0096)+stress.xy*.058;
+    vec2 cleft=vec2(dot(p.xz,vec2(-.055,.065)),p.y*.043)+stress.yz*.052;
+    vec4 a=texture2D(fractures,bed), b=texture2D(fractures,cleft);
+    joint=.59*a.ba+.41*b.ba;
+    vec2 bevel=vec2(a.r,b.r)*2.-1.;
+    slope+=cliff*vec3(.78*bevel.x-.43*bevel.y,.5*a.g+.36*b.g-.43,.51*bevel.x+.46*bevel.y);
+  }
+  vec3 perturbed=normalize(n+.83*(slope-n*dot(n,slope)));
   float mottling=fbm(p.xz*.009);
   float moss=smoothstep(.49,.99,n.y+.52*(mottling-.5)+cracks.y*.33);
   float gravel=smoothstep(-.2,2.8,p.y);
@@ -199,16 +295,22 @@ void main(){
   albedo=mix(albedo,grass*(.23+1.72*stoneColor.g),moss*gravel);
   float direct=max(.0,dot(perturbed,sun))*shadow;
   float ridges=fbm(vec2(p.x+p.z*.77,p.y*.2)*.066);
-  float cliff=(1.-smoothstep(.32,.9,n.y))*smoothstep(0.,32.,p.y);
-  albedo*=1.+cliff*(1.37*ridges-.58);
-  direct+=cliff*(.18+.65*pow(max(0.,dot(perturbed,normalize(vec3(.69,.58,-.24)))),1.6));
-  albedo*=mix(vec3(1.),vec3(1.26,1.09,.9),cliff);
+  float weathering=(.44+1.17*joint.y)*(.54+.46*joint.x);
+  albedo*=mix(1.,(.53+.99*ridges)*weathering,cliff);
+  float seep=smoothstep(.32,.77,1.-ridges+.21*stress.r-.3*joint.x);
+  float ledgeMoss=smoothstep(.33,.73,perturbed.y+.42*seep+.24*(mottling-.5));
+  albedo*=mix(vec3(1.),vec3(.61,.768,.71),cliff*seep);
+  albedo=mix(albedo,grass*(.45+1.38*stoneColor.g),ledgeMoss*cliff*.78);
+  float side=max(0.,dot(perturbed,normalize(vec3(.69,.58,-.24))));
+  direct+=cliff*(.093+.59*pow(side,1.6))*(.39+.61*shadow);
+  direct*=mix(1.,.53+.4*joint.x,cliff);
+  albedo*=mix(vec3(1.),vec3(.98,1.06,1.12),cliff);
 
   float strata=fbm(vec2(p.x+p.z*.74,p.y*.22+p.z*.08)*.018);
   albedo*=.21+1.19*strata+.35*detail.g;
   albedo*=.71+.52*smoothstep(.26,.72,stoneColor.r);
-  float cracksAO=texture2D(stone,surface*vec2(.41,.49)).r;
-  albedo*=.59+.84*cracksAO;
+  float cracksAO=clamp(.46+stress.g*.52+.18*(stoneColor.g-.42),.12,.96);
+  albedo*=.64+.84*cracksAO;
   vec2 meadow=p.xz-field.xy;
   vec2 rim=abs(meadow)-vec2(37.,33.);
   float area=1.-smoothstep(-.3,2.9,max(rim.x,rim.y));
@@ -233,7 +335,7 @@ void main(){
   direct*=1.-shade*.88;
   albedo*=1.-shade*.47;
   float ao=mix(.65,1.,n.y)*(.74+.26*shadow);
-  vec3 col=albedo*(vec3(.63,.75,.84)*ao+vec3(1.25,1.04,.82)*direct);
+  vec3 col=albedo*(vec3(.48,.679,.79)*ao+vec3(1.45,1.17,.833)*direct);
   if(hollow>.01){
     // Resolve distant flowers as windrows finer than the individual cards.
     float gust=sin(.17*p.x+.065*p.z-1.56*time+sin(.28*p.z+.6*time));
@@ -254,12 +356,18 @@ void main(){
     vec3 rock=texture2D(stone,uv).rgb;
     vec3 grit=texture2D(stone,uv*3.75).rgb;
     float fissure=texture2D(crevices,uv).r;
-    float path=1.-smoothstep(.3,2.2,abs(local.x)+grit.g-.42);
+    float edge=min(abs(local.x)-1.7,length(vec2(min(local.x,0.),local.z-5.55))-1.);
+    float path=1.-smoothstep(-.25,1.27,edge+grit.g-.42);
     vec3 slab=rock*(.42+grit*.79)*(.68+.62*fissure);
-    slab*=mix(vec3(.64,.75,.48),vec3(.94,.91,.84),path);
+    slab*=mix(vec3(.53,.68,.34),vec3(.74,.67,.54),path);
     float relief=clamp(local.y*3.,0.,1.);
     slab*=mix(1.,.43+.86*direct+.25*abs(n.x),relief);
-    col=mix(col,slab+vec3(.04,.06,.074),top*(.77+.18*path));
+    col=mix(col,slab+vec3(.04,.06,.054),top*(.57+.36*path));
+    vec2 foot=p.xz-marker;
+    float base=length(foot*vec2(.54,.82));
+    float across=abs(foot.x+.16*foot.y);
+    float penumbra=(1.-smoothstep(1.16,1.97,across))*smoothstep(-.52,.7,foot.y)*(1.-smoothstep(8.,18.,foot.y));
+    col*=1.-.56*(1.-smoothstep(.48,1.56,base))-.28*penumbra;
     vec3 delta=p-rider;
     float feet=exp(-dot(delta.xz,delta.xz)*11.);
     vec2 projected=vec2(delta.x+.16*delta.z,delta.z*.24);
@@ -272,9 +380,7 @@ const waterShader =
   common +
   `
 uniform sampler2D mirrorMap;
-uniform sampler2D shadowMap;
 uniform mat4 mirrorVP;
-uniform float width;
 uniform float speed;
 uniform vec3 rider;
 uniform vec3 heading;
@@ -288,7 +394,7 @@ void main(){
   vec2 uv=proj.xy/proj.w*.5+.5;
   vec3 ref=texture2D(mirrorMap,clamp(uv+diff*vec2(.016,.029),.002,.998)).rgb;
   vec3 deep=mix(vec3(.026,.155,.174),vec3(.074,.39,.38),.56+diff.x*.22);
-  float sunlight=texture2D(shadowMap,p.xz/width+.5).r;
+  float sunlight=terrainLight(p.xz).r*(1.-weather.w)*(1.-weather.z);
   vec3 col=mix(deep*(.79+.32*sunlight),ref,.25+.74*pow(1.-abs(dir.y),2.8));
   float shine=clamp(dot(reflect(dir,normalize(vec3(diff.x*.15,1.,diff.y*.26))),sun),0.,1.);
   col+=sunlight*vec3(1.,.8,.46)*(pow(shine,43.)*.224+pow(shine,820.)*2.2);
@@ -319,13 +425,27 @@ function makeClouds(scene: T.Scene, uniforms: WorldUniforms) {
     transparent: true,
     depthWrite: false,
     vertexShader: `
+    uniform vec3 sun;
     varying vec2 tc;
+    varying float puff, fade, glow;
     varying vec3 p, world;
     void main(){
       tc=uv-.5;
       p=modelMatrix[3].xyz;
+      float span=modelMatrix[0][0];
+      vec3 ray=p-cameraPosition;
+      float k=length(ray);
+      // Dissolve large wisps before they fill the view. Cull fully faded
+      // quads here, before their noise is sampled in either render pass.
+      fade=smoothstep(.21,.79,k/span)*(1.-smoothstep(360.,790.,k));
+      if(fade==0.){
+        gl_Position=vec4(2.,2.,2.,1.);
+        return;
+      }
+      puff=1.-smoothstep(184.,338.,span);
+      glow=pow(max(0.,dot(ray/k,sun)),8.);
       vec4 v=viewMatrix*vec4(p,1.);
-      vec2 offset=position.xy*vec2(modelMatrix[0][0],modelMatrix[1][1]);
+      vec2 offset=position.xy*vec2(span,modelMatrix[1][1]);
       world=p+vec3(offset,0.)*mat3(viewMatrix);
       v.xy+=offset;
       gl_Position=projectionMatrix*v;
@@ -335,26 +455,35 @@ function makeClouds(scene: T.Scene, uniforms: WorldUniforms) {
       `
     varying vec2 tc;
     varying vec3 world;
-    uniform sampler2D shadowMap;
-    uniform float width;
+    varying float puff, fade, glow;
     void main(){
-      vec3 ray=p-cameraPosition;
-      float k=length(ray);
-      vec2 uv=tc*vec2(.31,.14)+p.xz*.01;
-      float mask=fbm(uv+time*vec2(.0032,.0004))*.58+fbm(uv*2.3+vec2(time*.004,.0))*.27+fbm(uv*4.6-time*.001)*.15;
-      float a=smoothstep(.38,.68,mask)*pow(max(.0,1.-4.*dot(tc,tc)),1.83);
+      vec2 uv=tc*vec2(.43,.156)+p.xz*.01;
+      float curls=fbm(uv*4.6-time*.001);
+      uv+=.028*(curls-.5);
+      float mask=fbm(uv+time*vec2(.0032,.0004))*.58+fbm(uv*2.3+vec2(time*.004,.0))*.27+curls*.15;
+      float body=1.-4.*dot(tc,tc);
+      float density=mask+.32*body;
+      float a=smoothstep(.60-.055*puff,.94-.115*puff,density)*smoothstep(.0,.67,body);
       // Fade the fog before its plane intersects the mountain.
-      float grid=float(textureSize(shadowMap,0).x);
-      float rock=texture2D(shadowMap,world.xz/width*(1.-1./grid)+.5).g*255.;
-      a*=smoothstep(0.,18.,world.y-rock);
-      a*=smoothstep(16.,114.,k)*(1.-smoothstep(360.,790.,k));
-      vec3 col=mix(lighting(vec3(.49,.66,.85)),air(normalize(ray))+.105,smoothstep(-.24,.28,tc.y+.5*mask-.22));
-      gl_FragColor=vec4(col,a*mix(.39,.77,smoothstep(30.,86.,p.y)));
+      vec3 terrain=terrainLight(world.xz);
+      a*=smoothstep(0.,18.,world.y-terrain.g*255.);
+      float lit=sunlightAt(world.y,terrain.b);
+      float cap=smoothstep(-.15,.21,tc.y+.42*mask-.23+.087*lit+.22*(curls-.5));
+      vec3 col=cloudLight(cap*(.72+.28*lit),glow);
+      float rim=puff*(1.-smoothstep(.62,.86,density))*smoothstep(-.16,.13,tc.y);
+      col+=vec3(.28,.196,.132)*glow*lit*(.54*cap+rim)*(1.-weather.z)*(1.-weather.w);
+      float opacity=.46+.21*puff+.21*smoothstep(30.,86.,p.y);
+      gl_FragColor=vec4(col,a*fade*opacity*(1.-.22*weather.w-.17*weather.z));
     }`,
   })
   // Keep the bright drifting pockets under the balconies, with another
   // broken bank high among the needles beyond the main flight route.
   const banks = [
+    [-43, 22, 93, 126, 51],
+    [41, 29, 84, 106, 44],
+    [3, 25, 35, 164, 58],
+    [58, 49, 2, 143, 53],
+    [-27, 57, -112, 155, 65],
     [-73, 17, 142, 133, 33],
     [-53, 24, 65, 105, 29],
     [83, 29, 43, 162, 48],
@@ -371,6 +500,13 @@ function makeClouds(scene: T.Scene, uniforms: WorldUniforms) {
     [-206, 95, 26, 193, 64],
     [70, 78, -309, 223, 98],
     [814, 192, -388, 285, 63],
+    [884, 204, -240, 180, 51],
+    [965, 204, -315, 193, 60],
+    [919, 209, -53, 190, 53],
+    [862, 196, -148, 149, 72],
+    [1043, 202, -241, 203, 76],
+    [962, 196, -201, 181, 69],
+    [910, 214, -357, 174, 61],
     [950, 201, -117, 303, 69],
     [586, 201, -473, 264, 74],
     [832, 194, 17, 258, 62],
@@ -382,10 +518,14 @@ function makeClouds(scene: T.Scene, uniforms: WorldUniforms) {
     [206, 192, -812, 257, 81],
     [421, 32, 721, 240, 64],
   ]
+  const volume = cloudBanks(uniforms, atmosphere)
+  const box = new T.BoxGeometry()
   for (const [x, y, z, w, h] of banks) {
-    const mist = new T.Mesh(geo, material)
+    const wispy = h < 36 || w > 238
+    const mist = wispy ? new T.Mesh(geo, material) : new T.Mesh(box, volume)
     mist.position.set(x, y, z)
-    mist.scale.set(w, h, 1)
+    if (wispy) mist.scale.set(w, h, 1)
+    else mist.scale.set(w * .85, h * .94, w * .44)
     scene.add(mist)
   }
   for (let i = 0; i < 115; i++) {
@@ -405,13 +545,16 @@ export type WorldUniforms = {
   weather: T.IUniform<T.Vector4>
   cloudHeight: T.IUniform<number>
   noiseMap: T.IUniform<T.Texture>
+  cloudMap: T.IUniform<T.Data3DTexture>
   sun: T.IUniform<T.Vector3>
   skyMap: T.IUniform<T.Texture>
   stone: T.IUniform<T.Texture>
   crevices: T.IUniform<T.Texture>
+  fractures: T.IUniform<T.Texture>
   mirrorMap: T.IUniform<T.Texture>
   mirrorVP: T.IUniform<T.Matrix4>
   ledge: T.IUniform<T.Vector3>
+  marker: T.IUniform<T.Vector2>
   field: T.IUniform<T.Vector2>
   rider: T.IUniform<T.Vector3>
   heading: T.IUniform<T.Vector3>
@@ -432,13 +575,16 @@ export function makeWorld(
     weather: { value: weatherAt(0, 'auto') },
     cloudHeight: { value: 76 },
     noiseMap: { value: makeNoise() },
+    cloudMap: { value: cloudField() },
     sun: { value: sun },
     skyMap: { value: skyMap },
     stone: { value: stone },
     crevices: { value: crevices },
+    fractures: { value: fractureMap() },
     mirrorMap: { value: mirror.texture },
     mirrorVP: { value: new T.Matrix4() },
     ledge: { value: cliff },
+    marker: { value: new T.Vector2(stele.x, stele.z) },
     field: { value: new T.Vector2(meadow.x, meadow.z) },
     rider: { value: player },
     heading: { value: heading },
@@ -455,7 +601,7 @@ export function makeWorld(
   const water = new T.Mesh(new T.PlaneGeometry(3400, 3400).rotateX(-Math.PI / 2), shader(waterShader))
   scene.add(sky, water)
   const fog = scene.fog = new T.FogExp2(0xd0d9dd, 0.00235)
-  const key = new T.DirectionalLight(0xffe4bf, 3.65)
+  const key = new T.DirectionalLight(0xffe8c6, 3.65)
   key.target.position.set(0, 32, 56)
   key.position.copy(key.target.position).addScaledVector(sun, 420)
   scene.add(key.target)
@@ -470,13 +616,14 @@ export function makeWorld(
   key.shadow.camera.updateProjectionMatrix()
   key.shadow.bias = -0.00016
   key.shadow.normalBias = 0.075
-  const fill = new T.DirectionalLight(0xceddef, 0.76)
+  const fill = new T.DirectionalLight(0xc6dcef, 0.76)
   fill.position.set(-0.65, 0.58, 0.41)
   const ambient = new T.HemisphereLight(0xfff5df, 0x4e6370, 1.25)
   scene.add(key, fill, ambient)
   const weather = uniforms.weather.value
   const target = new T.Vector4()
-  const sunColor = key.color.clone(), twilight = new T.Color(0xff9e57), moonlight = new T.Color(0x7eb4ff)
+  const sunColor = key.color.clone(), sunrise = new T.Color(0xffce91)
+  const twilight = new T.Color(0xff9e57), moonlight = new T.Color(0x7eb4ff)
   const daylight = scene.fog.color.clone(), dusk = new T.Color(0xdf9474), night = new T.Color(0x243a58)
   const rain = new T.Color(0x869ca6)
   let lastTime = 0
@@ -486,8 +633,8 @@ export function makeWorld(
     lastTime = time
     const { x, y, z, w } = weather
     uniforms.cloudHeight.value = 78 + 10 * Math.sin(time * 0.021) - 11 * x - 15 * w
-    key.color.copy(sunColor).lerp(twilight, y).lerp(moonlight, z)
-    key.intensity = 3.65 - 0.38 * x - 0.67 * y - 2.52 * z - 2.32 * w
+    key.color.copy(sunColor).lerp(sunrise, x).lerp(twilight, y).lerp(moonlight, z).lerp(daylight, w)
+    key.intensity = 3.85 + 0.17 * x - 0.87 * y - 2.72 * z - 2.52 * w
     fill.intensity = 0.76 - 0.48 * z
     ambient.intensity = 1.25 - 0.23 * y - 0.96 * z - 0.3 * w
     ambient.color.setHex(0xfff5df).lerp(moonlight, z)
@@ -496,16 +643,26 @@ export function makeWorld(
   }
   const forest = plantForest(scene, uniforms, common, land, renderer, trees, chunks)
   makeClouds(scene, uniforms)
-  const towers = makeHalls(scene, halls)
+  // Lambert materials already receive the weather-dependent key and fill.
+  // Apply the same air as the terrain after their own lighting and colour conversion.
+  function buildingFog(shader: T.WebGLProgramParametersWithUniforms) {
+    const { noiseMap, shadowMap, width, sun, time, weather, cloudHeight } = uniforms
+    Object.assign(shader.uniforms, { noiseMap, shadowMap, width, sun, time, weather, cloudHeight })
+    shader.fragmentShader = atmosphere + shader.fragmentShader.replace(
+      '#include <fog_fragment>',
+      'gl_FragColor.rgb=aerialPerspective(gl_FragColor.rgb,cameraPosition-vViewPosition*mat3(viewMatrix));'
+    )
+  }
+  const towers = makeHalls(scene, halls, buildingFog)
   const { hall, palace, garden, sail } = makeLandmarks(
     scene,
     uniforms.stone,
     uniforms.rider,
     uniforms.time,
     paintedSilk(),
-    uniforms.weather
+    buildingFog
   )
-  valleyStele(scene, uniforms.stone, uniforms.weather)
+  valleyStele(scene, uniforms, common)
   const fieldVisibility = makeMeadow(scene, uniforms, chunks)
   const showTree = makeAncientTree(scene, uniforms, common, trees)
   const showHighlands = makeHighlands(scene, uniforms, common)
@@ -630,7 +787,7 @@ export function makeWorld(
     }
     drift.group.visible = true
     drift.rain.visible = weather.w > 0.01
-    drift.mist.visible = Math.abs(player.y - uniforms.cloudHeight.value) < 39
+    drift.updateMist()
     renderer.render(scene, camera)
     return speaker
   }
@@ -717,14 +874,16 @@ function dressCliff(scene: T.Scene, matrices: T.Matrix4[], shade: number[], mate
   }
   const large = matrices.length
   for (const rock of [
-    [-3.4, 2.6, 1.35, 0.82, 1.08],
-    [-2.6, 2.36, 1.05, 0.52, 0.6],
-    [-3.5, 1, 1, 0.6, 0.96],
-    [4.2, 3.7, 1.4, 0.95, 1.07],
-    [2.85, 3.1, 0.78, 0.54, 0.72],
-    [3.5, 0.14, 1.46, 0.38, 0.8],
-    [-1.74, 0.22, 1.07, 0.19, 1.06],
-    [1.52, 0.12, 0.81, 0.18, 0.74],
+    [-6.31, 5.03, 1.4, 1.78, 1.03],
+    [-5.6, 6.1, 0.96, 0.83, 0.77],
+    [-4.46, 5.74, 0.95, 0.47, 0.69],
+    [-3.29, 4.77, 0.76, 0.74, 0.63],
+    [-7.31, 4.8, 1.27, 0.83, 0.89],
+    [4.7, 2.73, 1.23, 0.81, 0.92],
+    [3.34, 3.24, 0.72, 0.45, 0.53],
+    [5.6, 3.41, 0.75, 0.52, 0.68],
+    [8.61, 10.22, 1.38, 1.26, 1.08],
+    [7.42, 9.88, 1.28, 0.58, 0.89],
   ] satisfies [number, number, number, number, number][])
     stone(...rock)
   stoneBatch(scene, material, matrices.splice(large), shade.splice(large), 3)
@@ -733,7 +892,8 @@ function dressCliff(scene: T.Scene, matrices: T.Matrix4[], shade: number[], mate
       z = random() * 8
     const edge = Math.abs(x) > 1.08 && (z < 0.5 || Math.abs(x) > 1.73)
     const size = edge ? 0.046 + 0.43 * random() ** 3 : 0.014 + 0.085 * random() ** 3
-    if (Math.abs(x) > 0.27) stone(x, z, size, size * (0.25 + random() * 0.36), size * 0.8)
+    if (Math.abs(x) > 1.94 && (x < 0 || Math.abs(z - 5.55) > 1.32))
+      stone(x, z, size, size * (0.25 + random() * 0.36), size * 0.8)
   }
   const positions: number[] = [],
     colors: number[] = []
@@ -742,9 +902,10 @@ function dressCliff(scene: T.Scene, matrices: T.Matrix4[], shade: number[], mate
     colors.push(color[0] * light, color[1] * light, color[2] * light)
   }
   for (let i = 0; i < 570; i++) {
-    const x = (random() - 0.5) * 10,
-      z = cliff.z + random() * 8
-    const density = T.MathUtils.smoothstep(Math.abs(x) + 0.52 * noise(x, z), 0.57, 2.6)
+    const x = (random() - 0.5) * 16,
+      z = cliff.z + random() * 15
+    const edge = Math.min(Math.abs(x) - 1.68, Math.hypot(Math.min(0, x), z - cliff.z - 5.55) - 1)
+    const density = T.MathUtils.smoothstep(edge + 0.44 * noise(x, z), 0, 1.55)
     if (density < 0.04) continue
     const amber = random() < 0.24
     const color = amber ? [0.96, 0.66, 0.27] : random() < 0.47 ? [0.63, 0.66, 0.27] : [0.32, 0.49, 0.25]

@@ -1,0 +1,403 @@
+@font-face {
+  font-family: "Entry Brush";
+  src: url("../assets/ma-shan-zheng-title.woff2") format("woff2");
+  font-display: swap;
+}
+
+#ui[inert] { visibility: hidden }
+
+#opening {
+  --column: clamp(260px, min(30vw, 46vh), 520px);
+  --row: clamp(50px, min(5.3vw, 8.45vh), 98px);
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  overflow: hidden;
+  isolation: isolate;
+  background: #0c232c;
+  color: #fff6d9;
+  transform-origin: 49% 43%;
+}
+
+.entry-art, .scene-gallery, #opening::before {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.entry-art {
+  background: url("../assets/scene-entry.webp") 60% 44% / cover no-repeat;
+  z-index: -3;
+}
+
+.scene-gallery {
+  z-index: -3;
+  background: linear-gradient(150deg, #23404a, #0c232c 40%, #102734);
+  opacity: 0;
+}
+
+.scene-gallery.visible { opacity: 1 }
+.scene-gallery img {
+  position: absolute;
+  right: 0;
+  width: 86%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 31% 35%;
+  opacity: 0;
+}
+
+.scene-gallery img.city { width: 100%; object-position: 20% top }
+@media (min-aspect-ratio: 8/5) {
+  .scene-gallery img.city {
+    height: min(100%, 56.4vw);
+    object-position: right top;
+    mask-image: linear-gradient(black 80%, transparent);
+  }
+}
+.scene-gallery img.current { z-index: 1; opacity: 1 }
+.scene-gallery::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: linear-gradient(0deg, #03111edb, transparent 38%),
+    linear-gradient(94deg, #163844 0%, #102833 20%, #102631d9 29%, #0e233066 39%, transparent 51%);
+}
+
+#opening::before {
+  content: "";
+  z-index: -2;
+  background: linear-gradient(90deg, #03151fa1, #071e2b74 22%, transparent 48%),
+    linear-gradient(0deg, #061b257a, transparent 26%);
+}
+
+#entryPanel {
+  position: absolute;
+  width: var(--column);
+  left: 7%;
+  top: 16%;
+  text-align: center;
+}
+
+.entry-title {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 1em;
+  gap: .065em;
+  font: calc(var(--column) * .39)/1 "Entry Brush", var(--kai);
+  text-shadow: 0 5px 25px #0a172b50;
+}
+
+.wordmark {
+  --ink: url("../assets/yunyou.webp");
+  position: relative;
+  display: block;
+  flex: none;
+  width: 2.24em;
+  height: 1.1em;
+  color: transparent;
+  text-shadow: none;
+  background: var(--ink) center / 100% 100% no-repeat;
+  transform: rotate(-4deg) skewX(-3deg);
+  filter: drop-shadow(0 .018em .009em #26140460) drop-shadow(0 .01em .07em #03131b9c);
+}
+
+@supports (mask-image: url("")) {
+  .wordmark::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    mask: var(--ink) center / 100% 100% no-repeat;
+    background: linear-gradient(165deg, #fffdf0 15%, #ffefc4 48%, #fbd38d 82%, #ffeab8);
+    opacity: .67;
+  }
+}
+
+.entry-title .seal {
+  padding: .18em .1em .1em;
+  font: .179em/1 "Entry Brush", var(--kai);
+  white-space: nowrap;
+  letter-spacing: .07em;
+  border-radius: 2px;
+  transform: rotate(3deg) translateY(-.11em);
+  background: linear-gradient(160deg, #c1492c, #a3301b 50%, #98301b);
+  box-shadow: 0 0 0 .058em #ac3b21, 0 .12em .42em #100f0c60;
+}
+
+#loading {
+  margin: min(9vh, 6vw) auto 0;
+  width: 90%;
+  font: clamp(16px, 1.48vw, 25px) var(--kai);
+  text-shadow: 0 1px 7px #001821;
+  letter-spacing: .08em;
+}
+
+.scene-select {
+  margin-top: min(4.6vh, 3vw);
+  text-shadow: 0 2px 7px #001721;
+}
+
+.scene-heading {
+  display: flex;
+  align-items: center;
+  gap: 1.35em;
+  color: #efd6a0;
+  letter-spacing: .42em;
+  font-size: clamp(14px, min(1.28vw, 2.1vh), 23px);
+  line-height: 1.5;
+  white-space: nowrap;
+  margin: 0 6% min(3.3vh, 2vw);
+}
+
+.scene-heading i {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #fbd296b0);
+}
+
+.scene-heading i::after {
+  content: "";
+  display: block;
+  width: .32em;
+  height: .32em;
+  margin-left: auto;
+  border: 1px solid #fbd296;
+  transform: translate(100%, -50%) rotate(45deg);
+}
+
+.scene-heading i:last-child { transform: scaleX(-1); margin-left: -.42em }
+
+.scene-preview {
+  position: fixed;
+  width: 46%;
+  left: 45%;
+  bottom: 10%;
+  pointer-events: none;
+  white-space: nowrap;
+  text-shadow: 0 2px 6px #021322, 0 0 28px #021320;
+}
+
+.scene-inscription {
+  font: clamp(34px, min(5vw, 8vh), 98px)/1.15 "Entry Brush", var(--kai);
+  letter-spacing: .08em;
+}
+
+.scene-inscription .scene-heading {
+  margin: .72em auto 0;
+  width: min(100%, 19em);
+  color: #ffe2a3;
+  font: 600 clamp(15px, min(1.6vw, 2.6vh), 30px)/1.4 var(--kai);
+  letter-spacing: .18em;
+}
+
+.scene-inscription .scene-heading i:last-child { margin-left: -.18em }
+.scene-inscription > span {
+  display: block;
+  font: 15px/2 var(--kai);
+  letter-spacing: .04em;
+}
+
+.scene-select small {
+  font: 500 .56em "Songti SC", "Noto Serif CJK SC", serif;
+  letter-spacing: .04em;
+}
+.scene-inscription small { font-size: .4em; vertical-align: .25em }
+
+.scene-entry {
+  width: 100%;
+  height: var(--row);
+  display: grid;
+  grid-template-columns: 20% 1fr 21%;
+  align-items: center;
+  position: relative;
+  text-align: left;
+  padding-inline: 9%;
+  color: #ebebdd;
+  font-size: clamp(21px, min(2.05vw, 3.38vh), 40px);
+  font-weight: 600;
+  letter-spacing: .18em;
+  text-shadow: inherit;
+  transition: color .25s;
+  isolation: isolate;
+}
+
+.scene-entry + .scene-entry { margin-top: min(1.3vh, .86vw) }
+.scene-entry:is(:active, :hover) { filter: none; transform: none }
+.scene-entry > span { white-space: nowrap; transition: transform .32s ease-out }
+.scene-glyph { width: 1.36em; justify-self: start; color: #e9cf97; stroke-width: 1.45 }
+.scene-lock { width: .77em; justify-self: center; color: #dfceac; stroke-width: 1.7 }
+.scene-go { width: 1.85em; justify-self: center; transition: transform .32s ease-out }
+.scene-go path { fill: currentColor; stroke-width: 1.18 }
+
+.scene-entry:not(.selected)::after {
+  content: "";
+  position: absolute;
+  inset: auto 3% 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #ecd19654 22%, #ecd19645 75%, transparent);
+}
+
+.scene-entry:not(.selected)::before {
+  position: absolute;
+  inset: 0;
+  content: "";
+  background: linear-gradient(90deg, transparent, #fff3c116 32%, #f4d1930d 76%, transparent);
+  z-index: -1;
+  opacity: 0;
+  transition: opacity .3s;
+}
+
+.scene-entry.selected {
+  color: #342914;
+  text-shadow: 0 1px #fffde285;
+}
+
+.selected :is(.scene-glyph, .scene-lock) { color: inherit }
+.scene-entry:not(.selected) .scene-go { color: var(--gold) }
+.scene-brush {
+  position: absolute;
+  z-index: -1;
+  inset: -5% 0;
+  width: 100%;
+  height: 110%;
+  stroke: none;
+  transition: filter .32s;
+}
+
+.selected:is(:hover, :focus-visible) .scene-brush { filter: brightness(1.12) }
+.scene-entry:is(:hover, :focus-visible)::before { opacity: 1 }
+.scene-entry:not(.selected):is(:hover, :focus-visible) { color: #ffe4ab }
+.scene-entry:is(:hover, :focus-visible) > span { transform: translateX(.18em) }
+.scene-entry:is(:hover, :focus-visible) .scene-go { transform: translateX(.32em) }
+.scene-entry:active > span { transform: scale(.96) }
+.scene-entry:focus-visible { outline: 1px solid #ffde98; outline-offset: 3px }
+
+.scene-caption {
+  margin-top: min(3.9vh, 2.6vw);
+  font-size: clamp(14px, 1.14vw, 21px);
+  letter-spacing: .1em;
+  line-height: 1.7;
+}
+
+.scene-keys { display: flex; justify-content: center; align-items: center; color: #f7eed6bd }
+.scene-keys kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.5em;
+  font: 1em/1.35 Georgia, serif;
+  padding: 0 .16em;
+  margin-right: .3em;
+  background: none;
+  border: 1px solid #f7edd587;
+  border-radius: 3px;
+  color: inherit;
+  letter-spacing: normal;
+}
+.scene-keys kbd + kbd { margin-right: .65em }
+.scene-keys kbd:last-child { margin: 0 .65em 0 1.6em; min-width: 2em }
+.maple-drift { position: fixed; inset: 0; pointer-events: none; z-index: -1; overflow: hidden }
+.maple-drift svg { display: none; position: absolute; width: 1.4vw; fill: #b84218; stroke: none; opacity: 0 }
+.maple-drift svg:nth-child(even) { fill: #e18a29; width: .82vw }
+.maple-drift svg:nth-child(3n) { fill: #983619; width: 2vw; filter: blur(1.2px) }
+
+@media (prefers-reduced-motion: no-preference) {
+  .entry-title { animation: scene-rise 1s both }
+  .scene-gallery { transition: opacity .42s }
+  /* Hold the outgoing painting below its replacement during the dissolve. */
+  .scene-gallery img { transition: opacity 0s .5s }
+  .scene-gallery img.current { transition: opacity .5s }
+  .scene-select > .scene-heading, .scene-entry, .scene-inscription, .scene-keys { animation: scene-rise .52s both }
+  .scene-entry { animation-delay: calc(65ms + var(--order) * 75ms) }
+  .scene-keys { animation-delay: .38s }
+  #entryPanel:has(.leaving) { opacity: 0; transition: opacity .2s }
+  #opening:has(.leaving)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse at 54% 40%, #fff2d2ab, #ffedd926 74%);
+    animation: valley-mist .54s ease-in both;
+  }
+  .maple-drift svg {
+    display: block;
+    left: calc(7% + var(--n) * 10%);
+    animation: fall calc(9s + var(--n) * .95s) linear calc(var(--n) * -4.15s) infinite;
+  }
+  #opening[hidden] ~ #ui { animation: show-hud .45s }
+}
+
+@keyframes show-hud { from { opacity: 0 } }
+@keyframes valley-mist { from { opacity: 0 } }
+@keyframes scene-rise {
+  from { opacity: 0; translate: 0 .7rem }
+  to { opacity: 1; translate: 0 0 }
+}
+@keyframes fall {
+  0% { transform: translate3d(-9vw, -6vh, 0) rotate(40deg); opacity: 0 }
+  12% { opacity: .78 }
+  38% { transform: translate3d(7vw, 33vh, 0) rotate(220deg) rotateY(55deg) }
+  63% { transform: translate3d(2vw, 58vh, 0) rotate(310deg) rotateY(150deg) }
+  82% { opacity: .58 }
+  100% { transform: translate3d(17vw, 102vh, 0) rotate(490deg) rotateY(240deg); opacity: 0 }
+}
+
+@media (pointer: coarse) { .scene-keys { display: none } }
+@media (max-aspect-ratio: 6/5) {
+  #entryPanel { left: 5% }
+  .entry-art { background-position-x: 55% }
+  #opening::before { background: linear-gradient(90deg, #071c29bf, #021a2891 28%, transparent 68%) }
+}
+
+@media (max-height: 550px) and (orientation: landscape) {
+  #opening { --column: min(38vw, 66vh); --row: max(42px, 11.5vh) }
+  #entryPanel { top: 5%; left: max(6%, env(safe-area-inset-left)) }
+  .entry-title { font-size: 20vh }
+  .scene-select { margin-top: 3vh }
+  .scene-heading { margin-bottom: 2.5vh; font-size: 13px }
+  .scene-entry { font-size: min(5.3vh, 3.3vw) }
+  .scene-caption { margin-top: 2vh }
+  .scene-keys { display: none }
+}
+
+@media (max-height: 365px) and (orientation: landscape) {
+  #opening { --column: max(190px, 65vh); --row: min(42px, 13vh) }
+  #entryPanel { top: 3% }
+  .entry-title { font-size: 17vh }
+  .scene-select, .scene-caption { margin-top: 1.25vh }
+  .scene-heading { margin-bottom: 1.5vh }
+  .scene-caption { font-size: 13px }
+}
+
+@media (orientation: portrait) {
+  #opening { --column: min(82vw, 47vh); --row: clamp(44px, 7vh, 82px) }
+  .entry-art { bottom: 35%; background-position: 71% center }
+  .scene-gallery { bottom: 35% }
+  .scene-gallery img, .scene-gallery img.city { width: 100%; object-position: 50% center }
+  .scene-gallery::after { background: linear-gradient(0deg, #0c232c 2%, #06152888 26%, transparent 50%) }
+  .entry-title { transform-origin: top left }
+  #entryPanel:has(.scene-inscription) .entry-title { transform: translateY(-3.5vh) scale(.65) }
+  .scene-preview { position: absolute; width: 100%; left: 0; bottom: calc(100% + 3vh) }
+  .scene-inscription { font-size: min(11.5vw, 5.8vh) }
+  .scene-inscription .scene-heading { margin: .38em auto 0; font-size: clamp(14px, 1.9vh, 22px) }
+  #opening::before { background: linear-gradient(180deg, #0a1b2466, transparent 28%, #0c232c22 42%, #0c232c 64%) }
+  #entryPanel { inset: 0; width: auto }
+  .entry-title { position: absolute; top: 7%; left: 6%; font-size: min(21vw, 12vh); filter: drop-shadow(0 2px 9px #071928aa) }
+  #loading, .scene-select { position: absolute; width: var(--column); left: calc((100% - var(--column)) / 2); margin: 0 }
+  #loading { bottom: 22% }
+  .scene-select { bottom: max(2.6vh, env(safe-area-inset-bottom)) }
+  .scene-entry { font-size: clamp(19px, min(2.8vh, 6.4vw), 31px) }
+  .scene-heading { margin-bottom: 2vh; font-size: clamp(14px, 1.75vh, 19px) }
+  .scene-caption { height: 1.9em; margin-top: 1.6vh }
+  .scene-keys { display: none }
+  .maple-drift svg { width: 3vw }
+}
+
+@media (orientation: portrait) and (prefers-reduced-motion: no-preference) {
+  .entry-title { transition: transform .4s }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scene-entry, .scene-entry::before, .scene-entry > span, .scene-brush, .scene-go { transition: none }
+  .scene-entry:is(:hover, :active, :focus-visible) > span, .scene-entry:is(:hover, :focus-visible) .scene-go { transform: none }
+}

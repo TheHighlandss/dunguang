@@ -12,6 +12,7 @@ import {
   random,
   ground,
   floorAt,
+  atGate,
   cameraReach,
   nearBridge,
   deckHeight,
@@ -37,9 +38,10 @@ import { mountInterface } from './ui/mount.ts'
 import { makeFolio } from './story/folio.ts'
 import { makeTrails } from './character/sword.ts'
 import { makeRider, makeSpray } from './character/rider.ts'
+import { traveler } from './character/rig.ts'
 
 const sky = document.getElementById('sky') as HTMLCanvasElement
-const loading = document.getElementById('loading')!
+let phase: 'loading' | 'selecting' | 'playing' = 'loading'
 const scene = new T.Scene(),
   camera = new T.PerspectiveCamera(58, 1, 0.08, 2800)
 const context = sky.getContext('webgl2', {
@@ -64,7 +66,7 @@ const world = makeWorld(scene, player, heading, renderer, assets)
 const { person, portraits } = assets
 const tales = new Tales(world.residents, loadTales())
 const omens = makeOmens(scene, tales)
-const rider = makeRider(person, portraits, world.weather),
+const rider = makeRider(person, portraits, world.weather, { ...traveler, skirt: assets.skirt, environment: assets.skyMap }),
   trails = makeTrails(scene),
   spray = makeSpray(scene)
 scene.add(rider.root)
@@ -73,7 +75,9 @@ const chen = tales.robe ? null : makeChen(scene, portraits, tales.chen.point, wo
 const news = makeBulletins()
 const movement = new MovementInput()
 const { keys, touch, cruise } = movement
-let firstPerson = false, freeLook = false, weather: Weather = 'auto'
+let lookTouch: { id: number, x: number, y: number } | null = null
+let firstPerson = true, freeLook = false, weather: Weather = 'auto'
+let arrivalUntil = 0
 let noticeUntil = 0, showRobeUntil = 0, giftNoticeUntil = 0
 const mouseLocked = () => document.pointerLockElement === sky
 const { clamp, damp } = T.MathUtils
@@ -118,7 +122,18 @@ scene.add(windLines)
 
 // Keep gesture-sensitive commands synchronous and shared with the keyboard.
 const channel = createGameChannel({
-  pause, reset, switchView, toggleSound, takeOff, toggleSword, ferry, dash,
+  enterValley() {
+    if (phase !== 'selecting') return
+    phase = 'playing'
+    emit({ type: 'sceneSelect', open: false })
+    document.getElementById('opening')!.hidden = true
+    document.getElementById('ui')!.inert = false
+    active = true
+    captureMouse()
+    clock.start(performance.now())
+    animation = requestAnimationFrame(loop)
+  },
+  pause, reset, switchView, toggleSound, toggleSword, ferry, dash,
   setWeather(value) {
     weather = value
     settingsChanged()
@@ -154,6 +169,8 @@ function resize() {
   renderer.setPixelRatio(clock.pixelRatio(innerWidth, innerHeight, devicePixelRatio))
   renderer.setSize(innerWidth, innerHeight, false)
   camera.updateProjectionMatrix()
+  // Resizing clears the back buffer even while the simulation is stopped.
+  if (phase === 'selecting') draw(0)
   if (paused) world.render(renderer, camera, time, flight.speed, weather, flight.visit?.phase === 'walking' && !flight.visit.onDeck, talking)
 }
 addEventListener('resize', resize, { signal })
@@ -180,7 +197,7 @@ function switchView() {
   firstPerson = !firstPerson
   settingsChanged()
   if (!paused) {
-    hud.prompt = (firstPerson ? '第一人称' : '第三人称') + (flight.airborne ? '' : ' · 御剑时生效')
+    hud.prompt = firstPerson ? '第一人称' : '第三人称'
     messageEnd = time + 1.6
   }
 }
@@ -244,21 +261,28 @@ function explore() {
   lastSecret = id
 }
 function reset() {
-  release()
   showRobeUntil = 0
-  flight.startOnCliff()
+  flight.startAtGate()
+  // Turn a little towards the inscription on tall screens, keeping the
+  // forward route safely between the two lanterns.
+  if (firstPerson && camera.aspect < 0.78) {
+    flight.yaw = -0.115 * (1 - T.MathUtils.smoothstep(camera.aspect, 0.5, 0.78))
+    flight.heading.set(Math.sin(flight.yaw), 0, -Math.cos(flight.yaw))
+  }
+  arrivalUntil = time + 12
   hud.mapExpanded = false
   setScouting(false)
   fieldView = deckView = groundTilt = 0
   world.bloom(-100)
-  distance = messageEnd = yaw = roll = 0
+  distance = messageEnd = roll = 0
+  yaw = flight.yaw
   rider.motion.clear()
   discoveryUntil = 0
   stepLag = 0
   boom = 7.35
   tilt = lookPitch = -0.082
   clearTrail = true
-  active = false
+  active = phase === 'playing'
   hud.hidden = false
   pause(false)
 }
@@ -266,13 +290,14 @@ function pause(value: boolean) {
   const resume = paused && !value
   paused = value
   monitor?.reset()
-  release()
-  if (resume && active) captureMouse()
+  release(!paused)
+  if (!paused && active && (resume || !freeLook)) captureMouse()
   emit({ type: 'pause', paused, day: 1 + Math.floor(time / dayLength), court: flight.visit?.court.name })
   syncVolume()
 }
 function release(keepMouse = false) {
   movement.clear()
+  lookTouch = null
   if (!keepMouse) {
     freeLook = false
     if (mouseLocked()) document.exitPointerLock()
@@ -300,13 +325,6 @@ function beginSwordChange() {
 }
 function toggleSword() {
   if (paused) return
-  if (flight.enterMeadow()) {
-    active = true
-    clearTrail = true
-    release()
-    captureMouse()
-    return
-  }
   if (flight.toggleSword()) {
     beginSwordChange()
     captureMouse()
@@ -333,12 +351,6 @@ function ferry() {
   if (flight.visit?.phase !== 'disembarking') yaw = flight.yaw
   tilt = lookPitch = -0.105
   sound(494)
-}
-function takeOff() {
-  if (paused || !flight.launch || flight.launch.requested) return
-  flight.launch.requested = true
-  captureMouse()
-  active = true
 }
 const controls = [
   'KeyW',
@@ -369,7 +381,7 @@ const controls = [
   'F3',
 ]
 addEventListener('keydown', (e) => {
-  if (!loading.hidden) return
+  if (phase !== 'playing') return
   if (folio.isOpen) {
     if (e.ctrlKey || e.metaKey || e.altKey || e.code === 'Tab') return
     if ((e.code === 'Enter' || e.code === 'Space') && e.target instanceof HTMLElement && e.target.tagName === 'BUTTON') return
@@ -407,18 +419,16 @@ addEventListener('keydown', (e) => {
   keys.add(e.code)
   active = true
   if (e.code === 'Space') commands.dash()
-  if (e.code === 'KeyW' || e.code === 'ArrowUp') commands.takeOff()
 }, { signal })
 addEventListener('keyup', (e) => keys.delete(e.code), { signal })
 addEventListener('blur', () => {
   release()
   if (active && !paused) pause(true)
 }, { signal })
-// Request lock in the initiating key/click gesture, while the launch is still
-// playing. If denied, plain mouse motion within the canvas still steers.
+// Request lock in the scene selection gesture. A denied request still
+// leaves ordinary mouse motion over the canvas available for looking around.
 function captureMouse() {
   if (paused || !matchMedia('(any-pointer:fine)').matches || touch.id !== null) return
-  if (flight.launch && !flight.launch.requested) return
   freeLook = true
   if (mouseLocked() || !sky.requestPointerLock) return
   try {
@@ -446,15 +456,21 @@ function steerMouse(dx: number, dy: number) {
   if (flight.airborne) flight.aim(dx * 0.0038, -dy * 0.0031)
   else if (flight.visit?.phase === 'walking') {
     flight.yaw += dx * 0.005
-    lookPitch = clamp(lookPitch - dy * 0.003, -0.68, 0.38)
+    lookPitch = clamp(lookPitch - dy * 0.003, -1.36, 1.36)
   }
 }
 document.addEventListener('mousemove', (e) => {
   if (freeLook && !paused && (mouseLocked() || e.target === sky)) steerMouse(e.movementX, e.movementY)
 }, { signal })
 sky.onpointerdown = (e) => {
-  if (touch.id !== null || paused || mouseLocked()) return
+  if (phase !== 'playing' || paused || mouseLocked()) return
   if (e.pointerType === 'mouse') return captureMouse()
+  if (flight.visit?.phase === 'walking' && e.clientX > innerWidth / 2 && !lookTouch) {
+    lookTouch = { id: e.pointerId, x: e.clientX, y: e.clientY }
+    sky.setPointerCapture(e.pointerId)
+    return
+  }
+  if (touch.id !== null) return
   touch.id = e.pointerId
   touch.ox = e.clientX
   touch.oy = e.clientY
@@ -462,16 +478,22 @@ sky.onpointerdown = (e) => {
   overlay.showStick(touch.ox, touch.oy)
 }
 sky.onpointermove = (e) => {
+  if (e.pointerId === lookTouch?.id) {
+    steerMouse((e.clientX - lookTouch.x) * 1.65, (e.clientY - lookTouch.y) * 1.8)
+    lookTouch.x = e.clientX
+    lookTouch.y = e.clientY
+    return
+  }
   if (e.pointerId !== touch.id) return
   active = true
   const x = e.clientX - touch.ox,
     y = touch.oy - e.clientY
   touch.x = clamp(x / 60, -1, 1)
   touch.y = clamp(y / 60, -1, 1)
-  if (touch.y > 0.3) commands.takeOff()
   overlay.moveStick(touch.x, touch.y)
 }
 sky.onlostpointercapture = (e) => {
+  if (e.pointerId === lookTouch?.id) lookTouch = null
   if (e.pointerId === touch.id) {
     touch.id = null
     touch.x = touch.y = 0
@@ -622,7 +644,7 @@ function draw(dt: number) {
   yaw = damp(yaw, flight.yaw, action ? 9 : 19, dt)
   // Sight and flight share pitch, with the rider framed just below the
   // direction marker. Keep room behind the rider when climbing off water.
-  const sight = action ? lookPitch : clamp(flight.pitch - 0.13, -1.55, 1.36)
+  const sight = action ? clamp(lookPitch, -0.68, 0.38) : clamp(flight.pitch - 0.13, -1.55, 1.36)
   tilt = damp(tilt, sight, action ? 5 : 19, dt)
   roll = damp(roll, -bank * 0.096, 4, dt)
   // Track the jump from the side, then settle into the normal chase camera.
@@ -730,12 +752,14 @@ function draw(dt: number) {
     surge * 4 + 2.7 * burst - 2 * rider.motion.gather +
     (visit ? 2 : -4) * (1 - follow) +
     7 * arc
-  const eyes = firstPerson && flight.airborne
+  const eyes = firstPerson && !(walking && time < showRobeUntil)
   rider.root.visible = !eyes
   if (eyes) {
-    camera.position.set(player.x, y + 1.59, player.z)
-    camera.rotation.set(flight.pitch, -flight.yaw, roll * 0.45, 'YXZ')
-    camera.fov = 72 + 6 * boost + 5 * surge + 2 * burst
+    const pitch = action ? lookPitch * (1 - follow) : flight.pitch
+    camera.position.set(player.x, y + 1.59 + stepLag * 0.49, player.z)
+    camera.rotation.set(pitch, -flight.yaw, roll * 0.45, 'YXZ')
+    const portrait = 1 - T.MathUtils.smoothstep(camera.aspect, 0.45, 0.92)
+    camera.fov = 72 + 26 * portrait * (1 - follow) + 6 * boost + 5 * surge + 2 * burst
   }
   if (camera.view?.enabled) camera.clearViewOffset()
   if (time < showRobeUntil && walking) {
@@ -800,17 +824,17 @@ function draw(dt: number) {
   }
   streakPos.needsUpdate = true
   const transitioning = visit && !walking
-  const gate = launch && !launch.elapsed
+  const entrance = walking && visit.court.site === meadow && !visit.onDeck && atGate(player.x, player.z)
   const nearChen = tales.nearChen(flight)
   const nearby = nearChen || tales.nearby(flight)
   hud.taleLabel = nearChen ? '与陈师姐交谈' : nearby ? tales.chapter.action || '与' + tales.chapter.speaker + '交谈' : '游历手记'
-  hud.showTale = !transitioning && (!launch || !!gate)
+  hud.showTale = !transitioning && !launch
   hud.nearTale = !!nearby
   hud.launch = !!launch || !!transitioning
   hud.walking = walking
   hud.showRobe = walking && time < showRobeUntil
   hud.aboard = !!visit?.onDeck
-  hud.showMount = !!(destination || walking || gate)
+  hud.showMount = !!(destination || walking)
   const shore = flight.boardingSite
   const aboard = walking && visit.onDeck
   const stop = ferryStop(time)
@@ -825,17 +849,15 @@ function draw(dt: number) {
     : shore === mainHall
     ? '乘舟回山门'
     : '乘舟去主殿'
-  hud.command = gate
-    ? '步行入谷'
-    : walking
+  hud.command = walking
     ? '召剑起飞'
     : destination?.onDeck
     ? '落上飞舟'
     : destination
     ? destination.name + ' · 落地'
     : ''
-  hud.location = visit ? '黄枫谷 · ' + visit.court.name : '黄枫谷'
-  hud.canLaunch = !!gate
+  hud.location = entrance ? '黄枫谷 · 山门' : visit ? '黄枫谷 · ' + visit.court.name : '黄枫谷'
+  hud.arriving = !!entrance && time < arrivalUntil
   hud.freeLook = freeLook
   hud.dimHelp = active && time - lastInput < 3 && (walking || freeLook)
   hud.speed = Math.round(speed)
@@ -894,7 +916,11 @@ await world.prepare(camera)
 renderer.info.autoReset = false
 await valleyLoad.stage(99, '正在绘制山门')
 draw(0)
-clock.start(performance.now())
+let animation = 0
+phase = 'selecting'
+await valleyLoad.finish()
+emit({ type: 'sceneSelect', open: true })
+
 function loop(now: number) {
   const previousQuality = clock.quality
   const dt = clock.tick(now, time, paused)
@@ -925,4 +951,3 @@ addEventListener('pagehide', (event) => {
   disposeScene(scene, assets.trees)
   renderer.dispose()
 }, { signal })
-let animation = requestAnimationFrame(loop)

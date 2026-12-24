@@ -6,6 +6,7 @@ export type Weather = 'auto' | 'dawn' | 'day' | 'sunset' | 'night' | 'rain'
 export type TouchButton = 'boost' | 'up' | 'down'
 
 export interface GameCommands {
+  enterValley(): void
   pause(value: boolean): void
   reset(): void
   switchView(): void
@@ -13,7 +14,6 @@ export interface GameCommands {
   toggleSound(): void
   toggleMap(): void
   toggleScout(): void
-  takeOff(): void
   toggleSword(): void
   ferry(): void
   dash(): void
@@ -34,6 +34,7 @@ export interface FolioPage {
 }
 
 export type GameEvent =
+  | { type: 'sceneSelect', open: boolean }
   | { type: 'performance', sample: FrameSample | null }
   | { type: 'notice', source: string, text: string }
   | { type: 'settings', weather: Weather, firstPerson: boolean, muted: boolean }
@@ -64,7 +65,7 @@ export type GameChannel = ReturnType<typeof createGameChannel>
 export function createHud() {
   return {
     hidden: false, launch: true, walking: false, aboard: false, showRobe: false,
-    location: '黄枫谷', airborne: false, cruising: false, canLaunch: true,
+    location: '黄枫谷', airborne: false, cruising: false, arriving: false,
     mapExpanded: false, scouting: false, showScout: false, overhead: false,
     scoutName: '', scoutRange: '', scoutHint: '',
     showBulletin: false, prompt: '', taleLabel: '', showTale: false, nearTale: false,

@@ -3,6 +3,7 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { type Wardrobe, type OutfitId, type Piece, outfits } from './wardrobe.ts'
 import { giftCoat } from './gift.ts'
+import { sun, rimLight } from '../world/environment/sun.ts'
 
 const { sin, cos, PI, exp, abs } = Math
 const { lerp, smoothstep } = T.MathUtils
@@ -12,14 +13,15 @@ const plain = 0, shoulder = 1, quilt = 2, wrap = 3, hair = 4, skin = 5
 
 // All panels use the same skin and lighting. UVs run along the cut of
 // each panel, so the stitching bends with the seam even at the elbow.
-function clothMaterial(weather: T.Vector4, wind: T.IUniform<number>, clock: T.IUniform<number>, reward: T.IUniform<number>) {
+function clothMaterial(weather: T.Vector4, breeze: T.IUniform<T.Vector3>, clock: T.IUniform<number>, reward: T.IUniform<number>) {
   return new T.ShaderMaterial({
     side: T.DoubleSide,
-    uniforms: { weather: { value: weather }, wind, clock, reward },
+    uniforms: { weather: { value: weather }, sunDirection: { value: sun }, breeze, clock, reward },
     vertexShader: `
       #include <skinning_pars_vertex>
       attribute vec4 thread;
-      uniform float wind,clock,reward;
+      uniform float clock,reward;
+      uniform vec3 breeze;
       varying vec4 fabric;
       varying vec3 n,eye;
       varying vec2 tc;
@@ -36,10 +38,10 @@ function clothMaterial(weather: T.Vector4, wind: T.IUniform<number>, clock: T.IU
         #include <skinning_vertex>
         if(thread.w>3.5 && thread.w<4.5){
           float tip=smoothstep(.4,1.,uv.y);
-          float ripple=sin(clock*1.3-uv.y*5.+sign(position.x));
-          transformed.x+=tip*(sign(position.x)*wind*.105+(.009+.032*wind)*ripple);
-          transformed.y+=tip*wind*(.09+.022*ripple);
-          transformed.z+=tip*wind*.051;
+          float ripple=sin(clock*1.06-uv.y*6.+sign(position.x));
+          transformed.x+=tip*(sign(position.x)*breeze.z*.102+.072*breeze.x+(.006+.019*breeze.z)*ripple);
+          transformed.y+=tip*(.106*breeze.y+.024*breeze.z*ripple);
+          transformed.z+=tip*breeze.z*.041;
         }
         vec4 view=modelViewMatrix*vec4(transformed,1.);
         eye=-view.xyz;
@@ -49,7 +51,7 @@ function clothMaterial(weather: T.Vector4, wind: T.IUniform<number>, clock: T.IU
         gl_Position=projectionMatrix*view;
       }`,
     fragmentShader: `
-      uniform vec4 weather;
+      ${rimLight}
       varying vec4 fabric;
       varying vec3 n,eye;
       varying vec2 tc;
@@ -122,7 +124,7 @@ function clothMaterial(weather: T.Vector4, wind: T.IUniform<number>, clock: T.IU
         float detail=1.-smoothstep(.23,1.45,fwidth(91.*u)+fwidth(55.*v));
         float yarn=fabric.w<3.5?.027*weave+.024*detail*grain:0.;
         vec3 col=cloth*(light+yarn)+glint*pow(spec,19.)+edge*vec3(.15,.135,.11);
-        col+=vec3(.17,.125,.08)*bounce*bounce;
+        col+=vec3(.17,.125,.08)*bounce*bounce+.51*rimLight(N,V,edge);
         col*=vec3(1.)-weather.z*vec3(.44,.33,.16)-weather.w*vec3(.11,.075,.055);
         gl_FragColor=vec4(col,1.);
       }`,
@@ -136,10 +138,10 @@ export type Panel = (cols: number, rows: number, color: number, pattern: number,
 export type Finish = (slot: Piece, outfit?: OutfitId | 'shared') => void
 
 export function tailorCoats(
-  rig: Rig, wardrobe: Wardrobe, weather: T.Vector4, torso: Torso, wind: T.IUniform<number>,
+  rig: Rig, wardrobe: Wardrobe, weather: T.Vector4, torso: Torso, breeze: T.IUniform<T.Vector3>,
   clock: T.IUniform<number>
 ) {
-  const material = clothMaterial(weather, wind, clock, wardrobe.reward)
+  const material = clothMaterial(weather, breeze, clock, wardrobe.reward)
   const pieces: T.BufferGeometry[] = []
   function panel(cols: number, rows: number, color: number, pattern: number, sample: Sample) {
     const geo = new T.PlaneGeometry(1, 1, cols, rows)

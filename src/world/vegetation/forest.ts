@@ -1,17 +1,18 @@
 import type { WorldUniforms } from '../scenery.ts'
 import type { ChunkStream, Tile } from '../../core/chunks.ts'
 import * as T from 'three'
-import { type Terrain, boundary, cliff, courtyard, ground, halls, nearBridge, noise, ancientTree, random, sun } from '../valley.ts'
+import { cragPine } from './crag-pine.ts'
+import { type Terrain, boundary, cliff, courtyard, ground, halls, nearBridge, noise, ancientTree, random, sun, gateTrees } from '../valley.ts'
 
 // Both levels use the same crown, lighting and wind. The atlas stores leaf
-// brightness in red and bark in green so whole groves can change colour.
+// brightness in red, bark in green and local depth in blue for relighting.
 const foliage = `
   uniform sampler2D diffuse;
   uniform bool bark;
   varying vec2 tc;
   varying float shade;
   vec2 surface(){
-    vec4 texel=texture2D(diffuse,tc);
+    vec4 texel=texture2D(diffuse,tc,-.36);
     if(texel.a<.41)discard;
     float value=texel.g*shade;
     return bark?vec2(0.,value):vec2(min(.99,.037+value*.86),0.);
@@ -32,7 +33,9 @@ type TreeModel = {
 
 function bakeGrove(renderer: T.WebGLRenderer, trees: T.Group) {
   const tile = 384
-  const target = new T.WebGLRenderTarget(tile * 4, tile * 4, {
+  const pine = cragPine(trees.children[2])
+  const species = [...trees.children, pine]
+  const target = new T.WebGLRenderTarget(tile * 4, tile * species.length, {
     generateMipmaps: true,
     minFilter: T.LinearMipMapLinearFilter,
   })
@@ -46,24 +49,27 @@ function bakeGrove(renderer: T.WebGLRenderer, trees: T.Group) {
   renderer.clear()
   renderer.autoClear = false
   const models = []
-  for (const tree of trees.children) {
+  for (const tree of species) {
     const parts: TreeModel = [],
       model = new T.Group()
     tree.traverse((part) => {
       if (!(part instanceof T.Mesh)) return
       const texture = part.material.map
       texture.colorSpace = T.NoColorSpace
+      texture.anisotropy = 2
       const inputs = { diffuse: { value: texture }, bark: { value: part.material.name === 'bark' } }
       const mat = new T.ShaderMaterial({
         uniforms: inputs,
         side: T.DoubleSide,
         vertexShader:
           shading +
-          `void main(){
+          `varying float depth;
+          void main(){
           lightCrown();
+          depth=.5+.75*(modelMatrix*vec4(position,1.)).z;
           gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
         }`,
-        fragmentShader: foliage + `void main(){gl_FragColor=vec4(surface(),0.,1.);}`,
+        fragmentShader: foliage + `varying float depth; void main(){gl_FragColor=vec4(surface(),depth,1.);}`,
       })
       model.add(new T.Mesh(part.geometry, mat))
       parts.push({ geometry: part.geometry, inputs })
@@ -81,19 +87,21 @@ function bakeGrove(renderer: T.WebGLRenderer, trees: T.Group) {
   renderer.setRenderTarget(null)
   renderer.setClearColor(oldClear, alpha)
   renderer.autoClear = true
-  return { models, target }
+  return { models, target, pine }
 }
 
 const placement = `
   attribute vec4 anchor, tint;
   uniform float time;
-  varying vec3 p, foliageColor;
+  varying vec3 p, foliageColor, crown;
   varying float detail;
   float angle(){return floor(fract(anchor.z*9.342)*4.);}
   float width(){return .81+.38*fract(anchor.z*.77);}
   void place(vec3 local,float closeUp){
     float breeze=sin(time*1.17+anchor.x*.16+anchor.z*.24);
-    local.x+=breeze*local.y*local.y*.013;
+    crown=local-vec3(0.,.56,0.);
+    float gust=sin(time*2.6+anchor.z*.8+local.y*11.+local.x*4.);
+    local.x+=(breeze*.014+gust*.005)*local.y*local.y;
     p=anchor.xyz+local*tint.w;
     float dist=length(cameraPosition-anchor.xyz-vec3(0.,tint.w*.55,0.));
     detail=closeUp*(1.-smoothstep(1.93,2.75,dist/tint.w));
@@ -101,10 +109,10 @@ const placement = `
     gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
   }`
 const finish = `
-  varying vec3 foliageColor;
+  varying vec3 foliageColor, crown;
   varying float detail;
   uniform vec3 rider;
-  void drawTree(vec2 light,bool closeUp){
+  void drawTree(vec2 light,vec3 branch,bool closeUp){
     float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.0058388))));
     if((grain<detail)!=closeUp)discard;
     // Fade out only foliage that would obstruct the chase camera.
@@ -114,9 +122,19 @@ const finish = `
       float t=clamp(dot(target,ray)/max(dot(target,target),.01),0.,1.);
       if(length(ray-target*t)<1.+grain*.82)discard;
     }
-    float direct=smoothstep(.53,.98,light.r);
-    vec3 col=light.r*foliageColor*(.91+.59*direct)+light.g*vec3(.305,.235,.18);
-    col+=direct*vec3(.069,.044,.019)+light.r*vec3(.008,.021,.035);
+    // Radial normals shape the crown. The baked leaf exposure breaks up
+    // the silhouette into smaller sunlit and shaded clusters.
+    float facing=dot(normalize(branch+vec3(.001,.095,0.)),sun);
+    float lit=smoothstep(-.78,.75,facing+.47*branch.y);
+    float direct=smoothstep(.49,.97,light.r);
+    float backlit=pow(max(0.,dot(normalize(ray),sun)),6.);
+    float clear=(1.-weather.w)*(1.-weather.z);
+    vec3 shade=vec3(.69,.88,.93)+vec3(.61,.44,.21)*direct;
+    vec3 warm=vec3(1.04,1.13,.98)+vec3(.93,.67,.31)*direct;
+    vec3 col=light.r*foliageColor*mix(shade,warm,lit*clear);
+    col+=light.g*vec3(.39,.283,.189)*(.69+.9*lit);
+    col+=direct*vec3(.057,.049,.019)+light.r*vec3(.012,.035,.037);
+    col+=vec3(.53,.246,.062)*light.r*direct*backlit*clear*(.54+.85*lit);
     gl_FragColor=vec4(haze(col,p),1.);
   }`
 
@@ -155,7 +173,7 @@ function closeTrees(scene: T.Scene, models: TreeModel[], uniforms: WorldUniforms
           foliage +
           finish +
           `
-          void main(){drawTree(surface(),true);}`,
+          void main(){drawTree(surface(),crown,true);}`,
       })
       const mesh = new T.Mesh(geo, mat)
       mesh.frustumCulled = false
@@ -196,6 +214,15 @@ function fallingLeaves(scene: T.Scene, uniforms: WorldUniforms, anchors: number[
   faces.push(0, outline.length, 1, 1, outline.length, outline.length + 1)
   geometry.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
   geometry.setIndex(faces)
+  // Negative phases are fallen leaves. Keep them in the flying leaf batch
+  // and cluster them along the joints and shoulders of the flagstones.
+  for (let i = 0; i < 490; i++) {
+    const row = (i * 13) % 29
+    const x = (i % 2 ? -1 : 1) * (1.7 + 1.42 * noise(i, 27))
+    const z = cliff.z + 0.55 + row * 0.864 + 0.42 * noise(17, i)
+    const paved = Math.abs(x) < 1.72 || (x > 0 && Math.abs(z - cliff.z - 5.55) < 0.92)
+    anchors.push(x, ground(x, z) + (paved ? 0.067 : 0.012), z, -1.1 - noise(37, i))
+  }
   geometry.setAttribute('origin', new T.InstancedBufferAttribute(new Float32Array(anchors), 4))
   geometry.instanceCount = anchors.length / 4
   const mat = new T.ShaderMaterial({
@@ -210,6 +237,15 @@ function fallingLeaves(scene: T.Scene, uniforms: WorldUniforms, anchors: number[
       mat2 spin(float a){return mat2(cos(a),sin(a),-sin(a),cos(a));}
       void main(){
         float seed=origin.w;
+        if(seed<0.){
+          float d=distance(origin.xyz,cameraPosition);
+          vec3 leaf=position.xzy*(.029+.052*fract(seed*35.))*(1.-smoothstep(18.,36.,d));
+          leaf.xz=spin(seed*42.)*leaf.xz;
+          tint=mix(vec3(.47,.104,.016),vec3(.96,.58,.1),fract(seed*63.));
+          tint*=(.74+position.z+.15*position.y)*(1.-.66*weather.z-.29*weather.w);
+          gl_Position=projectionMatrix*viewMatrix*vec4(origin.xyz+leaf,1.);
+          return;
+        }
         float age=fract(seed+time*(.086+.058*fract(seed*43.)));
         float a=seed*63.+time*1.46;
         vec3 p=origin.xyz+vec3(6.*age+1.16*sin(a),-11.*age+.29*sin(a*2.),1.6*cos(a*.73));
@@ -242,7 +278,7 @@ export function plantForest(
   scene: T.Scene, uniforms: WorldUniforms, common: string, land: Terrain, renderer: T.WebGLRenderer,
   trees: T.Group, chunks: ChunkStream
 ) {
-  const { models, target } = bakeGrove(renderer, trees)
+  const { models, target, pine } = bakeGrove(renderer, trees)
   const near = closeTrees(scene, models, uniforms, common)
   const mat = new T.ShaderMaterial({
     uniforms: { ...uniforms, foliage: { value: target.texture } },
@@ -261,9 +297,11 @@ export function plantForest(
         float y=uv.y*1.08-.04;
         float pitch=clamp(dir.y/max(dist,.1),0.,1.);
         vec2 base=right*position.x*1.3*width()-forward*(y-.41)*pitch*.79;
-        tc=(vec2(angle(),anchor.w)+uv)*.25;
+        tc=(vec2(angle(),anchor.w)+uv)/vec2(4.,${models.length}.);
         visibility=1.-smoothstep(480.,665.,dist);
         place(vec3(base.x,y,base.y),nearby);
+        // The detailed mesh completely replaces this card at close range.
+        if(detail>=1. || visibility<=0.)gl_Position=vec4(2.,2.,2.,1.);
       }`,
     fragmentShader:
       common +
@@ -274,8 +312,10 @@ export function plantForest(
       varying float visibility;
       void main(){
         vec4 s=texture2D(foliage,tc,-.46);
-        if(s.a*visibility<.29)discard;
-        drawTree(s.rg/max(.48,s.a),false);
+        if(s.a*visibility<.32)discard;
+        vec3 sampleLight=s.rgb/max(.46,s.a);
+        vec3 branch=crown+normalize(cameraPosition-p)*((sampleLight.b-.5)/.75);
+        drawTree(sampleLight.rg,branch,false);
       }`,
   })
   const plane = new T.PlaneGeometry(1, 1)
@@ -295,7 +335,7 @@ export function plantForest(
         shadeField[index] = Math.max(shadeField[index], Math.floor(f * f * 254))
       }
   }
-  const onRunway = (x: number, z: number) => Math.abs(x) < 8 && z > cliff.z - 9 && z < cliff.z + 15
+  const onRunway = (x: number, z: number) => Math.abs(x) < 19 && z > cliff.z - 9 && z < cliff.z + 34
   const leaves = []
   for (let i = 0; i < 57; i++) {
     leaves.push(
@@ -346,9 +386,11 @@ export function plantForest(
     const key = Math.floor(x / 130) + 24 * Math.floor(z / 130)
     if (!groups.has(key)) groups.set(key, { anchors: [], tints: [] })
     const group = groups.get(key)!
-    const k = (maple ? 0.93 + 0.29 * shade : 0.66 + 0.47 * shade) * (0.82 + 0.31 * random())
-    group.anchors.push(x, y - 0.5, z, (maple ? 0 : 2) + Math.floor(random() * 2))
-    group.tints.push(color.r * k, color.g * k, color.b * k + (1 - shade) * 0.046, h)
+    const k = (maple ? .93 + .29 * shade : .83 + .45 * shade) * (.82 + .31 * random())
+    const species = (maple ? 0 : 2) + Math.floor(random() * 2)
+    const exposed = !maple && (slope > .97 || y > 132) && species === 3
+    group.anchors.push(x, y - 0.5, z, exposed ? models.length - 1 : species)
+    group.tints.push(color.r * k, color.g * k, color.b * k + (1 - shade) * .018, h)
     if (random() < 0.72) {
       const u = x + random() * 9 - 4,
         v = z + random() * 9 - 4,
@@ -358,6 +400,16 @@ export function plantForest(
         group.tints.push(0.168 * k, 0.228 * k, 0.109 * k, 2.45 + random() * 3.3)
       }
     }
+  }
+  for (const [i, [x, back, h, tint]] of gateTrees.entries()) {
+    const z = cliff.z + back
+    const key = Math.floor(x / 130) + 24 * Math.floor(z / 130)
+    if (!groups.has(key)) groups.set(key, { anchors: [], tints: [] })
+    const group = groups.get(key)!
+    const color = new T.Color(tint).convertLinearToSRGB()
+    group.anchors.push(x, ground(x, z) - 0.43, z, i % 2)
+    group.tints.push(color.r, color.g, color.b, h)
+    shadow(x, z, h)
   }
   fallingLeaves(scene, uniforms, leaves)
   const canopy = new T.DataTexture(shadeField, dimension, dimension, T.RedFormat)
@@ -444,6 +496,7 @@ export function plantForest(
     }
   }
   function dispose() {
+    for (const part of pine.children) if (part instanceof T.Mesh) part.geometry.dispose()
     target.dispose()
     mat.dispose()
   }

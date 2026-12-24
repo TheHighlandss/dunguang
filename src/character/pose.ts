@@ -83,11 +83,15 @@ export function fitRig(body: T.Group, person: T.Object3D, profile: BodyProfile) 
       const reachBag = guard ? 0 : motion.reach
       const wave = 0.012 * sin(t * 1.64 + s) + 0.006 * cos(2.42 * t + s)
       const cast = dash * sin(Math.PI * motion.shock)
-      const spread = T.MathUtils.smoothstep(wind + 0.09 * brake, 0, guard ? 0.61 : 0.78)
+      // Leave room for the hanging cuffs. In level flight one hand rests
+      // behind the waist; banking still opens both arms for balance.
+      const relaxed = motion.wideSleeves ? 1 - T.MathUtils.smoothstep(Math.abs(bank) + brake, .04, .62) : 0
+      const spread = T.MathUtils.smoothstep(wind + 0.09 * brake, 0, guard ? 0.61 : 0.78) * (1 - relaxed)
       const reach = 0.181 + 0.032 * outside + 0.034 * brake - 0.041 * wind
       const height = 0.041 * outside + 0.063 * lift + 0.038 * brake + wave - 0.013 * s
       target.set(s * reach, -0.154 + height - 0.031 * wind, 0.037 + s * 0.063 + 0.094 * wind)
-      direction.copy(restingArm).lerp(target, glide)
+      direction.copy(restingArm).lerp(target, glide * (1 - relaxed * (guard ? .95 : .65)))
+      if (!guard) direction.x -= .063 * relaxed
       direction.x += wave * (1 - glide)
       // Draw the arms together, extend the leading hand into the slipstream,
       // then open both sleeves to check the momentum when the dash ends.
@@ -104,6 +108,7 @@ export function fitRig(body: T.Group, person: T.Object3D, profile: BodyProfile) 
       const armQ = shoulder(direction, chest, chest)
       target.set(0.222 * s, -0.032 + height + 0.018 * s, 0.011 + s * 0.05 + 0.116 * wind)
       direction.copy(restingElbow).lerp(target, spread)
+      if (!guard) direction.z -= .079 * relaxed
       direction.z += spread * (1 - spread) * (guard ? 0.54 : 0.2)
       direction.lerp(fastElbow, accelerate).lerp(gesture.copy(rushElbow).applyQuaternion(chestInverse), dash)
       direction.x += s * 0.117 * cast
@@ -140,7 +145,7 @@ export function fitRig(body: T.Group, person: T.Object3D, profile: BodyProfile) 
           step * step * 0.36 +
           0.112 * stride * stride * run +
           (guard ? 0.28 : 0.19) * leap,
-        s * (0.151 - 0.11 * loose) + step + 0.375 * stride * run + (guard ? 0.4 : -0.21) * leap
+        s * (0.225 - 0.184 * loose) + step + 0.375 * stride * run + (guard ? 0.4 : -0.21) * leap
       )
       axis.copy(thigh.origin).sub(hips.origin).applyQuaternion(hip).add(hips.origin).add(offset)
       axis.subVectors(ankle, axis)

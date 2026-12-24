@@ -1,12 +1,52 @@
 import * as T from 'three'
 import { ChunkStream } from '../core/chunks.ts'
+import { sun } from './environment/sun.ts'
+
+export { sun }
 
 export const boundary = 1220
 export const ceiling = 430
 export const start = new T.Vector3(0, 32, 246)
 // The lip sits on a terrain grid row so the last running step meets the edge.
 export const cliff = new T.Vector3(0, 40, 279.5)
-export const sun = new T.Vector3(0.163, 0.263, -1).normalize()
+export const gate = new T.Vector3(cliff.x, cliff.y, cliff.z + 13.4)
+export const archZ = cliff.z + 22
+export const gateTrees = [
+  // x, distance inland, height, foliage
+  [-8.5, 5.9, 12.7, 0xc84116], [-12.7, 3.2, 9.3, 0xf38a22],
+  [9.7, 9.3, 11.8, 0xe88619], [15, 12.8, 8.9, 0xad3614],
+  [-9.7, 16.6, 11.8, 0xd4661a], [-13.2, 18, 9.6, 0xa52e16],
+  [-10.8, 26, 13.9, 0xffac2d], [9.8, 25, 11.8, 0xb53412],
+  [-5.3, 32.4, 12.6, 0xef8b1a], [4.6, 33.1, 11.5, 0xbd431a],
+]
+export const trailLights = [[-2.35, 1.45], [2.35, 1.45], [7.35, 3.1], [14.6, 3.7], [-3.35, 15.4], [3.35, 15.4]]
+export function underArch(x: number, z: number) {
+  return Math.abs(z - archZ) < 2.9 && Math.abs(x) < 8.6
+}
+export function gateObstacle(x: number, z: number) {
+  if (besideStele(x, z, 0.33)) return true
+  if (Math.abs(z - archZ) < 0.93 && Math.min(Math.abs(Math.abs(x) - 3.36), Math.abs(Math.abs(x) - 6.8)) < 0.81)
+    return true
+  const back = z - cliff.z
+  if (back < 1.26 && Math.abs(x) > 3.26 && Math.abs(x) < 15.65) return true
+  return gateTrees.some(([u, v]) => (u - x) ** 2 + (v - back) ** 2 < 0.72 ** 2)
+    || trailLights.some(([u, v]) => Math.max(Math.abs(u - x), Math.abs(v - back)) < 0.56)
+}
+export const stele = { x: -4.86, z: cliff.z + 4.6, angle: 0.21, height: 5.08 }
+export function besideStele(x: number, z: number, margin: number) {
+  const dx = x - stele.x, dz = z - stele.z
+  if (Math.abs(dx) > 3 || Math.abs(dz) > 3) return false
+  const c = Math.cos(stele.angle), s = Math.sin(stele.angle)
+  return Math.abs(dx * c - dz * s) < 1.76 + margin && Math.abs(dx * s + dz * c) < 0.96 + margin
+}
+
+// The lip stays straight for the last few strides. The trail widens inland
+// around the stone and meets the existing path to the ferry on the east.
+export function atGate(x: number, z: number) {
+  const back = z - cliff.z
+  return back >= 0 && back <= 32 && x >= -17 && x < 19 &&
+    (x + 0.7) ** 2 + (back - 13) ** 2 * 0.69 < 19 ** 2
+}
 export const assembly = { x: -253, z: 75, y: 65, width: 31, depth: 30, angle: 0.8 }
 export type Site = typeof assembly
 export const herbs = { x: 283, z: 157, y: 18, width: 21, depth: 19, angle: -0.76 }
@@ -319,14 +359,24 @@ function elevation(x: number, z: number) {
     }
     h = mix(h, top, 1 - T.MathUtils.smoothstep(edge, 3, site === meadow ? 10.5 : 19 + c * 5 + f * 4))
   }
-  // Flatten only the footpath between the original take-off lip and the pier.
-  if (x > -10 && x < 31 && z >= cliff.z && z < 304) {
-    const dist = Math.max(-x - 5, x - 23, z - 291)
-    h = mix(h, cliff.y, 1 - T.MathUtils.smoothstep(dist, 0, 5))
+  if (x > -40 && x < 32 && back >= -9 && back < 64) {
+    const edge = Math.max(-back * 1.9, -x - 18, x - 21, back - 32,
+      Math.hypot(x, (back - 13) * 0.83) - 21)
+    const outer = T.MathUtils.smoothstep(Math.max(Math.abs(x) - 9, back - 22), 0, 12)
+    const rise = outer * (1.8 * c + 0.67 * f + Math.max(0, back - 28) * 0.28)
+    const weight = 1 - T.MathUtils.smoothstep(edge, 0, 11 + 3 * f)
+    h = mix(h, cliff.y + rise * (1 - T.MathUtils.smoothstep(x, 10, 18)), weight)
   }
   if (x > 13 && x < 82 && z > 239 && z < 269) {
     const edge = Math.max(Math.abs(x - 48) - 27, Math.abs(z - 256) - 5)
     h = Math.min(h, cliff.y - 9 + 20 * T.MathUtils.smoothstep(edge, 0, 6))
+  }
+  // Round off the exposed corner below the pier. An oblique jump from
+  // the right side of the path passes here before the sword catches up.
+  if (back < 0 && back > -30 && x > 0 && x < 34) {
+    const corner = T.MathUtils.smoothstep(Math.max(16.2 - x, -back - 9.7), 0, 3.2)
+    const notch = T.MathUtils.smoothstep(-back, 0, 6) * (1 - T.MathUtils.smoothstep(x, 23, 34))
+    h = Math.min(h, cliff.y - (15 + 2 * f) * corner * notch)
   }
   const dx = x - mainHall.x,
     dz = z - mainHall.z
@@ -394,7 +444,8 @@ export function floorAt(x: number, z: number) {
     const high = site === assembly ? 14 + 21 * (1 - T.MathUtils.smoothstep(Math.max(u - 22, v - 2), 0, 9)) : 7.5
     floor = Math.max(floor, site.y + 2 + high * (1 - T.MathUtils.smoothstep(edge, 0, 5)))
   }
-  if (Math.abs(x + 3.56) < 1.7 && Math.abs(z - 282.4) < 1.5) floor = Math.max(floor, cliff.y + 6.9)
+  if (besideStele(x, z, 0.32)) floor = Math.max(floor, cliff.y + stele.height + 0.45)
+  if (underArch(x, z)) floor = Math.max(floor, cliff.y + (Math.abs(x) < 5.5 ? 9.7 : 7.5))
   return Math.max(1.05, floor)
 }
 
@@ -552,13 +603,15 @@ export function terrain(scene: T.Scene, material: T.Material, chunks = new Chunk
       }, { fallback })
     }
   // Enclose the playable basin with three separate bands of distant ridges.
+  // Spend more of the same triangle budget along the skyline.
+  const sectors = 1408, rows = 12
   for (let row = 0; row < 3; row++) {
-    const geo = new T.PlaneGeometry(1, 1, 704, 24)
+    const geo = new T.PlaneGeometry(1, 1, sectors, rows)
     const pos = geo.attributes.position
     const lightness = []
     for (let i = 0; i < pos.count; i++) {
-      const a = ((i % 705) / 704) * Math.PI * 2,
-        t = 1 - Math.floor(i / 705) / 24
+      const a = ((i % (sectors + 1)) / sectors) * Math.PI * 2,
+        t = 1 - Math.floor(i / (sectors + 1)) / rows
       const u = Math.sin(a),
         v = Math.cos(a)
       const ridge =
@@ -566,7 +619,8 @@ export function terrain(scene: T.Scene, material: T.Material, chunks = new Chunk
         row * 113 +
         noise(u * 7 + row, v * 7) * 137 +
         noise(u * 22, v * 22 + row) * 68 +
-        noise(u * 74, v * 74) * 41
+        noise(u * 74, v * 74) * 35 +
+        noise(u * 189, v * 189 + row) * 14
       const r = edge + row * 356 + t * 226 + noise(u * 29 + row, v * 32 + t) * 75
       pos.setXYZ(i, u * r, t * (ridge + 35 + noise(u * 124, v * 124 + t) * 16) - 35, v * r)
       lightness.push(0.64)
@@ -575,13 +629,24 @@ export function terrain(scene: T.Scene, material: T.Material, chunks = new Chunk
     geo.computeVertexNormals()
     scene.add(new T.Mesh(geo, material))
   }
-  // Pack the lake's sunlight and the mist's terrain height into one lookup.
-  const bytes = new Uint8ClampedArray(heights.length * 2)
-  light.forEach((b, i) => {
-    bytes[2 * i] = b * 255
-    bytes[2 * i + 1] = heights[i]
-  })
-  const map = new T.DataTexture(new Uint8Array(bytes.buffer), count + 1, count + 1, T.RGFormat)
+  // Sweep from the sun-facing edge. Carry the shadow ceiling down one row
+  // at a time, so mist can catch the light even above a shaded valley floor.
+  const horizon = new Float32Array(count + 1)
+  const shift = sun.x / -sun.z, drop = step * sun.y / -sun.z
+  const bytes = new Uint8ClampedArray(heights.length * 4)
+  for (let j = 0; j <= count; j++) {
+    for (let i = 0; i <= count; i++) {
+      const k = at(i, j)
+      // The sun lies towards +x, -z. Both samples still belong to the prior row.
+      const incoming = i < count ? T.MathUtils.lerp(horizon[i], horizon[i + 1], shift) - drop : 0
+      horizon[i] = Math.max(0, heights[k], incoming)
+      bytes[4 * k] = light[k] * 255
+      bytes[4 * k + 1] = heights[k]
+      bytes[4 * k + 2] = horizon[i] * .5
+      bytes[4 * k + 3] = 255
+    }
+  }
+  const map = new T.DataTexture(new Uint8Array(bytes.buffer), count + 1, count + 1)
   map.magFilter = map.minFilter = T.LinearFilter
   map.needsUpdate = true
   return { map, width: edge * 2, lightAt: (x: number, z: number) => light[at(Math.round(index(x)), Math.round(index(z)))] }

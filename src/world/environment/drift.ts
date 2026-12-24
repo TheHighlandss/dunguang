@@ -1,5 +1,6 @@
 import type { WorldUniforms } from '../scenery.ts'
 import * as T from 'three'
+import { easternSea } from './highlands.ts'
 
 // World-anchored particles wrap outside the camera's view as the rider moves.
 // Keep both batches out of the lake reflection.
@@ -32,25 +33,25 @@ export function makeDrift(scene: T.Scene, uniforms: WorldUniforms) {
       varying float opacity;
       void main(){gl_FragColor=vec4(.81,.91,1.,opacity);}`,
   }))
+  const mistHeight = { value: 0 }, veil = { value: 0 }
   const mist = new T.InstancedMesh(new T.PlaneGeometry(1, 1), new T.ShaderMaterial({
-    uniforms, transparent: true, depthWrite: false,
+    uniforms: { ...uniforms, mistHeight, veil }, transparent: true, depthWrite: false,
     vertexShader: `
       uniform vec3 rider,heading;
-      uniform float speed,time,cloudHeight;
+      uniform float speed,time,mistHeight,veil;
       varying vec2 tc;
       varying float opacity;
       void main(){
         float i=float(gl_InstanceID);
         vec2 origin=fract(vec2(.618034,.41731)*i)*112.;
         vec2 offset=mod(origin+vec2(time*1.08,0.)-rider.xz+56.,112.)-56.;
-        vec3 delta=vec3(offset.x,cloudHeight-rider.y+sin(i*4.6)*11.,offset.y);
+        vec3 delta=vec3(offset.x,mistHeight-rider.y+sin(i*4.6)*11.,offset.y);
         float behind=clamp(-dot(delta,heading),0.,24.);
         vec3 away=delta+heading*behind;
         float vortex=(1.-smoothstep(0.,14.,length(away)))*smoothstep(6.,58.,speed);
         delta+=vortex*normalize(away+vec3(.001))*min(8.,3.+behind*.52);
         float dist=length(delta);
-        float level=1.-smoothstep(12.,39.,abs(cloudHeight-rider.y));
-        opacity=level*(1.-smoothstep(26.,54.,dist))*(.48-.27*vortex)*smoothstep(1.,5.,dist);
+        opacity=veil*(1.-smoothstep(26.,54.,dist))*(.48-.27*vortex)*smoothstep(1.,5.,dist);
         vec4 v=viewMatrix*vec4(rider+delta,1.);
         v.xy+=position.xy*vec2(29.+8.*sin(i),13.);
         tc=uv-.5;
@@ -72,5 +73,18 @@ export function makeDrift(scene: T.Scene, uniforms: WorldUniforms) {
   }), 82)
   rain.frustumCulled = mist.frustumCulled = false
   group.add(rain, mist)
-  return { group, rain, mist }
+  // These layers never overlap. Reuse a single wake as the rider climbs.
+  function updateMist() {
+    const { x, y, z } = uniforms.rider.value
+    const sea = easternSea
+    const upper = Math.abs(y - sea.y) < 39
+    mistHeight.value = upper ? sea.y : uniforms.cloudHeight.value
+    veil.value = 1 - T.MathUtils.smoothstep(Math.abs(y - mistHeight.value), 12, 39)
+    if (upper) {
+      const radius = 2 * Math.hypot((x - sea.x) / sea.width, (z - sea.z) / sea.depth)
+      veil.value *= 1 - T.MathUtils.smoothstep(radius, .57, 1)
+    }
+    mist.visible = veil.value > 0
+  }
+  return { group, rain, updateMist }
 }

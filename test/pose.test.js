@@ -139,6 +139,52 @@ test('the gifted robe switches the sleeves, skirts and trailing silk without reb
   assert.equal(ribbons.reward.value, 1)
 })
 
+test('the authored silk replaces only the disciple skirt and keeps its three UV bands', async () => {
+  const data = await readFile(new URL('../src/assets/qingyi.glb', import.meta.url))
+  const { scene } = await new GLTFLoader().parseAsync(
+    data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), ''
+  )
+  const skirt = scene.getObjectByName('Qingyi').geometry
+  const { uv, position, color, normal } = skirt.attributes
+  for (const attr of [uv, color, normal]) assert.equal(attr.count, position.count)
+  const tiles = new Set()
+  for (let i = 0; i < uv.count; i++) {
+    const tile = Math.floor(uv.getX(i) / 2)
+    tiles.add(tile)
+    assert.ok(uv.getX(i) - 2 * tile <= 1 && uv.getY(i) >= 0 && uv.getY(i) <= 1)
+  }
+  assert.deepEqual(tiles, new Set([0, 1, 2]))
+  const environment = new T.Texture()
+  const rider = makeRider(await loadPerson(), new T.Texture(), new T.Vector4(), { ...traveler, skirt, environment })
+  const silk = rider.root.getObjectByName('qingyi-silk')
+  const disciple = rider.rig.body.children.filter(node => node.name === 'skirt')
+  assert.equal(disciple.length, 3)
+  assert.equal(silk.material.envMap, environment)
+  for (const gifted of [false, true, false, true]) {
+    rider.setRobe(gifted)
+    assert.equal(silk.visible, gifted)
+    assert.equal(silk.geometry, skirt)
+    assert.equal(rider.motion.wideSleeves, gifted)
+    assert.ok(disciple.every(layer => layer.visible !== gifted))
+  }
+})
+
+test('the forged sword keeps the draw anchor and batches its fixed parts by material', () => {
+  const blade = new T.Group()
+  const environment = new T.Texture()
+  flyingSword.build(blade, environment)
+  const fixed = blade.children.filter(part => part.material.isMeshStandardMaterial)
+  assert.equal(fixed.length, 3)
+  const bounds = new T.Box3()
+  for (const part of fixed) {
+    assert.equal(part.material.envMap, environment)
+    part.geometry.computeBoundingBox()
+    bounds.union(part.geometry.boundingBox)
+    assert.ok(part.geometry.attributes.color && part.geometry.attributes.normal)
+  }
+  assert.ok(bounds.min.z < -2.8 && Math.abs(bounds.max.z - flyingSword.grip) < .04)
+})
+
 test('the disciple cut swaps as a set while the side locks stay attached through a dash', async () => {
   const rider = makeRider(await loadPerson(), new T.Texture(), new T.Vector4())
   const { body, skeleton } = rider.rig
@@ -277,6 +323,66 @@ test('cloth keeps its length, carries momentum through a stop, and settles acros
       for (const [i, sample] of samples.entries()) assert.ok(sample.distanceTo(reference[i]) < 0.015)
     reference = samples
   }
+})
+
+test('moving hair and scarf keep their fitted lengths through turns, stops and outfit changes', async () => {
+  const rider = makeRider(await loadPerson(), new T.Texture(), new T.Vector4())
+  const mesh = rider.root.getObjectByName('hair-and-ribbons')
+  const points = mesh.material.uniforms.paths.value
+  const { position, profile } = mesh.geometry.attributes
+  const roots = new Map()
+  for (let i = 0; i < position.count; i++) roots.set(position.getX(i), profile.getZ(i))
+  const count = points.length / roots.size
+  const lengths = () => {
+    const result = []
+    for (const [first, kind] of roots) {
+      if (kind === 3 && !rider.wardrobe.scarf.value) continue
+      let length = 0
+      for (let i = first + 1; i < first + count; i++) length += points[i].distanceTo(points[i - 1])
+      result.push(length)
+    }
+    return result
+  }
+  const tip = () => points[count - 1].clone().sub(points[0])
+  for (const gift of [false, true, false]) {
+    rider.setRobe(gift)
+    rider.animate(0, 0, 0, 0, 0, 0, 0, true)
+    const fitted = lengths()
+    assert.ok(fitted.every(length => length > .5))
+    const rest = tip()
+    for (let i = 1; i <= 180; i++) {
+      const moving = i <= 120
+      rider.animate(i / 60, moving ? Math.sin(i / 19) : 0, 0, moving ? 1 : 0, i < 60 ? 1 : 0, 0, 1 / 60, false)
+      assert.ok(lengths().every((length, j) => Math.abs(length - fitted[j]) < 1e-6))
+      if (i === 121) assert.ok(tip().z > rest.z + .26)
+    }
+    assert.ok(tip().y < -.52)
+    rider.animate(0, 0, 0, 0, 0, 0, 0, true)
+    assert.ok(tip().distanceTo(rest) < 1e-6)
+  }
+})
+
+test('a sideways glide sweeps the cloth against travel and resetting clears the crosswind', () => {
+  const flight = new Flight()
+  flight.reset()
+  const motion = new CharacterMotion()
+  const guide = makeGuide(.86, 0, 0, 1.85, 24)
+  const sample = slide => {
+    motion.clear()
+    flight.slide = slide
+    flight.speed = Math.abs(slide)
+    const bounds = { back: new T.Vector3(), lower: new T.Vector3(), tied: false, slip: 0 }
+    for (let i = 0; i < 60; i++) {
+      motion.advance(flight, i / 60, 1 / 60, 0, i === 0)
+      bounds.slip = motion.slip
+      guide.advance(1 / 60, motion.clothWind, 0, 0, 0, i / 15, i === 0, bounds)
+    }
+    return guide.points.at(-1).x
+  }
+  assert.ok(sample(36) < -.2)
+  assert.ok(sample(-36) > .2)
+  motion.clear()
+  assert.equal(motion.slip, 0)
 })
 
 test('the same blade returns to the belt and emerges from the pouch after walking', async () => {

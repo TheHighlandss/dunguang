@@ -1,7 +1,10 @@
 import type { Flight } from '../flight/flight.ts'
 import type { FlightInput } from '../core/input.ts'
 import { MathUtils, Vector3 } from 'three'
-import { type Site, assembly, mainHall, glade, gladeRadius, ancientTree, herbs, meadow, fieldPoint, flightFloor } from './valley.ts'
+import {
+  type Site, assembly, mainHall, glade, gladeRadius, ancientTree, herbs, meadow, fieldPoint, flightFloor,
+  atGate, besideStele, gateObstacle, underArch,
+} from './valley.ts'
 
 const { clamp, damp, lerp, smoothstep } = MathUtils
 
@@ -58,6 +61,7 @@ export const gladeLandingHeight = 48
 
 // The approach can be seen from above even before the rider is low enough to land.
 export function aboveCourt(site: Site, p: Vector3) {
+  if (site === meadow && atGate(p.x, p.z)) return true
   if (site === glade) return Math.abs(p.x - ancientTree.x) < 236 && gladeRadius(p.x, p.z) < 0.99
   const { x, z } = local(site, p, relative)
   return Math.abs(x) <= site.width + 7 && z >= -site.depth * 0.7 && z <= site.depth + 25
@@ -126,7 +130,7 @@ export function surface(site: Site, x: number, z: number) {
   }
   if (site === meadow) {
     if (x < -36.9) {
-      if (x < -54.4 || z < -21.35 || z > -12.4) return null
+      if (!atGate(site.x + x, site.z + z) || gateObstacle(site.x + x, site.z + z)) return null
     } else if (u > 36.9 || Math.abs(z) > 32.9) return null
     const p = fieldPoint(x, z, relative)
     if (Math.hypot(x, z - 16) < 3.86) return 0.036
@@ -163,7 +167,8 @@ export function surface(site: Site, x: number, z: number) {
 function openSkyAt(site: Site, x: number, z: number) {
   const u = Math.abs(x)
   if (site === mainHall) return z > 13.5
-  if (site === meadow || site === glade) return true
+  if (site === meadow) return !underArch(site.x + x, site.z + z)
+  if (site === glade) return true
   if (site === herbs) return !((u < 9 && z > -6.65 && z < 1.72) || (u < 5.2 && z > 15.88))
   return z > 3.5 && !(u > 7 && z > 8.2 && z < 15.9) && !(u > 21.35 && z < 5.5)
 }
@@ -212,12 +217,14 @@ export class Visit {
     this.from = flight.position.clone()
     this.to = new Vector3()
     if (court.entry === undefined) return
-    if (inPlace || court.site === glade) {
+    if (inPlace || court.site === glade ||
+        (court.site === meadow && atGate(this.from.x, this.from.z) &&
+         !gateObstacle(this.from.x, this.from.z) && !underArch(this.from.x, this.from.z))) {
       const p = local(court.site, this.from, this.point)
       p.y = surface(court.site, p.x, p.z)!
       world(court.site, p, this.to)
       this.yaw = flight.yaw
-      if (inPlace) {
+      if (inPlace || court.site === meadow) {
         this.high = this.from.y
         this.duration = 0.34 + (this.from.y - this.to.y) * 0.048
         this.turn = 0
@@ -276,6 +283,10 @@ export class Visit {
     for (let d = 0.25; d <= radius; d += 0.2) {
       const u = Math.abs(x + d * dx),
         v = z + d * dz
+      if (site === meadow && besideStele(site.x + x + d * dx, site.z + v, 0.1)) {
+        radius = Math.max(0.25, d - 0.22)
+        break
+      }
       if (site === glade && Math.hypot(glade.x + x + d * dx - ancientTree.x, glade.z + v - ancientTree.z) < 4.6) {
         radius = Math.max(1.5, d - 0.2)
         break

@@ -31,7 +31,11 @@ import {
   boundary,
   ceiling,
   cliff,
+  gate,
+  stele,
+  archZ,
   floorAt,
+  riderFloor,
   flightFloor,
   cameraReach,
   ground,
@@ -408,6 +412,103 @@ test('travellers follow smooth routes above the terrain and away from the player
 })
 
 const still = { forward: 0, turn: 0, up: 0, boost: false }
+
+test('the gate opens on foot, with no automatic run or forced facing', () => {
+  const f = new Flight()
+  f.startAtGate()
+  assert.equal(f.visit.phase, 'walking')
+  assert.equal(f.launch, null)
+  assert.equal(f.boardingSite, meadow)
+  f.update(2, still)
+  assert.deepEqual(f.position, gate)
+  f.update(0.5, { ...still, strafe: 1 })
+  f.update(0.5, { ...still, forward: -1 })
+  assert.ok(f.position.x > gate.x + 1 && f.position.z > gate.z + 1)
+  f.update(0.3, { ...still, turn: -1 })
+  assert.ok(f.yaw < -0.5)
+  f.startAtGate()
+  f.update(0.5, { ...still, forward: 1 })
+  f.update(2, still)
+  assert.ok(f.position.z > gate.z - 1.2 && f.position.z < gate.z - 1.1)
+  assert.equal(f.visit.phase, 'walking')
+  assert.equal(f.launch, null)
+})
+
+test('a running or walking departure follows the point and heading where the player clears the lip', () => {
+  for (const [hz, boost] of [[20, false], [60, true], [120, true]]) {
+    const f = new Flight()
+    f.startAtGate()
+    const dt = 1 / hz
+    f.yaw = 0.09
+    for (let i = 0; i < 7 * hz && !f.launch; i++) {
+      const before = f.position.clone()
+      f.update(dt, { ...still, forward: 1, boost })
+      assert.ok(before.distanceTo(f.position) <= 5.41 * dt)
+    }
+    assert.ok(f.launch && !f.visit)
+    const lip = f.position.clone()
+    assert.ok(lip.x > 1 && lip.z >= cliff.z && lip.z <= cliff.z + 0.22)
+    f.update(0.91, still)
+    assert.ok(f.launch.sword > 0 && f.position.x > lip.x)
+    f.update(1.7, still)
+    assert.ok(f.airborne)
+    assert.ok(f.position.z < cliff.z - 30)
+    assert.ok(f.position.x > lip.x + 2.8)
+    f.update(0.4, still)
+    assert.equal(f.speed, 0)
+  }
+})
+
+test('a diagonal jump towards the ferry clears the eastern spur all the way to free flight', () => {
+  const f = new Flight()
+  f.startAtGate()
+  f.update((gate.z - cliff.z - 1.6) / 2.3, { ...still, forward: 1 })
+  f.yaw = 0.7
+  for (let i = 0; i < 60 && !f.launch; i++) f.update(1 / 60, { ...still, forward: 1 })
+  assert.ok(f.launch)
+  for (let i = 0; i < 150 && f.launch; i++) {
+    f.update(1 / 60, { ...still, forward: 1 })
+    const { x, y, z } = f.position
+    if (z < cliff.z - 3) assert.ok(y > riderFloor(x, z))
+  }
+  assert.ok(f.airborne && f.position.x > 20)
+})
+
+test('the monument and pillars are solid, with a walkable pass and an open path to the pier', () => {
+  const height = (x, z) => surface(meadow, x - meadow.x, z - meadow.z)
+  assert.equal(height(stele.x, stele.z), null)
+  assert.ok(floorAt(stele.x, stele.z) >= cliff.y + stele.height)
+  assert.equal(height(3.36, archZ), null)
+  assert.notEqual(height(0, archZ), null)
+  const f = new Flight()
+  f.startAtGate()
+  f.update((archZ - gate.z) / 2.3, { ...still, forward: -1 })
+  assert.ok(Math.abs(f.position.z - archZ) < 0.01)
+  assert.equal(f.toggleSword(), false)
+  f.startAtGate()
+  f.update((gate.z - cliff.z - 5.55) / 2.3, { ...still, forward: 1 })
+  f.update(9, { ...still, strafe: 1, boost: true })
+  assert.ok(f.position.x > meadow.x - 5)
+  assert.equal(f.boardingSite, meadow)
+})
+
+test('summoning and landing at the gate keep the same spot, and the ferry shortcut remains available', () => {
+  const f = new Flight()
+  f.startAtGate()
+  assert.ok(f.toggleSword())
+  f.update(4, still)
+  assert.equal(f.destination?.site, meadow)
+  assert.ok(f.toggleSword())
+  f.update(5, still)
+  assert.equal(f.visit.phase, 'walking')
+  assert.ok(gate.distanceTo(f.position) < 0.001)
+  assert.ok(f.ferry())
+  assert.equal(f.visit.waiting, true)
+  assert.ok(f.ferry())
+  assert.equal(f.time, ferryPeriod)
+  f.update(4, still)
+  assert.ok(f.visit.onDeck)
+})
 
 function approach(site) {
   const f = new Flight()

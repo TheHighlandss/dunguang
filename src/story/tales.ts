@@ -168,7 +168,7 @@ export class Tales {
       ? this.residents.find((actor) => actor.topic === this.chapter.topic)
       : this.stage === 'letter' ? null : this.apprentice
     if (this.actor) this.actor.sample(0, this.anchor)
-    else this.anchor.set(cliff.x + 1.2, cliff.y, cliff.z + 3.3)
+    else this.anchor.set(cliff.x + 1.67, cliff.y, cliff.z + 5.35)
   }
   nearChen(flight: Flight) {
     return !this.robe && flight.visit?.phase === 'walking' && flight.visit.court.site === glade &&

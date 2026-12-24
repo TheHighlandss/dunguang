@@ -1,20 +1,21 @@
 import type { CharacterMotion, Action } from './motion.ts'
 import { flyingSword } from './sword.ts'
 import { fitRig } from './pose.ts'
-import { traveler } from './rig.ts'
+import { traveler, type BodyProfile } from './rig.ts'
 import { savedOutfit } from './wardrobe.ts'
 import { dress } from './robes.ts'
 import * as T from 'three'
 
 export function makeRider(
-  person: T.Object3D, portraits: T.Texture, weather: T.Vector4, profile = traveler,
+  person: T.Object3D, portraits: T.Texture, weather: T.Vector4,
+  profile: BodyProfile & { skirt?: T.BufferGeometry, environment?: T.Texture } = traveler,
   weapon = flyingSword
 ) {
   const root = new T.Group(),
     body = new T.Group()
   root.add(body)
   const rig = fitRig(body, person, profile)
-  const { garments, pouch, wardrobe } = dress(rig, portraits, weather)
+  const { garments, pouch, wardrobe } = dress(rig, portraits, weather, profile.skirt, profile.environment)
   const spark = new T.Mesh(
     new T.PlaneGeometry(0.8, 0.8),
     new T.ShaderMaterial({
@@ -48,7 +49,7 @@ export function makeRider(
   const { smoothstep } = T.MathUtils
   const blade = new T.Group()
   root.add(blade)
-  const sword = weapon.build(blade)
+  const sword = weapon.build(blade, profile.environment)
   function drawSword(progress: number) {
     if (progress === 1) {
       blade.position.set(0, 0, 0)
@@ -206,7 +207,10 @@ export function makeRider(
     rig.animate(t, turn, power, pitch, brake, dash, action, dt, reset)
     updateAttachments()
   }
-  const setRobe = (worn: boolean) => wardrobe.wear(savedOutfit(worn))
+  function setRobe(worn: boolean) {
+    wardrobe.wear(savedOutfit(worn))
+    rig.motion.wideSleeves = wardrobe.wideSleeve.value > 0
+  }
   return { root, blade, pouch, rig, wardrobe, motion: rig.motion, update, animate, setRobe }
 }
 

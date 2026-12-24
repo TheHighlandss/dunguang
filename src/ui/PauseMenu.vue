@@ -24,7 +24,7 @@ function changeWeather(event: Event) {
         <option value="night">月夜</option>
         <option value="rain">细雨</option>
       </select>
-      <button id="view" @click="commands.switchView()" title="切换御剑视角 (B)">
+      <button id="view" @click="commands.switchView()" title="切换视角 (B)">
         {{ ui.settings.firstPerson ? '第一人称' : '第三人称' }}
       </button>
     </div>

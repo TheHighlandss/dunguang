@@ -6,8 +6,8 @@ const disciple = {
 }
 export type Dye = keyof typeof disciple
 const gift: Record<Dye, number> = {
-  ink: 0x171822, belt: 0x251e21, apron: 0x314955, lining: 0x1b3b48, coat: 0x174456,
-  lapel: 0x457783, tunic: 0x133748, sleeve: 0x143f50, cuff: 0x211e24, mantle: 0x9ab6cc, collar: 0xc3d0d6,
+  ink: 0x121822, belt: 0x221d21, apron: 0x314955, lining: 0x1b3b48, coat: 0x184958,
+  lapel: 0x70a29e, tunic: 0x133943, sleeve: 0x174453, cuff: 0x211e24, mantle: 0xafcbd6, collar: 0xd0dddc,
 }
 
 export const outfits = {
