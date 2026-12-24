@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { cliff, courtyard, ground, halls, nearBridge, noise, random, sun } from './valley.js'
+import { boundary, cliff, courtyard, ground, halls, nearBridge, noise, ancientTree, random, sun } from './valley.js'
 
 // Both levels use the same crown, lighting and wind. The atlas stores leaf
 // brightness in red and bark in green so whole groves can change colour.
@@ -160,7 +160,7 @@ function closeTrees(scene, models, uniforms, common) {
 }
 
 // A folded, lobed leaf. All clusters share one mesh and the forest clock.
-function fallingLeaves(scene, time, anchors) {
+function fallingLeaves(scene, uniforms, anchors) {
   const geometry = new T.InstancedBufferGeometry()
   const outline = [
     [-0.03, -0.42],
@@ -192,11 +192,13 @@ function fallingLeaves(scene, time, anchors) {
   geometry.setAttribute('origin', new T.InstancedBufferAttribute(new Float32Array(anchors), 4))
   geometry.instanceCount = anchors.length / 4
   const mat = new T.ShaderMaterial({
-    uniforms: { time },
+    uniforms,
     side: T.DoubleSide,
     vertexShader: `
       attribute vec4 origin;
-      uniform float time;
+      uniform vec3 heading,rider;
+      uniform vec4 weather;
+      uniform float time,speed;
       varying vec3 tint;
       mat2 spin(float a){return mat2(cos(a),sin(a),-sin(a),cos(a));}
       void main(){
@@ -204,14 +206,22 @@ function fallingLeaves(scene, time, anchors) {
         float age=fract(seed+time*(.086+.058*fract(seed*43.)));
         float a=seed*63.+time*1.46;
         vec3 p=origin.xyz+vec3(6.*age+1.16*sin(a),-11.*age+.29*sin(a*2.),1.6*cos(a*.73));
+        vec3 delta=p-rider;
+        float back=clamp(-dot(delta,heading),0.,23.);
+        vec3 crosswind=delta+heading*back;
+        float wake=smoothstep(4.,52.,speed)*(1.-smoothstep(2.,12.,length(crosswind)));
+        a+=wake*(3.+back*.53);
+        p+=wake*(vec3(1.6*sin(a),2.6+sin(1.6*a),cos(a))+crosswind*.47);
         float d=distance(p,cameraPosition);
         float size=(.064+.053*fract(75.*seed))*smoothstep(.0,.12,age)*(1.-smoothstep(.84,1.,age));
         size*=smoothstep(1.6,4.,d)*(1.-smoothstep(34.,79.,d));
-        vec3 v=position*size;
+        vec3 v=position*size*(1.+.71*wake);
         v.xy=spin(a*1.19)*v.xy;
         v.yz=spin(.71+sin(a*2.3))*v.yz;
         v.xz=spin(.77*a)*v.xz;
         tint=mix(vec3(.72,.111,.031),vec3(1.,.69,.15),fract(seed*21.))*(.85+.18*sin(a)+.2*position.y);
+        if(origin.y>225.)tint=mix(vec3(.16,.34,.1),vec3(.71,.77,.26),fract(seed*43.));
+        tint*=1.-.45*weather.z-.2*weather.w;
         gl_Position=projectionMatrix*viewMatrix*vec4(p+v,1.);
       }`,
     fragmentShader: `varying vec3 tint; void main(){gl_FragColor=vec4(tint,1.);}`,
@@ -266,7 +276,7 @@ export function plantForest(scene, uniforms, common, land, renderer, trees) {
   function shadow(x, z, h) {
     const ix = Math.floor((0.5 + (x - h * sun.x * 0.68) / land.width) * dimension)
     const iy = Math.floor((0.5 - (z - h * sun.z * 0.68) / land.width) * dimension)
-    const r = Math.ceil(h * 0.36)
+    const r = Math.ceil(h * 0.59 * dimension / land.width)
     for (let b = -r; b <= r; b++)
       for (let a = -r; a <= r; a++) {
         const f = 1 - (a * a + b * b) / (r * r)
@@ -286,13 +296,23 @@ export function plantForest(scene, uniforms, common, land, renderer, trees) {
     )
   }
   const palette = [0x203c39, 0x365546, 0x59633b, 0xbd752b, 0xffbf48, 0xfa8525, 0xd64217, 0x9d2414]
-  for (let i = 0; i < 144000; i++) {
-    const x = (random() - 0.5) * 1570,
-      z = (random() - 0.5) * 1570
+  const base = ground(ancientTree.x, ancientTree.z)
+  for (let i = 0; i < 320; i++) {
+    const r = random() * 32, angle = 2.4 * i
+    const x = ancientTree.x + Math.sin(angle) * r, z = ancientTree.z + Math.cos(angle) * r
+    leaves.push(x, base + 7 + random() * 13, z, random())
+    shadow(x - 3, z + 4, 10 + random() * 14)
+  }
+  for (let i = 0; i < 315000; i++) {
+    const inner = i < 144000
+    const span = inner ? 1570 : land.width - 42
+    const x = (random() - 0.5) * span,
+      z = (random() - 0.5) * span
+    if (!inner && Math.abs(x) < 785 && Math.abs(z) < 785) continue
     const y = ground(x, z)
     if (
       y < 0.28 ||
-      y > 221 ||
+      y > (x > 353 && z < 42 && z > -648 ? 310 : 221) ||
       onRunway(x, z) ||
       courtyard(x, z, 2.3) ||
       nearBridge(x, z) ||
@@ -303,16 +323,17 @@ export function plantForest(scene, uniforms, common, land, renderer, trees) {
     if (slope > 2.92 || random() < slope * 0.19) continue
     const patch = noise(x * 0.022, z * 0.022) + 0.52 * noise(x * 0.061, z * 0.061)
     const nearTemple = courtyard(x, z, 18)
-    const maple = y < 151 && (nearTemple || patch + random() * 0.41 > 0.06)
+    const autumn = x < -480 ? -0.38 : z > 562 ? 0.56 : 0.06
+    const maple = y < 151 && z > -695 && (nearTemple || patch + random() * 0.41 > autumn)
     const n = maple ? Math.floor(3.9 + random() * 2.9 + patch * 1.6) : Math.floor(random() * 2.9)
     const color = new T.Color(palette[Math.min(7, Math.max(0, n))]).convertLinearToSRGB()
     const shade = land.lightAt(x, z)
     const h = (4.3 + random() * 9.7) * (nearTemple ? 0.72 : maple ? 1 : 1.08)
-    if (maple && x * x + z * z < 320 * 320 && i % 6 === 0) {
+    if (maple && x * x + z * z < boundary * boundary && i % 9 === 0) {
       leaves.push(x - 2, y + h * 0.87, z, 0.5 + 0.5 * noise(i, 8))
     }
     shadow(x, z, h)
-    const key = Math.floor(x / 130) + 20 * Math.floor(z / 130)
+    const key = Math.floor(x / 130) + 24 * Math.floor(z / 130)
     if (!groups.has(key)) groups.set(key, { anchors: [], tints: [] })
     const group = groups.get(key)
     const k = (maple ? 0.93 + 0.29 * shade : 0.66 + 0.47 * shade) * (0.82 + 0.31 * random())
@@ -328,7 +349,7 @@ export function plantForest(scene, uniforms, common, land, renderer, trees) {
       }
     }
   }
-  fallingLeaves(scene, uniforms.time, leaves)
+  fallingLeaves(scene, uniforms, leaves)
   const canopy = new T.DataTexture(shadeField, dimension, dimension, T.RedFormat)
   canopy.magFilter = canopy.minFilter = T.LinearFilter
   canopy.needsUpdate = true
@@ -350,12 +371,17 @@ export function plantForest(scene, uniforms, common, land, renderer, trees) {
     patches.push(mesh)
     scene.add(mesh)
   }
+  const frustum = new T.Frustum(), view = new T.Matrix4(), crown = new T.Sphere()
+  const direction = new T.Vector3(), facing = new T.Vector3()
   const previous = new T.Vector3(Infinity, 0, 0),
     candidates = [],
     selected = []
   return (camera) => {
     const eye = camera.position
-    if (eye.distanceToSquared(previous) < 2.25) return
+    camera.getWorldDirection(direction)
+    if (eye.distanceToSquared(previous) < 2.25 && direction.dot(facing) > 0.996) return
+    facing.copy(direction)
+    frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
     previous.copy(eye)
     for (const { flags, index } of selected) {
       flags.setX(index, 0)
@@ -374,7 +400,10 @@ export function plantForest(scene, uniforms, common, land, renderer, trees) {
           (eye.x - anchor.getX(i)) ** 2 +
           (eye.y - anchor.getY(i) - h * 0.55) ** 2 +
           (eye.z - anchor.getZ(i)) ** 2
-        if (d2 < (h * 2.75 + 1.5) ** 2)
+        if (d2 >= (h * 2.75 + 1.5) ** 2) continue
+        crown.center.set(anchor.getX(i), anchor.getY(i) + h * 0.5, anchor.getZ(i))
+        crown.radius = h * 0.88 + 2
+        if (frustum.intersectsSphere(crown))
           candidates.push({ anchor, tint, flags: nearby, index: i, rank: d2 / (h * h) })
       }
     }

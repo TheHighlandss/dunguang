@@ -8,6 +8,7 @@ import {
   ceiling,
   mainHall,
   glade,
+  ancientTree,
   herbs,
   meadow,
   random,
@@ -16,14 +17,23 @@ import {
   nearBridge,
   deckHeight,
 } from './valley.js'
-import { ferryStop, legTime, stopTime, ferryPeriod } from './ferry.js'
+import { ferryLanding, ferryStop, legTime, stopTime, ferryPeriod } from './ferry.js'
 import { waitTime } from './voyage.js'
-import { landingSite } from './courtyard.js'
+import { aboveCourt, gladeWaypoint, inGlade, landingSite, piers, waypoints } from './courtyard.js'
+import { altitudeHint, bearing, facingPlace } from './navigation.js'
 import { Flight, dashDuration, dashCooldown, dashSpeed } from './flight.js'
+import { Cruise } from './cruise.js'
+import { makeMap } from './minimap.js'
+import { dayLength, makeBulletins } from './almanac.js'
+import { makeSoundscape } from './soundscape.js'
+import { Tales, findSecret, secrets } from './tales.js'
+import { makeOmens } from './omens.js'
+import { makeFolio } from './folio.js'
 import { makeTrails } from './sword.js'
 import { makeRider, makeSpray } from './rider.js'
 
 const $ = (id) => document.getElementById(id)
+await valleyLoad.stage(88, '正在载入人物与林木')
 const scene = new T.Scene(),
   camera = new T.PerspectiveCamera(58, 1, 0.08, 2800)
 const context = $('sky').getContext('webgl2', {
@@ -32,11 +42,7 @@ const context = $('sky').getContext('webgl2', {
   powerPreference: 'high-performance',
 })
 if (!context) {
-  $('loading').hidden = true
-  $('screen').hidden = false
-  $('title').textContent = '无法启动三维画面'
-  $('summary').textContent = '请启用浏览器的硬件加速，或使用支持 WebGL 2 的浏览器。'
-  $('play').hidden = $('reset').hidden = true
+  valleyLoad.fail('请启用硬件加速，或使用支持 WebGL 2 的浏览器')
   throw new Error('WebGL 2 unavailable')
 }
 const renderer = new T.WebGLRenderer({ canvas: $('sky'), context, antialias: true })
@@ -47,23 +53,32 @@ const loader = new GLTFLoader()
 const [person, trees] = await Promise.all(
   [traveler, grove].map((data) => loader.parseAsync(data.buffer, ''))
 ).catch((error) => {
-  $('loading').hidden = true
-  $('screen').hidden = false
-  $('title').textContent = '模型载入失败'
-  $('summary').textContent = '请确认页面文件完整并重新打开。'
-  $('play').hidden = $('reset').hidden = true
+  valleyLoad.fail('模型载入失败，请重新加载')
   throw error
 })
-const world = makeWorld(scene, player, heading, renderer, trees.scene)
+await valleyLoad.stage(92, '正在构建山谷')
+const world = await makeWorld(scene, player, heading, renderer, trees.scene)
+const storyKey = 'dunguang:tales'
+let savedTales
+try {
+  savedTales = JSON.parse(localStorage.getItem(storyKey))
+} catch {
+  // Standalone pages can run with storage disabled.
+}
+const tales = new Tales(world.residents, savedTales)
+const omens = makeOmens(scene, tales)
+const folio = makeFolio(tales, closeFolio, saveTales)
 const rider = makeRider(person.scene),
   trails = makeTrails(scene),
   spray = makeSpray(scene)
 scene.add(rider.root)
+const news = makeBulletins()
+const cruise = new Cruise()
+let firstPerson = false, freeLook = false, weather = 'auto'
+let noticeUntil = 0
 const keys = new Set()
 const sky = $('sky')
 const mouseLocked = () => document.pointerLockElement === sky
-const usingMouse = () => mouseLocked() || (touch.drag && touch.id !== null)
-const dragOnly = !sky.requestPointerLock
 const touch = { x: 0, y: 0, boost: false, up: false, down: false, id: null }
 const { clamp, damp } = T.MathUtils
 let time = 0,
@@ -143,35 +158,14 @@ function resize() {
   )
   renderer.setSize(innerWidth, innerHeight, false)
   camera.updateProjectionMatrix()
-  if (paused) world.render(renderer, camera, time, flight.speed)
+  if (paused) world.render(renderer, camera, time, flight.speed, weather, flight.visit?.phase === 'walking' && !flight.visit.onDeck, talking)
 }
 addEventListener('resize', resize)
 resize()
 
-let audio,
-  master,
-  wind,
-  muted = true
+let audio, muted = true
 function toggleSound() {
-  if (!audio) {
-    audio = new AudioContext()
-    master = audio.createGain()
-    master.connect(audio.destination)
-    const buffer = audio.createBuffer(1, audio.sampleRate * 2, audio.sampleRate)
-    const samples = buffer.getChannelData(0)
-    for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1
-    const src = audio.createBufferSource()
-    src.buffer = buffer
-    src.loop = true
-    wind = audio.createBiquadFilter()
-    wind.type = 'lowpass'
-    wind.frequency.value = 200
-    const gain = audio.createGain()
-    gain.gain.value = 0.31
-    src.connect(wind).connect(gain).connect(master)
-    src.start()
-  }
-  audio.resume()
+  audio ??= makeSoundscape()
   muted = !muted
   $('soundIcon').setAttribute('d', muted ? 'm17 10 5 5m0-5-5 5' : 'M16 8q4 4 0 8m3-11q6 7 0 14')
   $('sound').ariaLabel = $('sound').title = muted ? '开启声音' : '静音'
@@ -179,29 +173,91 @@ function toggleSound() {
   sound(622)
 }
 function syncVolume() {
-  if (master) master.gain.setTargetAtTime(muted || paused ? 0 : 0.7, audio.currentTime, 0.03)
+  audio?.volume(!muted && !paused)
 }
 function sound(f, rushing = false) {
-  if (muted) return
-  const osc = audio.createOscillator(),
-    gain = audio.createGain(),
-    now = audio.currentTime
-  osc.type = 'sine'
-  osc.frequency.value = f
-  if (rushing) osc.frequency.exponentialRampToValueAtTime(920, now + 0.29)
-  gain.gain.value = 0.001
-  gain.gain.exponentialRampToValueAtTime(rushing ? 0.14 : 0.12, now + 0.018)
-  gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.2)
-  osc.connect(gain).connect(master)
-  osc.start()
-  osc.stop(now + 1.21)
+  if (!muted) audio.sword(f, rushing)
+}
+function switchView() {
+  firstPerson = !firstPerson
+  $('view').textContent = firstPerson ? '第一人称' : '第三人称'
+  if (!paused) {
+    $('prompt').textContent = $('view').textContent + (flight.airborne ? '' : ' · 御剑时生效')
+    messageEnd = time + 1.6
+  }
+}
+$('view').onclick = switchView
+$('weather').onchange = () => (weather = $('weather').value)
+function notify(source, text) {
+  $('sender').textContent = source
+  $('dispatch').textContent = text
+  noticeUntil = time + 6.5
+  const li = document.createElement('li')
+  li.textContent = source + '　' + text
+  $('history').prepend(li)
+  if ($('history').childElementCount > 3) $('history').lastChild.remove()
+}
+function announce() {
+  const item = news(time)
+  if (item) notify(...item)
+  $('bulletin').classList.toggle('show', time < noticeUntil)
+}
+let wasPaused, hiddenHud, talking
+function saveTales() {
+  try {
+    localStorage.setItem(storyKey, JSON.stringify(tales.snapshot()))
+  } catch {
+    $('saveNote').hidden = false
+  }
+}
+function openFolio(book = !tales.nearby(flight)) {
+  wasPaused = paused
+  hiddenHud = $('hud').hidden
+  if (!paused) pause(true)
+  $('screen').hidden = $('hud').hidden = true
+  talking = book ? null : tales.actor
+  folio.open(book)
+  if (talking) draw(0)
+}
+function closeFolio(advanced = false) {
+  $('folio').hidden = true
+  $('hud').hidden = hiddenHud
+  talking = null
+  pause(wasPaused)
+  if (advanced) {
+    if (tales.stage === 'choice') world.bloom(time)
+    notify(tales.finished && !tales.revisited ? '一年之约 · 了却' : '游历手记', tales.hint)
+    sound(659)
+  }
+}
+$('readBook').onclick = () => openFolio(true)
+$('taleAction').onclick = () => openFolio()
+let lastSecret, lastOmen = -100
+function explore() {
+  tales.update(flight)
+  const id = findSecret(flight, world.weather)
+  if (id && lastSecret !== id && (time - lastOmen > 8 || !tales.found.has(id))) {
+    omens.trigger(id, flight)
+    lastOmen = time
+    if (!muted) audio.chimes()
+    if (!tales.found.has(id)) {
+      tales.found.add(id)
+      saveTales()
+      const [title, line] = secrets[id]
+      notify(title, line)
+    }
+  }
+  lastSecret = id
 }
 function reset() {
   release()
   flight.startOnCliff()
-  revealUntil = fieldView = 0
+  if ($('map').getAttribute('aria-expanded') === 'true') map.toggle()
+  setScouting(false)
+  fieldView = deckView = groundTilt = 0
   world.bloom(-100)
   distance = messageEnd = yaw = roll = motion = bank = pitch = poseSpeed = surge = brake = 0
+  discoveryUntil = 0
   stepLag = 0
   boom = 7.35
   tilt = lookPitch = -0.082
@@ -211,21 +267,34 @@ function reset() {
   pause(false)
 }
 function pause(value) {
+  const resume = paused && !value
   paused = value
   release()
+  if (resume && active) captureMouse()
+  $('date').textContent = '入谷第 ' + (1 + Math.floor(time / dayLength)) + ' 日'
   $('screen').hidden = !paused
   $('play').textContent = flight.visit ? '继续游历' : '继续飞行'
   $('summary').textContent = '黄枫谷　·　' + (flight.visit?.court.name ?? '自由御剑')
   syncVolume()
 }
-function release() {
-  if (mouseLocked()) document.exitPointerLock()
+function release(keepMouse = false) {
+  cruise.stop()
+  if (!keepMouse) {
+    freeLook = false
+    if (mouseLocked()) document.exitPointerLock()
+  }
   keys.clear()
   Object.assign(touch, { id: null, x: 0, y: 0, boost: false, up: false, down: false })
   $('stick').hidden = true
 }
 function dash() {
-  if (!paused && flight.dash()) {
+  if (paused) return
+  if (flight.dashRemaining) {
+    flight.endDash()
+    sound(494)
+    return
+  }
+  if (flight.dash()) {
     sound(330, true)
     active = true
   }
@@ -235,32 +304,43 @@ $('play').onclick = () => pause(false)
 $('reset').onclick = reset
 $('sound').onclick = toggleSound
 $('dash').onclick = dash
+function beginSwordChange() {
+  setScouting(false)
+  active = true
+  messageEnd = 0
+  release(true)
+  lookPitch = -0.082
+}
 function toggleSword() {
   if (paused) return
   if (flight.enterMeadow()) {
     active = true
     clearTrail = true
     release()
+    captureMouse()
     return
   }
   if (flight.toggleSword()) {
-    active = true
-    messageEnd = 0
-    release()
-    lookPitch = -0.082
+    beginSwordChange()
+    captureMouse()
   } else if (!flight.visit || flight.visit.phase === 'walking') {
-    $('prompt').textContent = flight.visit
-      ? '请到露天处再召剑'
-      : flight.dashRemaining
-      ? '冲刺结束后可落地'
-      : '请降低高度，靠近可落地的场所'
+    const nearby = places.find(({ site }) => aboveCourt(site, player))
+    let hint = '请降低高度，靠近可落地的场所'
+    if (flight.visit) hint = '请到露天处再召剑'
+    else if (flight.dashRemaining) hint = '请先收势，再落地'
+    else if (nearby) {
+      const advice = altitudeHint(player, nearby)
+      hint = scouting && advice.overhead ? '松开方向键，按 Q 下降' : nearby.name + ' · ' + advice.text
+    }
+    $('prompt').textContent = hint
     messageEnd = time + 1.9
   }
 }
 $('mount').onclick = toggleSword
 function ferry() {
   if (paused || !flight.ferry()) return
-  release()
+  release(true)
+  captureMouse()
   active = clearTrail = true
   stepLag = messageEnd = 0
   time = flight.time
@@ -270,8 +350,9 @@ function ferry() {
 }
 $('board').onclick = ferry
 function takeOff() {
-  if (paused || !flight.launch) return
+  if (paused || !flight.launch || flight.launch.requested) return
   flight.launch.requested = true
+  captureMouse()
   active = true
 }
 $('leave').onclick = takeOff
@@ -299,18 +380,38 @@ const controls = [
   'Escape',
   'KeyP',
   'KeyH',
+  'KeyV',
+  'KeyM',
+  'KeyB',
+  'KeyN',
+  'KeyJ',
 ]
 addEventListener('keydown', (e) => {
+  if (!$('loading').hidden) return
+  if (!$('folio').hidden) {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.code === 'Tab') return
+    if ((e.code === 'Enter' || e.code === 'Space') && e.target.tagName === 'BUTTON') return
+    e.preventDefault()
+    if (!e.repeat) folio.key(e.code)
+    return
+  }
+  if (paused && e.target === $('weather') && !['Escape', 'KeyP'].includes(e.code)) return
   if (e.ctrlKey || e.metaKey || e.altKey || !controls.includes(e.code)) return
   e.preventDefault()
   if (e.repeat) return
-  if (e.code === 'Escape' && mouseLocked()) return document.exitPointerLock()
+  if (e.code === 'Escape' && freeLook) return release()
   if (e.code === 'Escape' || e.code === 'KeyP') return pause(!paused)
+  if (e.code === 'KeyJ') return openFolio(paused || !tales.nearby(flight))
   if (e.code === 'KeyR') return reset()
   if (paused) return
+  if (e.code === 'KeyM') return map.toggle()
+  if (e.code === 'KeyB') return switchView()
+  if (e.code === 'KeyN') return toggleSound()
+  if (flight.airborne && cruise.press(e.code, e.timeStamp)) return
   if (e.code === 'KeyC' && flight.airborne) return flight.level()
   if (e.code === 'KeyG') return ferry()
   if (e.code === 'KeyF') return toggleSword()
+  if (e.code === 'KeyV' && flight.airborne) return setScouting(!scouting)
   if (e.code === 'KeyH') {
     $('hud').hidden = !$('hud').hidden
     return
@@ -323,72 +424,62 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => keys.delete(e.code))
 addEventListener('blur', () => {
   release()
-  if (active) pause(true)
+  if (active && !paused) pause(true)
 })
-// Locked movement has no screen edge. A held drag also works in browsers
-// that don't grant pointer lock, without changing how ground cameras work.
-function steerMouse(dx, dy) {
-  flight.aim(dx * 0.0038, -dy * 0.0031)
-}
-function lockFailed() {
-  if (paused || !flight.airborne || mouseLocked()) return
-  $('prompt').textContent = '未锁定鼠标 · 按住左键拖动即可控向'
-  messageEnd = time + 2.4
-}
-document.addEventListener('pointerlockerror', lockFailed)
-document.addEventListener('pointerlockchange', () => {
-  if (mouseLocked() && (paused || !flight.airborne)) document.exitPointerLock()
-})
-document.addEventListener('mousemove', (e) => {
-  if (mouseLocked() && !paused && flight.airborne) steerMouse(e.movementX, e.movementY)
-})
-sky.onpointerdown = (e) => {
-  if (touch.id !== null || paused || mouseLocked()) return
-  touch.travel = 0
-  touch.canLock = flight.airborne && e.button === 0 && e.pointerType === 'mouse'
-  touch.id = e.pointerId
-  touch.ox = e.clientX
-  touch.oy = e.clientY
-  touch.drag = e.pointerType === 'mouse'
-  touch.pitch = lookPitch
-  sky.setPointerCapture(e.pointerId)
-  $('stick').hidden = touch.drag
-  $('stick').style.left = touch.ox - 46 + 'px'
-  $('stick').style.top = touch.oy - 46 + 'px'
-  $('stick').firstChild.style.transform = 'none'
-}
-sky.onpointerup = (e) => {
-  if (touch.id !== e.pointerId || !touch.canLock || touch.travel > 4 || !flight.airborne || paused || dragOnly)
-    return
+// Request lock in the initiating key/click gesture, while the launch is still
+// playing. If denied, plain mouse motion within the canvas still steers.
+function captureMouse() {
+  if (paused || !matchMedia('(any-pointer:fine)').matches || touch.id !== null) return
+  if (flight.launch && !flight.launch.requested) return
+  freeLook = true
+  if (mouseLocked() || !sky.requestPointerLock) return
   try {
     sky.requestPointerLock()?.catch(lockFailed)
   } catch {
     lockFailed()
   }
 }
+function lockFailed() {
+  if (paused || !freeLook || mouseLocked()) return
+  $('prompt').textContent = '移鼠控向 · 单击画面可重试锁定'
+  messageEnd = time + 2.4
+}
+document.addEventListener('pointerlockerror', lockFailed)
+document.addEventListener('pointerlockchange', () => {
+  if (mouseLocked()) {
+    if (!freeLook || paused) document.exitPointerLock()
+  } else {
+    freeLook = false
+    cruise.stop()
+  }
+})
+function steerMouse(dx, dy) {
+  if (flight.airborne) flight.aim(dx * 0.0038, -dy * 0.0031)
+  else if (flight.visit?.phase === 'walking') {
+    flight.yaw += dx * 0.005
+    lookPitch = clamp(lookPitch - dy * 0.003, -0.68, 0.38)
+  }
+}
+document.addEventListener('mousemove', (e) => {
+  if (freeLook && !paused && (mouseLocked() || e.target === sky)) steerMouse(e.movementX, e.movementY)
+})
+sky.onpointerdown = (e) => {
+  if (touch.id !== null || paused || mouseLocked()) return
+  if (e.pointerType === 'mouse') return captureMouse()
+  touch.id = e.pointerId
+  touch.ox = e.clientX
+  touch.oy = e.clientY
+  sky.setPointerCapture(e.pointerId)
+  $('stick').hidden = false
+  $('stick').style.left = touch.ox - 46 + 'px'
+  $('stick').style.top = touch.oy - 46 + 'px'
+  $('stick').firstChild.style.transform = 'none'
+}
 sky.onpointermove = (e) => {
   if (e.pointerId !== touch.id) return
   active = true
   const x = e.clientX - touch.ox,
     y = touch.oy - e.clientY
-  if (touch.drag) {
-    if (flight.airborne) {
-      touch.travel += Math.abs(x) + Math.abs(y)
-      touch.ox = e.clientX
-      touch.oy = e.clientY
-      if (!mouseLocked()) steerMouse(x, -y)
-      return
-    }
-    if (flight.visit?.phase !== 'walking') {
-      touch.ox = e.clientX
-      touch.oy = e.clientY
-      return
-    }
-    flight.yaw += x * 0.005
-    touch.ox = e.clientX
-    lookPitch = clamp(touch.pitch + y * 0.003, -0.68, 0.38)
-    return
-  }
   touch.x = clamp(x / 60, -1, 1)
   touch.y = clamp(y / 60, -1, 1)
   if (touch.y > 0.3) takeOff()
@@ -414,8 +505,8 @@ const axis = (x) => (Math.abs(x) > 0.13 ? x : 0)
 function update(dt) {
   const walking = flight.visit?.phase === 'walking'
   const side = Number(keys.has('KeyD')) - Number(keys.has('KeyA'))
-  const forward = clamp(held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown') + axis(touch.y), -1, 1)
-  const mouseFlight = flight.airborne && usingMouse()
+  const forward = clamp((cruise.active ? 1 : held('KeyW', 'ArrowUp')) - held('KeyS', 'ArrowDown') + axis(touch.y), -1, 1)
+  const mouseFlight = flight.airborne && freeLook
   const strafe = walking || mouseFlight ? side : 0
   const trim = !forward && !strafe && !flight.dashRemaining
   const input = {
@@ -432,85 +523,147 @@ function update(dt) {
     up: Number((trim && keys.has('KeyE')) || touch.up) - Number((trim && keys.has('KeyQ')) || touch.down),
     boost: held('ShiftLeft', 'ShiftRight') || touch.boost,
   }
-  const launching = !!flight.launch
   const action = flight.launch ?? flight.visit
   const approach = action?.sword
   const oldHeight = player.y
   flight.update(dt, input)
   time = flight.time
+  if (!action && flight.visit?.phase === 'landing') beginSwordChange()
   if (action) {
     if (!approach && action.sword > 0) sound(370, true)
     if (approach < 1 && action.sword === 1) sound(740)
     if (approach > 0 && !action.sword) sound(494)
   }
-  if (launching && !flight.launch) revealUntil = time + 8
   if (!walking && flight.visit?.phase === 'walking' && flight.visit.court.site === herbs) {
     world.bloom(time)
   }
   if (walking && !action.onDeck) stepLag += oldHeight - player.y
   stepLag = damp(stepLag, 0, 15, dt)
   distance += flight.speed * dt
-  if (wind) wind.frequency.value = 190 + Math.min(flight.speed, 140) * 12
+  if (cruise.active && (flight.limit || !flight.airborne)) cruise.stop()
+  if (!muted) audio.update(time, player, flight.speed, world.weather, world.startled)
+  announce()
+  explore()
   if (flight.limit && !flight.destination) {
     $('prompt').textContent = flight.limit + (flight.pitch > 0.12 && player.y >= ceiling ? ' · 按 C 平飞' : '')
     messageEnd = time + 1.4
   }
   if (flight.speed > 1) lastInput = time
 }
-const places = [
-  { site: mainHall, height: 69, element: $('palaceMark') },
-  { site: assembly, height: 30, element: $('hallMark') },
-  { site: meadow, height: 9, element: $('fieldMark') },
-  { site: herbs, height: 8, element: $('herbMark') },
-]
+function makePlace({ site, name, point }) {
+  const element = document.createElement('div')
+  element.className = 'place'
+  const title = document.createElement('span')
+  title.textContent = name
+  const distance = document.createElement('small')
+  element.append(title, distance)
+  $('hud').append(element)
+  const height = site === mainHall ? 69 : site === assembly ? 30 : site === meadow ? 9 : 8
+  return { site, name, point, element, height, distance }
+}
+const gladeKey = 'dunguang:glade'
+const places = waypoints.map(makePlace)
+let foundGlade = false, discoveryUntil = 0, discoveryText = ''
+try {
+  foundGlade = localStorage.getItem(gladeKey) === '1'
+} catch {
+  // Browsers may deny storage for standalone files.
+}
+if (foundGlade) places.push(makePlace(gladeWaypoint))
+const map = makeMap($('map'), places)
+function discoverGlade() {
+  foundGlade = true
+  places.push(makePlace(gladeWaypoint))
+  discoveryUntil = time + 3
+  discoveryText = '初见听风坪 · 已记入舆图'
+  try {
+    localStorage.setItem(gladeKey, '1')
+  } catch {
+    discoveryText = '初见听风坪 · 仅本次游历可见'
+  }
+}
 const point = new T.Vector3()
-let revealUntil = 0,
-  fieldView = 0
+let fieldView = 0,
+  deckView = 0,
+  groundTilt = 0
+let scouting = false,
+  targetPlace,
+  nextHint = 0
+function setScouting(value) {
+  scouting = value
+  targetPlace = null
+  $('scout').setAttribute('aria-pressed', String(value))
+}
+$('scout').onclick = () => setScouting(!scouting)
+
+function scout(destination) {
+  $('scout').hidden = !flight.airborne
+  $('scoutInfo').hidden = !scouting || !flight.airborne || !!destination
+  if ($('scoutInfo').hidden) return
+  const target = facingPlace(player, flight.yaw, targetPlace, places)
+  const angle = bearing(player, flight.yaw, target)
+  $('needle').style.transform = 'rotate(' + angle + 'rad)'
+  if (target === targetPlace && time < nextHint) return
+  targetPlace = target
+  nextHint = time + 0.1
+  const distance = Math.round(player.distanceTo(target.point))
+  const advice =
+    flight.dashRemaining && landingSite(player)?.site === target.site
+      ? { text: '收势后可落地', overhead: true }
+      : altitudeHint(player, target)
+  const side = Math.abs(angle) < 0.08 ? '正前方' : angle < 0 ? '向左转' : '向右转'
+  $('scoutName').textContent = target.name
+  $('scoutRange').textContent = distance + ' m'
+  $('scoutHint').textContent = (advice.overhead ? '下方' : side) + ' · ' + advice.text
+  $('compass').classList.toggle('overhead', !!advice.overhead)
+}
 // Predict a landing opportunity without changing the player's heading or speed.
 function approachHint(available) {
+  if (available?.onDeck) return touch.id !== null ? '贴近甲板自动收剑 · 也可点击落上飞舟' : '贴近甲板自动收剑 · 按 F 提前落舟'
   if (flight.launch || flight.visit || flight.dashRemaining || flight.drive < 8 || Math.abs(flight.turn) > 0.24)
     return ''
-  const touchMode = touch.id !== null && !touch.drag
-  if (available) return touchMode ? '松手悬停 · 点击落地' : '松开前进键悬停 · 按 F 落地'
+  const touchMode = touch.id !== null
+  if (available) return touchMode ? '贴地自动收剑 · 也可点击落地' : '贴地自动收剑 · 按 F 提前落地'
   for (const seconds of [0.5, 1, 1.5]) {
     point.copy(player).addScaledVector(heading, flight.drive * seconds)
     point.y += flight.lift * seconds
+    if (ferryLanding(time + seconds, point)) return '接引飞舟 · 靠近后可落上甲板'
     const court = landingSite(point)
-    if (court && court.site !== glade)
-      return court.name + (touchMode ? ' · 靠近后可落地' : ' · 靠近后按 F 落地')
+    if (court && (court.site !== glade || foundGlade)) return court.name + ' · 贴地自动收剑'
   }
   return ''
 }
-function revealPlaces() {
-  // Reveal only nearby public landmarks with a clear line of sight.
-  for (const { site, height, element } of places) {
+function revealPlaces(destination) {
+  // Reveal only known landmarks with a clear line of sight.
+  for (const { site, height, element, point: entry, distance } of places) {
     const dx = site.x - player.x,
       dz = site.z - player.z
     let visible =
-      !flight.launch &&
-      !flight.visit &&
+      flight.airborne &&
       !flight.dashRemaining &&
       Math.hypot(dx, dz) < (site === mainHall ? 280 : 185) &&
-      (time < revealUntil || flight.drive > 0) &&
-      !flight.destination
+      !scouting &&
+      !destination
     for (let i = 1; visible && i < 16; i++) {
       const u = i / 16
       visible =
         ground(player.x + dx * u, player.z + dz * u) < T.MathUtils.lerp(player.y + 2, site.y + height, u)
     }
-    point.set(site.x, site.y + height, site.z).project(camera)
+    if (visible) point.set(site.x, site.y + height, site.z).project(camera)
     const show =
       visible &&
       point.z < 1 &&
       point.z > 0 &&
       Math.abs(point.x) < 0.85 &&
       point.y < 0.7 &&
-      point.y > -0.68 &&
-      !(Math.abs(point.x) < 0.12 && point.y < 0.4)
+      point.y > -0.68
     element.style.opacity = show ? 1 : 0
     if (show) {
+      const range = Math.round(player.distanceTo(entry)) + ' m'
+      if (distance.textContent !== range) distance.textContent = range
+      const anchor = Math.abs(point.x) < 0.14 ? Math.max(point.y, 0.32) : point.y
       element.style.left = 50 + 50 * point.x + '%'
-      element.style.top = 'max(' + (innerHeight < 521 ? 111 : 152) + 'px, ' + (50 - 50 * point.y) + '%)'
+      element.style.top = 'max(' + (innerHeight < 521 ? 111 : 152) + 'px, ' + (50 - 50 * anchor) + '%)'
     }
   }
 }
@@ -561,7 +714,7 @@ function draw(dt) {
   const arc = launch ? T.MathUtils.smoothstep(launch.airTime, -0.56, 0.96) * (1 - follow) : 0
   const viewYaw = yaw + arc * 0.72 - (visit?.focus ?? 0) * 0.48
   // Lift the gaze towards the sails while keeping the player's boots in frame.
-  const fieldTarget =
+  let fieldTarget =
     visit?.court.site === mainHall
       ? (1 - follow) *
         T.MathUtils.smoothstep(visit.point.z, 14, 50) *
@@ -571,17 +724,26 @@ function draw(dt) {
         T.MathUtils.smoothstep(Math.cos(viewYaw), 0.35, 0.99) *
         T.MathUtils.smoothstep(visit.point.x, -37, -13)
       : 0
+  if (visit?.court.site === glade) {
+    const toTree = Math.atan2(ancientTree.x - player.x, player.z - ancientTree.z)
+    fieldTarget = (1 - follow) * T.MathUtils.smoothstep(Math.cos(viewYaw - toTree), 0.43, 0.97)
+  }
   fieldView = damp(fieldView, fieldTarget, 5, dt)
-  const groundTilt = visit?.onDeck
+  const tiltTarget = visit?.onDeck
     ? -0.062
     : visit?.court.site === mainHall
     ? 0.124
     : visit?.court.site === herbs
     ? -0.132
     : 0.027 + 0.092 * fieldView
+  // Blend the deck and shore framing without interrupting mouse steering.
+  groundTilt = damp(groundTilt, tiltTarget, 10, dt)
+  deckView = damp(deckView, visit?.onDeck ? 1 : 0, 10, dt)
   let viewTilt = visit
     ? Math.min(tilt + groundTilt * (1 - follow) - 0.075 * visit.focus, 0.11 + 0.33 * follow)
     : tilt - 0.109 * (1 - follow) - 0.2 * arc
+  if (visit?.onDeck && visit.phase === 'landing')
+    viewTilt -= 0.52 * follow * T.MathUtils.smoothstep(visit.elapsed, 0, 0.38)
   // At steep angles keep a side profile of the sword. The camera looks
   // past the rider's shoulder instead of swinging directly under the blade.
   const steep = action ? 0 : T.MathUtils.smoothstep(viewTilt, 0.66, 1.36)
@@ -614,7 +776,7 @@ function draw(dt) {
   const cx = player.x - Math.sin(viewYaw) * offset,
     cz = player.z + Math.cos(viewYaw) * offset
   const targetY =
-    y + stepLag + 1.59 + (visit?.onDeck ? 0.23 * (1 - follow) : 0) - (visit ? 0.34 : 0.42) * (1 - follow)
+    y + stepLag + 1.59 + (0.23 * deckView - (visit ? 0.34 : 0.42)) * (1 - follow)
   let cameraY = targetY - Math.sin(viewTilt) * radius
   cameraY += 1.33 * pierView
   if (rise > 0) cameraY = Math.max(cameraY, targetY + offset * rise)
@@ -649,11 +811,34 @@ function draw(dt) {
     surge * 5 +
     (visit ? 2 : -4) * (1 - follow) +
     7 * arc
+  const eyes = firstPerson && flight.airborne
+  rider.root.visible = !eyes
+  if (eyes) {
+    camera.position.set(player.x, y + 1.59, player.z)
+    camera.rotation.set(flight.pitch, -flight.yaw, roll * 0.45, 'YXZ')
+    camera.fov = 72 + 6 * boost + 5 * surge
+  }
+  if (talking) {
+    const target = tales.anchor
+    point.subVectors(player, target).setY(0)
+    if (point.lengthSq() < 0.01) point.set(0, 0, 1)
+    point.normalize()
+    camera.position.set(target.x + point.x * 3.5 - point.z * 0.95, target.y + 1.74,
+      target.z + point.z * 3.5 + point.x * 0.95)
+    camera.lookAt(target.x, target.y + 0.73, target.z)
+    camera.fov = 47
+    rider.root.visible = false
+  }
   camera.updateProjectionMatrix()
   camera.updateMatrixWorld()
-  revealPlaces()
+  const destination = flight.destination
+  if (!foundGlade && inGlade(player)) discoverGlade()
+  if (!$('hud').hidden) map.draw(time, player, flight.yaw, !tales.revisited && tales.destination)
+  $('cruise').hidden = !cruise.active
+  scout(destination)
+  revealPlaces(destination)
   const guide = $('guide')
-  const guided = !action && (usingMouse() || Math.abs(flight.pitch) > 0.01)
+  const guided = !action && (eyes || freeLook || Math.abs(flight.pitch) > 0.01)
   guide.hidden = !guided
   if (guided) {
     point.copy(player).addScaledVector(heading, 120)
@@ -681,9 +866,13 @@ function draw(dt) {
     streakPos.setXYZ(i * 2 + 1, x, height, z - 0.15 - boost * 2 - surge * 1.45)
   }
   streakPos.needsUpdate = true
-  const destination = flight.destination
   const transitioning = visit && !walking
   const gate = launch && !launch.elapsed
+  const nearby = tales.nearby(flight)
+  const labelText = nearby ? tales.chapter.action || '与' + tales.chapter.speaker + '交谈' : '游历手记'
+  $('taleAction').hidden = !!transitioning || !!(launch && !gate)
+  $('taleAction').classList.toggle('ready', !!nearby)
+  if ($('taleLabel').textContent !== labelText) $('taleLabel').textContent = labelText
   $('hud').classList.toggle('launch', !!launch || !!transitioning)
   $('hud').classList.toggle('walking', walking)
   $('hud').classList.toggle('aboard', !!visit?.onDeck)
@@ -703,16 +892,24 @@ function draw(dt) {
     ? '乘舟回山门'
     : '乘舟去主殿'
   if ($('passage').textContent !== passage) $('passage').textContent = passage
-  const command = gate ? '步行入谷' : walking ? '召剑起飞' : destination ? destination.name + ' · 落地' : ''
+  const command = gate
+    ? '步行入谷'
+    : walking
+    ? '召剑起飞'
+    : destination?.onDeck
+    ? '落上飞舟'
+    : destination
+    ? destination.name + ' · 落地'
+    : ''
   if ($('command').textContent !== command) $('command').textContent = command
   const location = visit ? '黄枫谷 · ' + visit.court.name : '黄枫谷'
   if ($('location').textContent !== location) $('location').textContent = location
   $('leave').hidden = !launch || launch.elapsed > 0
-  const mouseHint = mouseLocked() ? '鼠标控向 · Esc 释放' : dragOnly ? '拖动鼠标控向' : '单击画面 · 鼠标控向'
+  const mouseHint = freeLook ? (walking ? '移鼠环顾 · Esc 释放' : '移鼠控向 · Esc 释放') : '单击画面 · 鼠标控向'
   if ($('mouseHint').textContent !== mouseHint) $('mouseHint').textContent = mouseHint
-  const lateral = usingMouse() ? '横移' : '转向'
+  const lateral = freeLook ? '横移' : '转向'
   if ($('lateral').textContent !== lateral) $('lateral').textContent = lateral
-  $('help').classList.toggle('dim', active && time - lastInput < 3 && (walking || mouseLocked() || dragOnly))
+  $('help').classList.toggle('dim', active && time - lastInput < 3 && (walking || freeLook))
   $('speed').textContent = Math.round(speed)
   $('velocity').style.strokeDasharray = clamp(speed / dashSpeed, 0, 1) * 184 + ' 245'
   $('height').textContent =
@@ -723,33 +920,56 @@ function draw(dt) {
         ? '疾行'
         : '步行'
       : '高度 ' + Math.round(player.y) + ' m'
-  let hint = time >= messageEnd && approachHint(destination)
-  if (walking && visit.waiting) hint = '飞舟还有 ' + Math.ceil(waitTime(time, shore)) + ' 秒靠岸 · 移动取消候船'
+  let hint = (destination?.onDeck || time >= messageEnd) && approachHint(destination)
+  if (walking && shore) {
+    const pier = piers.get(shore)
+    const nearPier = Math.hypot(visit.point.x - pier.x, visit.point.z - pier.edge) < 12
+    if (stop === shore && nearPier)
+      hint = '沿栈桥走上飞舟 · ' + Math.ceil(stopTime - (time % legTime)) + ' 秒后启程'
+    else if (nearPier || visit.waiting)
+      hint = '飞舟还有 ' + Math.ceil(waitTime(time, shore)) + ' 秒靠岸' + (visit.waiting ? ' · 移动取消候船' : '')
+  }
   if (aboard) {
     const left = Math.ceil((stop ? stopTime : legTime) - (time % legTime))
     const toHall = time % ferryPeriod < legTime
     hint = stop
-      ? (toHall ? '迎仙渡' : '黄枫主殿') + '　·　' + left + ' 秒后启程'
+      ? (toHall ? '迎仙渡' : '黄枫主殿') + ' · 可沿栈桥下船 · ' + left + ' 秒后启程'
       : (toHall ? '前往黄枫主殿' : '返回迎仙渡') + '　·　' + left + ' 秒后靠岸'
   }
+  if (time < discoveryUntil) hint = discoveryText
   if (hint && $('prompt').textContent !== hint) $('prompt').textContent = hint
   $('prompt').style.opacity = hint ? 1 : clamp((messageEnd - time) * 4, 0, 1)
   $('rush').style.opacity = surge * 0.4
   $('dash').classList.toggle('active', dashing)
   $('dash').classList.toggle('wait', cooldown > 0)
   const remaining = dashRemaining || cooldown
-  const label = dashing ? '冲刺中' : cooldown > 0 ? '冷却' : '冲刺'
-  if ($('dashName').textContent !== label) $('dashName').textContent = label
+  const label = dashing ? '收势' : cooldown > 0 ? '冷却' : '冲刺'
+  if ($('dashName').textContent !== label) {
+    $('dashName').textContent = label
+    $('dash').ariaLabel = dashing ? '结束冲刺' : '御剑冲刺'
+    $('dash').title = dashing ? '收势，结束冲刺 (空格)' : '御剑冲刺 5 秒 (空格)'
+  }
   $('timer').textContent = remaining ? (Math.ceil(remaining * 10) / 10).toFixed(1) : ''
   const fraction = dashing ? dashRemaining / dashDuration : 1 - cooldown / dashCooldown
   $('progress').style.strokeDashoffset = (1 - fraction) * 100
-  world.render(renderer, camera, time, speed)
+  omens.update(flight, eyes, !!talking)
+  const listening = walking && !aboard && (!nearby || tales.revisited) && !talking
+  const speaker = world.render(renderer, camera, time, speed, weather, listening, talking)
+  const line = $('dialogue')
+  if (walking && speaker.text) {
+    point.copy(speaker.position).project(camera)
+    line.hidden = point.z > 1 || point.z < 0 || Math.abs(point.x) > 0.94 || Math.abs(point.y) > 0.88
+    if (line.textContent !== speaker.text) line.textContent = speaker.text
+    line.style.setProperty('--speaker-x', 50 + 50 * point.x + '%')
+    line.style.top = clamp(50 - 50 * point.y, 33, 70) + '%'
+  } else line.hidden = true
 }
 reset()
 // Warm the forest shaders before the first close pass through the trees.
+await valleyLoad.stage(97, '正在准备光影')
 await renderer.compileAsync(scene, camera)
+await valleyLoad.stage(99, '正在绘制山门')
 draw(0)
-$('loading').hidden = true
 let last = performance.now()
 function loop(now) {
   const seconds = (now - last) / 1000

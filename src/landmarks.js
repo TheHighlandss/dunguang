@@ -14,11 +14,12 @@ const roofTile = 0x283038,
 
 // Reuse the mountain texture for weathering. Work in courtyard coordinates so
 // paving, roof battens and timber grain follow the orientation of the building.
-function architecture(stoneMap, rider) {
+function architecture(stoneMap, rider, weather) {
   const material = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
   material.onBeforeCompile = (shader) => {
     shader.uniforms.patina = stoneMap
     shader.uniforms.rider = rider
+    shader.uniforms.weather = weather
     const varying = 'varying vec3 localPoint,localFace,worldPoint; varying float surfaceType;\n'
     shader.vertexShader =
       varying +
@@ -35,7 +36,7 @@ function architecture(stoneMap, rider) {
       )
     shader.fragmentShader =
       varying +
-      'uniform sampler2D patina; uniform vec3 rider;\n' +
+      'uniform sampler2D patina; uniform vec3 rider; uniform vec4 weather;\n' +
       shader.fragmentShader.replace(
         '#include <color_fragment>',
         `
@@ -62,7 +63,9 @@ function architecture(stoneMap, rider) {
       float coarse=texture2D(patina,st*.046).r;
       float close=1.-smoothstep(88.,250.,length(vViewPosition));
       diffuseColor.rgb*=.57+.93*grit+.64*coarse;
-      if(surfaceType>.5&&surfaceType<1.5){
+      if(surfaceType<-.5){
+        totalEmissiveRadiance+=vec3(1.,.46,.096)*(.86*weather.z+.23*weather.y+.14*weather.w);
+      }else if(surfaceType>.5&&surfaceType<1.5){
         vec2 cell=st*vec2(.65,1.22);
         cell.x+=.5*mod(floor(cell.y),2.);
         vec2 seam=abs(fract(cell)-.5);
@@ -104,8 +107,8 @@ function architecture(stoneMap, rider) {
 }
 
 // Merge static details by site. The garden and the hilltop each cull as a unit.
-export function makeLandmarks(scene, stoneMap, rider, time = { value: 0 }, silkMap) {
-  const material = architecture(stoneMap, rider)
+export function makeLandmarks(scene, stoneMap, rider, time = { value: 0 }, silkMap, weather = { value: new T.Vector4() }) {
+  const material = architecture(stoneMap, rider, weather)
   const pieces = []
   const cube = new T.BoxGeometry().toNonIndexed()
   function paint(geo, color) {
@@ -113,7 +116,9 @@ export function makeLandmarks(scene, stoneMap, rider, time = { value: 0 }, silkM
     const values = new Float32Array(geo.attributes.position.count * 3)
     for (let i = 0; i < values.length; i += 3) shade.toArray(values, i)
     const kind =
-      color === 0x9e6039
+      color === 0xffb65d || color === 0xffcb71
+        ? -1
+        : color === 0x9e6039
         ? 6
         : [stone, 0x9b8a70, 0x978c7e, 0xc1b18a].includes(color)
         ? 1
@@ -317,7 +322,7 @@ export function makeLandmarks(scene, stoneMap, rider, time = { value: 0 }, silkM
   // Mountain sanctuary. A broad ceremonial axis runs from the ferry gate
   // up three separate flights of steps to the doors of the great hall.
   box(0, -0.54, 0, 160, 1.62, 136, stone)
-  box(0, -0.076, 69.75, 7.8, 0.692, 4.9, stone)
+  box(0, -0.076, 69.65, 7.8, 0.692, 4.7, stone)
   for (let i = 0; i < greatSteps.length; i++) {
     const edge = greatSteps[i]
     const end = edge - stepCount * tread
@@ -508,7 +513,7 @@ export function makeLandmarks(scene, stoneMap, rider, time = { value: 0 }, silkM
     )
   }
   paint(new T.CylinderGeometry(3.85, 3.89, 0.12, 80).translate(0, -0.024, 16).toNonIndexed(), stone)
-  box(-5, -0.22, -31.98, 6, 0.76, 8.98, stone)
+  box(-5, -0.22, -32, 6, 0.76, 9, stone)
   for (const sign of [-1, 1]) {
     for (const z of [-34.6, -29.5]) lantern(-5 + sign * 2.68, 0.16, z, 1.46)
     box(-5 + sign * 2.69, 0.21, -32, 0.21, 0.41, 6, gold)
@@ -574,7 +579,7 @@ export function inscription(parent, name, y, z, w) {
 }
 
 // Uneven stone silhouette, bevelled front, incised gilt characters.
-export function valleyStele(scene, stoneMap) {
+export function valleyStele(scene, stoneMap, weather) {
   const root = new T.Group()
   root.position.set(-3.69, 39.96, 282.03)
   root.rotation.y = 0.28
@@ -603,10 +608,10 @@ export function valleyStele(scene, stoneMap) {
   })
   rock.translate(0, 0, -0.4)
   const material = new T.ShaderMaterial({
-    uniforms: { stoneMap },
+    uniforms: { stoneMap, weather },
     vertexShader: `varying vec3 v,n;
     void main(){v=position;n=normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(v,1.);}`,
-    fragmentShader: `uniform sampler2D stoneMap;varying vec3 v,n;
+    fragmentShader: `uniform sampler2D stoneMap;uniform vec4 weather;varying vec3 v,n;
     void main(){
       vec2 st=vec2(v.x+v.z,v.y);
       float large=texture2D(stoneMap,st*.296).g;
@@ -614,6 +619,7 @@ export function valleyStele(scene, stoneMap) {
       float light=max(0.,dot(normalize(n),normalize(vec3(.65,.7,-.18))));
       vec3 slate=mix(vec3(.064,.085,.083),vec3(.43,.469,.46),clamp(large*1.34+small*.8-.42,0.,1.));
       slate*=.75+.41*smoothstep(.04,.9,v.y);
+      slate*=vec3(1.)-weather.z*vec3(.54,.45,.25)-weather.w*.18;
       gl_FragColor=vec4(slate*(.84+light*.92)+vec3(.66,.5,.34)*light*.44,1.);
     }`,
   })

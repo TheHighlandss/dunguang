@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 export function makeHalls(scene, halls) {
   const cube = new T.BoxGeometry().toNonIndexed()
   const material = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
+  const buildings = []
   for (const [cx, cz, cy, scale, levels] of halls) {
     const pieces = []
     function paint(geometry, color) {
@@ -94,6 +95,8 @@ export function makeHalls(scene, halls) {
     mesh.position.set(cx, cy, cz)
     mesh.scale.setScalar(scale)
     scene.add(mesh)
+    buildings.push(mesh)
     for (const p of pieces) p.dispose()
   }
+  return buildings
 }

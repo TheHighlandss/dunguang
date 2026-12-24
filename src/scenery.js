@@ -1,12 +1,16 @@
+import { weatherAt } from './almanac.js'
+import { makeDrift } from './drift.js'
 import { paintedSilk } from './airship.js'
 import { makeMeadow } from './meadow.js'
+import { makeAncientTree } from './ancient-tree.js'
+import { makeHighlands } from './highlands.js'
 import { makeBlossoms } from './blossom.js'
 import * as T from 'three'
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
 import rockUrl from './assets/rock_face_03_diff_1k.jpg'
 import normalUrl from './assets/rock_face_03_nor_gl_1k.jpg'
 import skyData from './assets/kloofendal_48d_partly_cloudy_puresky_2k.hdr'
-import { cliff, meadow, glade, random, terrain, sun, halls, ground, noise } from './valley.js'
+import { cliff, meadow, random, terrain, sun, halls, ground, noise } from './valley.js'
 import { plantForest } from './forest.js'
 import { makeVisitors } from './visitors.js'
 import { makeLandmarks, inscription, valleyStele } from './landmarks.js'
@@ -45,6 +49,13 @@ function makeNoise() {
 const common = `
 uniform sampler2D noiseMap;
 uniform vec3 sun;
+uniform vec4 weather;
+uniform float cloudHeight;
+vec3 lighting(vec3 color) {
+  color*=vec3(1.)+weather.x*vec3(.05,-.01,-.03)+weather.y*vec3(.21,-.16,-.28);
+  color=mix(color,color*vec3(.31,.46,.71)+vec3(.008,.021,.046),weather.z);
+  return mix(color,color*vec3(.61,.74,.82)+vec3(.027,.039,.047),weather.w);
+}
 uniform float time;
 varying vec3 p;
 float fbm(vec2 q){
@@ -52,7 +63,11 @@ float fbm(vec2 q){
 }
 vec3 air(vec3 d){
   float s=max(0.,dot(d,sun));
-  return mix(vec3(.57,.705,.877),vec3(.89,.806,.756),s*s*s*s)+vec3(.085,.06,.028)*pow(s,20.);
+  vec3 sky=mix(vec3(.57,.705,.877),vec3(.89,.806,.756),s*s*s*s)+vec3(.085,.06,.028)*pow(s,20.);
+  sky=mix(sky,vec3(.84,.84,.83)+s*s*vec3(.13,.046,.018),weather.x*.83);
+  sky=mix(sky,mix(vec3(.63,.446,.51),vec3(1.,.63,.32),s*s),weather.y);
+  sky=mix(sky,vec3(.099,.172,.29),weather.z);
+  return mix(sky,vec3(.52,.606,.65),weather.w);
 }
 vec3 haze(vec3 color,vec3 point){
   vec3 ray=point-cameraPosition;
@@ -60,16 +75,16 @@ vec3 haze(vec3 color,vec3 point){
   vec3 d=ray/max(dist,.01);
   vec3 tint=air(d);
   // Integrate a shallow layer along the view ray, not just at its end.
-  float depth=dist*.00143;
+  float depth=dist*(.00143+.00107*weather.x+.00146*weather.w);
   for(int i=0;i<3;i++){
     vec3 q=cameraPosition+ray*(.2+.315*float(i));
     float mask=fbm(q.xz*.00109+vec2(.00082*time,0.));
     float h=q.y-7.-28.*mask;
-    depth+=dist*.00082*exp(-h*h*.00082)*smoothstep(.25,.78,mask);
+    depth+=dist*(.00082+.002*weather.x+.001*weather.w)*exp(-h*h*.00082)*smoothstep(.25,.78,mask);
   }
   float k=exp(-depth);
-  if(cameraPosition.y>70.&&d.y<-.025){
-    float l=(cameraPosition.y-76.)/(-d.y);
+  if(cameraPosition.y>cloudHeight&&d.y<-.025){
+    float l=(cameraPosition.y-cloudHeight)/(-d.y);
     if(l>0.&&l<dist){
       vec2 st=(cameraPosition+d*l).xz*.00106+vec2(.001*time,.013);
       float bank=fbm(st)*.72+fbm(st*3.6)*.28;
@@ -77,9 +92,9 @@ vec3 haze(vec3 color,vec3 point){
     }
   }
   vec3 colorFog=mix(tint*vec3(.47,.65,.82),tint,smoothstep(.04,.83,1.-k));
-  vec3 col=mix(colorFog,color,k);
+  vec3 col=mix(colorFog,lighting(color),k);
   float phase=pow(max(0.,dot(sun,d)),18.);
-  return col+vec3(.22,.125,.059)*phase*(1.-exp(-dist*.004));
+  return col+vec3(.22,.125,.059)*phase*(1.-exp(-dist*.004))*(1.-weather.z)*(1.-weather.w);
 
 }
 `
@@ -87,6 +102,8 @@ const vertexShader = `
 varying vec3 p;
 varying vec3 norm;
 attribute float lit;
+attribute float flowerCover;
+varying float hollow;
 varying float shadow;
 void main(){
   #ifdef USE_INSTANCING
@@ -97,6 +114,7 @@ void main(){
     norm=normal;
   #endif
   shadow=lit;
+  hollow=flowerCover;
   gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
 }`
 const skyShader =
@@ -111,16 +129,34 @@ void main(){
   float v=.5-atan(up*4.26,length(d.xz))*.31831;
   vec3 hdr=texture2D(skyMap,vec2(fract(u),v)).rgb;
   vec3 sky=pow(1.-exp(-1.35*hdr*vec3(1.23,1.,.81)),vec3(.48));
+  float clouds=dot(sky,vec3(.3,.55,.15));
+  sky=mix(sky,sky*vec3(1.05,.94,.83),weather.x);
+  sky=mix(sky,mix(vec3(.31,.23,.44),vec3(1.,.59,.31),clouds*clouds),weather.y);
   sky=mix(air(d),sky,smoothstep(.005,.32,up)*.92);
   sky+=vec3(.235,.14,.042)*pow(s,18.)+vec3(.66,.45,.22)*pow(s,358.);
   sky=mix(sky,vec3(1.,1.,.978),smoothstep(.99936,.99957,s));
+  if(weather.z>0.){
+    vec3 moon=normalize(vec3(.26,.39,-1.));
+    float r=distance(d,moon);
+    vec2 field=d.xz/(d.y+1.01)*265.;
+    float seed=fract(sin(dot(floor(field),vec2(32.53,71.05)))*3584.23);
+    float star=step(.976,seed)*(1.-smoothstep(.0,.27,length(fract(field)-.5)));
+    vec3 night=mix(air(d),vec3(.021,.049,.131),smoothstep(.02,.53,up));
+    night+=vec3(.044,.09,.141)*clouds*clouds+star*.86*smoothstep(.1,.4,up);
+    night+=vec3(.38,.54,.7)*exp(-r*16.);
+    vec3 disc=vec3(.94,.975,1.)-.21*smoothstep(.42,.75,fbm(d.xy*3.6));
+    night=mix(night,disc,1.-smoothstep(.037,.04,r));
+    sky=mix(sky,night,weather.z);
+  }
+  sky=mix(sky,mix(air(d),vec3(.21,.27,.33)+clouds*.24,smoothstep(.03,.52,up)),weather.w);
   gl_FragColor=vec4(sky,1.);
 }`
 const terrainShader =
   common +
   `
 uniform vec3 ledge, rider;
-uniform vec4 field;
+uniform vec2 field;
+varying float hollow;
 uniform sampler2D stone;
 uniform sampler2D canopy;
 uniform float width;
@@ -176,13 +212,31 @@ void main(){
     vec3 soil=mix(vec3(.24,.29,.094),vec3(.6,.455,.313),bare);
     albedo=mix(albedo,soil*(.37+1.6*detail.g+.44*mottling),area);
   }
-  float hollow=1.-smoothstep(.88,1.06,length((p.xz-field.zw)/vec2(38.,34.)));
-  albedo=mix(albedo,vec3(.285,.323,.11)*(.5+1.46*detail.g+.39*mottling),hollow);
+  float west=smoothstep(428.,670.,-p.x)*(1.-smoothstep(470.,690.,abs(p.z)));
+  float bands=.5+.5*sin(p.y*.32+strata*5.+p.x*.024);
+  albedo*=mix(vec3(1.),vec3(1.04+.24*bands,.82+.19*bands,.64+.17*bands),west*cliff);
+  float ice=smoothstep(606.,798.,-p.z);
+  albedo*=mix(vec3(1.),vec3(.61,.81,1.03),ice);
+  float snow=ice*smoothstep(179.,242.,p.y+44.*(strata-.51)+36.*(n.y-.54));
+  albedo=mix(albedo,vec3(.77,.85,.96)*(.84+.28*mottling),snow*smoothstep(.0,.52,n.y+.23*cracks.y));
+  direct*=1.-snow*.42;
+  vec3 herbs=mix(vec3(.22,.307,.087),vec3(.46,.45,.193),mottling);
+  albedo=mix(albedo,herbs*(.5+1.06*detail.g+.27*mottling),hollow);
   float shade=texture2D(canopy,vec2(p.x,-p.z)/width+.5).r;
   direct*=1.-shade*.88;
   albedo*=1.-shade*.47;
   float ao=mix(.65,1.,n.y)*(.74+.26*shadow);
   vec3 col=albedo*(vec3(.63,.75,.84)*ao+vec3(1.25,1.04,.82)*direct);
+  if(hollow>.01){
+    // Resolve distant flowers as windrows finer than the individual cards.
+    float gust=sin(.17*p.x+.065*p.z-1.56*time+sin(.28*p.z+.6*time));
+    vec2 swath=p.xz+vec2(.13*gust,.04*gust);
+    float petals=fbm(swath*.20)*.42+fbm(swath*.028)*.28+.30*mottling;
+    float florets=texture2D(noiseMap,swath*.0107).b;
+    float fieldCover=smoothstep(.34,.646,petals+.35*(florets-.52))*smoothstep(21.,93.,length(p-cameraPosition));
+    vec3 ivory=vec3(.99,.966,.86)*(.91+.045*gust+.22*petals)*(.98-.52*shade);
+    col=mix(col,ivory,hollow*fieldCover);
+  }
   col*=mix(.55,1.,smoothstep(.02,1.36,p.y));
   col+=.035*vec3(.55,.75,1.);
   if(top>0.){
@@ -233,8 +287,17 @@ void main(){
   float back=-dot(local,course);
   float side=abs(dot(local,vec2(-course.y,course.x)));
   col*=1.-.47*exp(-length(local*vec2(1.12,.55))-rider.y*.11);
-  float trail=abs(side-.3*back+diff.x*.45);
-  col+=vec3(.65,1.,1.)*exp(-trail*3.1-abs(back)*.09-rider.y*.36)*step(0.,back)*smoothstep(2.,25.,speed);
+  float surge=smoothstep(24.,112.,speed);
+  float trail=abs(side-(.32-.14*surge)*back+diff.x*.52);
+  float wake=exp(-abs(back)*(.13-.067*surge)-rider.y*.36)*smoothstep(-.4,.6,back)*smoothstep(2.,25.,speed);
+  float foam=exp(-trail*3.9)+.28*exp(-trail*1.14)*(.5+.5*cos(16.*trail-time*5.));
+  col+=vec3(.68,.96,1.)*wake*foam*(.75+diff.y+.48*surge);
+  if(weather.w>.01 && dist<64.){
+    vec2 cell=p.xz*1.8;
+    float t=fract(time*1.74+texture2D(noiseMap,floor(cell)*.173).b);
+    float rim=abs(length(fract(cell)-.5)-.46*t);
+    col+=weather.w*.23*(1.-t)*(1.-smoothstep(.0,.062,rim))*(1.-smoothstep(24.,64.,dist));
+  }
   gl_FragColor=vec4(haze(col,p),1.);
 }`
 
@@ -274,8 +337,8 @@ function makeClouds(scene, uniforms) {
       float grid=float(textureSize(shadowMap,0).x);
       float rock=texture2D(shadowMap,world.xz/width*(1.-1./grid)+.5).g*255.;
       a*=smoothstep(0.,18.,world.y-rock);
-      a*=smoothstep(50.,157.,k)*(1.-smoothstep(360.,790.,k));
-      vec3 col=mix(vec3(.49,.66,.85),air(normalize(ray))+.105,smoothstep(-.24,.28,tc.y+.5*mask-.22));
+      a*=smoothstep(16.,114.,k)*(1.-smoothstep(360.,790.,k));
+      vec3 col=mix(lighting(vec3(.49,.66,.85)),air(normalize(ray))+.105,smoothstep(-.24,.28,tc.y+.5*mask-.22));
       gl_FragColor=vec4(col,a*mix(.39,.77,smoothstep(30.,86.,p.y)));
     }`,
   })
@@ -297,6 +360,17 @@ function makeClouds(scene, uniforms) {
     [185, 55, 116, 165, 64],
     [-206, 95, 26, 193, 64],
     [70, 78, -309, 223, 98],
+    [814, 192, -388, 285, 63],
+    [950, 201, -117, 303, 69],
+    [586, 201, -473, 264, 74],
+    [832, 194, 17, 258, 62],
+    [520, 186, -59, 194, 66],
+    [-824, 20, -117, 129, 57],
+    [-717, 38, -311, 219, 53],
+    [-764, 63, 232, 161, 92],
+    [-123, 177, -822, 363, 87],
+    [206, 192, -812, 257, 81],
+    [421, 32, 721, 240, 64],
   ]
   for (const [x, y, z, w, h] of banks) {
     const mist = new T.Mesh(geo, material)
@@ -316,14 +390,15 @@ function makeClouds(scene, uniforms) {
   }
 }
 
-export function makeWorld(scene, player, heading, renderer, trees) {
+export async function makeWorld(scene, player, heading, renderer, trees) {
   const loader = new T.TextureLoader()
-  const texture = (src) => {
-    const t = loader.load(src)
+  const texture = async (src) => {
+    const t = await loader.loadAsync(src)
     t.wrapS = t.wrapT = T.RepeatWrapping
     t.anisotropy = 4
     return t
   }
+  const [stone, crevices] = await Promise.all([texture(rockUrl), texture(normalUrl)])
   const data = new HDRLoader().parse(skyData.buffer)
   const skyMap = new T.DataTexture(data.data, data.width, data.height, T.RGBAFormat, data.type)
   skyMap.wrapS = T.RepeatWrapping
@@ -333,15 +408,17 @@ export function makeWorld(scene, player, heading, renderer, trees) {
   const cam = new T.PerspectiveCamera()
   const uniforms = {
     time: { value: 0 },
+    weather: { value: weatherAt(0, 'auto') },
+    cloudHeight: { value: 76 },
     noiseMap: { value: makeNoise() },
     sun: { value: sun },
     skyMap: { value: skyMap },
-    stone: { value: texture(rockUrl) },
-    crevices: { value: texture(normalUrl) },
+    stone: { value: stone },
+    crevices: { value: crevices },
     mirrorMap: { value: mirror.texture },
     mirrorVP: { value: new T.Matrix4() },
     ledge: { value: cliff },
-    field: { value: new T.Vector4(meadow.x, meadow.z, glade.x, glade.z) },
+    field: { value: new T.Vector2(meadow.x, meadow.z) },
     rider: { value: player },
     heading: { value: heading },
     speed: { value: 0 },
@@ -373,24 +450,48 @@ export function makeWorld(scene, player, heading, renderer, trees) {
   key.shadow.normalBias = 0.075
   const fill = new T.DirectionalLight(0xceddef, 0.76)
   fill.position.set(-0.65, 0.58, 0.41)
-  scene.add(key, fill, new T.HemisphereLight(0xfff5df, 0x4e6370, 1.25))
+  const ambient = new T.HemisphereLight(0xfff5df, 0x4e6370, 1.25)
+  scene.add(key, fill, ambient)
+  const weather = uniforms.weather.value
+  const target = new T.Vector4()
+  const sunColor = key.color.clone(), twilight = new T.Color(0xff9e57), moonlight = new T.Color(0x7eb4ff)
+  const daylight = scene.fog.color.clone(), dusk = new T.Color(0xdf9474), night = new T.Color(0x243a58)
+  const rain = new T.Color(0x869ca6)
+  let lastTime = 0
+  function changeSky(time, mode) {
+    weatherAt(time, mode, target)
+    weather.lerp(target, 1 - Math.exp(-2.1 * (time - lastTime)))
+    lastTime = time
+    const { x, y, z, w } = weather
+    uniforms.cloudHeight.value = 78 + 10 * Math.sin(time * 0.021) - 11 * x - 15 * w
+    key.color.copy(sunColor).lerp(twilight, y).lerp(moonlight, z)
+    key.intensity = 3.65 - 0.38 * x - 0.67 * y - 2.52 * z - 2.32 * w
+    fill.intensity = 0.76 - 0.48 * z
+    ambient.intensity = 1.25 - 0.23 * y - 0.96 * z - 0.3 * w
+    ambient.color.setHex(0xfff5df).lerp(moonlight, z)
+    scene.fog.color.copy(daylight).lerp(dusk, y).lerp(night, z).lerp(rain, w)
+    scene.fog.density = 0.00235 + 0.001 * x + 0.0014 * w
+  }
   const cull = plantForest(scene, uniforms, common, land, renderer, trees)
   makeClouds(scene, uniforms)
-  makeHalls(scene, halls)
+  const towers = makeHalls(scene, halls)
   const { hall, palace, garden, sail } = makeLandmarks(
     scene,
     uniforms.stone,
     uniforms.rider,
     uniforms.time,
-    paintedSilk()
+    paintedSilk(),
+    uniforms.weather
   )
-  valleyStele(scene, uniforms.stone)
+  valleyStele(scene, uniforms.stone, uniforms.weather)
   const fieldVisibility = makeMeadow(scene, uniforms)
+  const showTree = makeAncientTree(scene, uniforms, common, trees)
+  const showHighlands = makeHighlands(scene, uniforms, common)
   const bloom = makeBlossoms(garden, uniforms)
   inscription(palace, '黄 枫 主 殿', 22.12, 4.91, 17.8)
   inscription(hall, '议 事 殿', 12.55, 1.8, 9.2)
   inscription(garden, '百 药 园', 3.83, 18.71, 4.2)
-  const updateVisitors = makeVisitors(scene, uniforms, common)
+  const { updateVisitors, residents } = makeVisitors(scene, uniforms, common)
   const flock = new T.Group()
   const feather = new T.MeshBasicMaterial({ color: 0x293e44, side: T.DoubleSide })
   // Each bird has two hinged wings, with a staggered beat across the flock.
@@ -432,28 +533,59 @@ export function makeWorld(scene, player, heading, renderer, trees) {
   }
   scene.add(flock)
   shoreline(scene, rock, land)
+  const highFlock = flock.clone()
+  scene.add(highFlock)
+  const drift = makeDrift(scene, uniforms)
   const look = new T.Vector3()
+  let startled = -100
   let frame = 0
-  function render(renderer, camera, time, speed) {
+  function render(renderer, camera, time, speed, mode, listening, talking) {
+    changeSky(time, mode)
     cull(camera)
     fieldVisibility()
-    updateVisitors(time)
+    showTree(camera.position)
+    showHighlands(camera.position)
+    land.update(camera.position)
+    // Beyond the fog, even small roof tiles were reaching both render passes.
+    for (const tower of towers) tower.visible = camera.position.distanceToSquared(tower.position) < 740 ** 2
+    palace.visible = camera.position.distanceToSquared(palace.position) < 930 ** 2
+    hall.visible = camera.position.distanceToSquared(hall.position) < 830 ** 2
+    garden.visible = camera.position.distanceToSquared(garden.position) < 830 ** 2
+    const speaker = updateVisitors(time, listening, talking)
     sail(time)
     sky.position.copy(camera.position)
     water.position.set(player.x, 0, player.z)
     flock.position.set(
-      Math.sin(time * 0.051) * 149 + 16,
-      67 + 8 * Math.sin(time * 0.162),
-      -137 + Math.sin(time * 0.076) * 83
+      Math.sin(time * 0.051) * 21,
+      22 + 9 * Math.sin(time * 0.162),
+      166 + Math.sin(time * 0.076) * 16
     )
+    highFlock.position.set(149 * Math.sin(time * 0.051) + 16, 67 + 8 * Math.sin(time * 0.162),
+      -137 + 83 * Math.sin(time * 0.076))
+    highFlock.rotation.y = Math.atan2(-7.6 * Math.cos(time * 0.051), -6.31 * Math.cos(time * 0.076))
+    if (speed > 8 && time - startled > 13 && player.distanceTo(flock.position) < 52) startled = time
+    const age = time - startled
     uniforms.speed.value = speed
     flock.children.forEach((bird, i) => {
-      const flap = Math.cos(4.9 * time + i * 0.93) * 0.51
+      const t = Math.max(0, age - (i % 4) * 0.083)
+      const flee = T.MathUtils.smoothstep(t, 0, 2.8) * (1 - T.MathUtils.smoothstep(t, 4, 13))
+      const side = i - 6
+      bird.position.set(
+        side * 3.6 + flee * (side > 0 ? 27 : -27) + flee * side * 2.9,
+        2.7 * Math.sin(i * 3.4) + Math.abs(side) * 0.55 + flee * (27 + (i % 4) * 4),
+        -Math.abs(side) * 4 - flee * (36 + (i % 3) * 8)
+      )
+      bird.rotation.y = (side > 0 ? -0.86 : 0.86) * flee
+      const flap = Math.cos(4.9 * time + i * 0.93 + 4.5 * Math.min(t, 3)) * (0.51 + 0.22 * flee)
+      const wings = highFlock.children[i].children
+      wings[0].rotation.z = Math.cos(4.9 * time + i * 0.93) * 0.51
+      wings[1].rotation.z = -wings[0].rotation.z
       bird.children[0].rotation.z = flap
       bird.children[1].rotation.z = -flap
     })
     uniforms.time.value = time
-    if (frame++ % 2 === 0) {
+    drift.group.visible = false
+    if (frame++ % (camera.position.y > 178 ? 4 : 2) === 0) {
       cam.projectionMatrix.copy(camera.projectionMatrix)
       cam.position.copy(camera.position)
       cam.position.y *= -1
@@ -468,9 +600,13 @@ export function makeWorld(scene, player, heading, renderer, trees) {
       renderer.setRenderTarget(null)
       water.visible = true
     }
+    drift.group.visible = true
+    drift.rain.visible = weather.w > 0.01
+    drift.mist.visible = Math.abs(player.y - uniforms.cloudHeight.value) < 39
     renderer.render(scene, camera)
+    return speaker
   }
-  return { render, bloom }
+  return { render, bloom, residents, weather, get startled() { return startled } }
 }
 
 // Boulders are partially embedded in the bank and stay below the flight clearance.
@@ -506,7 +642,7 @@ function shoreline(scene, material, land) {
         shade.push(land.lightAt(px, pz))
       }
     }
-  dressCliff(scene, matrices, shade, material.uniforms.time)
+  dressCliff(scene, matrices, shade, material.uniforms)
   geometry.setAttribute('lit', new T.InstancedBufferAttribute(new Float32Array(shade), 1))
   const stones = new T.InstancedMesh(geometry, material, matrices.length)
   matrices.forEach((m, i) => stones.setMatrixAt(i, m))
@@ -515,7 +651,7 @@ function shoreline(scene, material, land) {
 
 // The camera starts within a few metres of the lip. Break up its silhouette
 // with the same stone instances as the banks, plus one batch of windblown grass.
-function dressCliff(scene, matrices, shade, time) {
+function dressCliff(scene, matrices, shade, { time, weather }) {
   const dummy = new T.Object3D()
   function stone(x, z, w, h, d) {
     z += cliff.z
@@ -597,14 +733,15 @@ function dressCliff(scene, matrices, shade, time) {
   const grass = new T.Mesh(
     geo,
     new T.ShaderMaterial({
-      uniforms: { time, height: { value: cliff.y } },
+      uniforms: { time, weather, height: { value: cliff.y } },
       side: T.DoubleSide,
       vertexShader: `
       uniform float time,height;
+      uniform vec4 weather;
       attribute vec3 color;
       varying vec3 tint;
       void main(){
-        tint=color;
+        tint=color*(vec3(1.)-vec3(.68,.51,.31)*weather.z-vec3(.29,.19,.12)*weather.w);
         vec3 v=position;
         float breeze=sin(3.*time+v.z*1.5+.6*v.x)+.55*sin(4.2*time+3.9*v.x);
         v.x+=breeze*.085*clamp(v.y-height,0.,.8);

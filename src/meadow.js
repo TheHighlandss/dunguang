@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { meadow, glade, fieldPoint, noise } from './valley.js'
+import { meadow, glade, gladeRadius, ancientTree, ground, fieldPoint, noise } from './valley.js'
 
 // One cutout atlas for several clusters of fine grass, wild chrysanthemums
 // and seed heads. It is painted at load time, not redrawn when the wind blows.
@@ -85,22 +85,26 @@ function paintFlowers(random) {
   return texture
 }
 
-export function makeMeadow(scene, { time, rider }) {
+export function makeMeadow(scene, { time, rider, weather }) {
   let seed = 70231
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
   const p = new T.Vector3()
-  function cover(site, count, material) {
+  const tile = 32
+  function cover(site, count, material, cx = 0, cz = 0) {
     const anchors = [],
       details = []
+    const field = site === glade
+    const w = field ? tile / 2 : site.width, d = field ? tile / 2 : site.depth
     for (let i = 0; i < count; i++) {
-      const x = (random() - 0.5) * 2 * site.width,
-        z = (random() - 0.5) * 2 * site.depth
+      const x = cx + (random() - 0.5) * 2 * w,
+        z = cz + (random() - 0.5) * 2 * d
       const patch = noise(0.144 * x, 0.144 * z)
       let kind = 0
-      if (site === glade) {
-        if (Math.hypot(x / site.width, z / site.depth) > 0.97 + patch * 0.092) continue
-        const weight = random() + patch * 0.31
-        kind = weight < 0.25 ? 0 : weight < 0.29 ? 1 : weight < 0.92 ? 2 : 3
+      if (field) {
+        const r = gladeRadius(x + glade.x, z + glade.z)
+        if (r > 0.986 + patch * 0.025 || Math.hypot(x + glade.x - ancientTree.x, z + glade.z - ancientTree.z) < 5) continue
+        const weight = random() + patch * 0.38 + noise(x * 0.04, z * 0.04) * 0.22
+        kind = weight < 0.18 || r > 0.957 ? 0 : weight < 0.21 ? 1 : weight < 0.97 ? 2 : 3
       } else {
         const dockPath = Math.hypot(
           x - T.MathUtils.clamp(x, -38, -5),
@@ -110,28 +114,30 @@ export function makeMeadow(scene, { time, rider }) {
           continue
       }
       fieldPoint(x, z, p, site)
-      const size = (0.64 + random() * 0.49) * (0.8 + 0.23 * noise(x * 0.12, z * 0.16)) * (kind === 0 ? 0.72 : 1)
+      const size = (0.64 + random() * 0.49) * (0.89 + 0.20 * noise(x * 0.12, z * 0.16)) * (kind === 0 ? 0.79 : 1)
       anchors.push(p.x, p.y - 0.055, p.z, size)
-      details.push(kind, random(), patch)
+      details.push(kind, random(), patch, field ? i / count : -1)
     }
+    if (!anchors.length) return
     const g = new T.InstancedBufferGeometry()
     g.setAttribute('position', new T.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, -0.5, 1, 0, 0.5, 1, 0], 3))
     g.setAttribute('cluster', new T.InstancedBufferAttribute(new Float32Array(anchors), 4))
-    g.setAttribute('variant', new T.InstancedBufferAttribute(new Float32Array(details), 3))
+    g.setAttribute('variant', new T.InstancedBufferAttribute(new Float32Array(details), 4))
     g.setIndex([0, 1, 2, 2, 1, 3])
     g.instanceCount = anchors.length / 4
-    g.boundingSphere = new T.Sphere(new T.Vector3().copy(site), 55)
+    g.boundingSphere = new T.Sphere(new T.Vector3(site.x + cx, site.y, site.z + cz), Math.hypot(w, d) + 4)
     const mesh = new T.Mesh(g, material)
     scene.add(mesh)
     return mesh
   }
   const m = new T.ShaderMaterial({
-    uniforms: { time, rider, atlas: { value: paintFlowers(random) } },
+    uniforms: { time, rider, weather, atlas: { value: paintFlowers(random) } },
     side: T.DoubleSide,
     alphaToCoverage: true,
     vertexShader: `
       attribute vec4 cluster;
-      attribute vec3 variant;
+      uniform vec4 weather;
+      attribute vec4 variant;
       uniform vec3 rider;
       uniform float time;
       varying vec2 coord;
@@ -145,15 +151,23 @@ export function makeMeadow(scene, { time, rider }) {
         vec3 side=normalize(vec3(eye.z,.001,-eye.x));
         vec3 above=normalize(cross(eye,side));
         vec3 up=mix(vec3(0.,1.,0.),above,.67*smoothstep(.26,.94,eye.y/dist));
-        float wind=sin(time*1.52+p.x*.53-p.z*.31)+.49*sin(time*3.2+p.x*1.13+variant.y);
+        float gust=sin(p.x*.17+p.z*.065-time*1.56+sin(p.z*.28+time*.6));
+        float wind=gust+.34*sin(time*2.7+p.x*.72-p.z*.43+variant.y);
         vec2 away=p.xz-rider.xz;
         vec2 bend=away*(1.-smoothstep(.0,.99,length(away)));
-        p+=cluster.w*(position.x*side*1.17+y*up);
+        float size=1.;
+        if(variant.w>=0.){
+          float reach=variant.w<.04?197.:(variant.w<.19?93.:46.);
+          float fade=1.-smoothstep(reach*.71,reach,dist);
+          size=(1.+1.18*smoothstep(26.,90.,dist))*fade;
+        }
+        p+=cluster.w*size*(position.x*side*1.28+y*up);
         p.xz+=(bend*.54+vec2(.095*wind,.032*wind))*y;
         coord=vec2((variant.x+position.x+.5)*.25,y);
         float light=.70+.135*variant.y+.188*variant.z+.054*wind;
         tint=vec3(1.,.998,.93)*light*mix(.47,1.26,sqrt(y));
-        mist=smoothstep(28.,225.,dist);
+        tint*=vec3(1.)-weather.z*vec3(.62,.46,.29)-weather.w*vec3(.22,.13,.08);
+        mist=variant.w<0.?0.:smoothstep(29.,112.,dist);
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
       }`,
     fragmentShader: `
@@ -164,18 +178,27 @@ export function makeMeadow(scene, { time, rider }) {
       void main(){
         vec4 c=texture2D(atlas,coord);
         if(c.a<.29)discard;
-        vec3 color=mix(c.rgb*tint,vec3(.43,.53,.54),.42*mist);
+        vec3 color=mix(c.rgb*tint,vec3(.91,.89,.74)*tint,.92*mist);
         gl_FragColor=vec4(color,smoothstep(.29,.73,c.a));
       }`,
   })
   const grass = cover(meadow, 15600, m)
-  const flowers = cover(glade, 41300, m)
+  // Each prefix of the scattered instances covers its entire tile. At
+  // distance we can thin it without losing contiguous swathes of white.
+  const flowers = []
+  for (let i = -6; i <= 6; i++) {
+    for (let j = -5; j <= 5; j++) {
+      const mesh = cover(glade, 5600, m, ancientTree.x - glade.x + i * tile, ancientTree.z - glade.z + j * tile)
+      if (mesh) flowers.push(mesh)
+    }
+  }
   const seeds = new T.BufferGeometry(),
     locations = []
-  for (let i = 0; i < 980; i++) {
+  for (let i = 0; i < 4500; i++) {
     const a = random() * Math.PI * 2,
       r = 0.8 * Math.sqrt(random())
-    fieldPoint(glade.width * r * Math.cos(a), glade.depth * r * Math.sin(a), p, glade)
+    const x = ancientTree.x + glade.width * r * Math.cos(a), z = ancientTree.z + glade.depth * r * Math.sin(a)
+    p.set(x, ground(x,z), z)
     locations.push(p.x, p.y + random() * 3, p.z)
   }
   seeds.setAttribute('position', new T.Float32BufferAttribute(locations, 3))
@@ -208,7 +231,12 @@ export function makeMeadow(scene, { time, rider }) {
   scene.add(drifting)
   return () => {
     grass.visible = rider.value.distanceToSquared(meadow) < 235 ** 2
-    flowers.visible = rider.value.distanceToSquared(glade) < 225 ** 2
-    drifting.visible = rider.value.distanceToSquared(glade) < 88 ** 2
+    for (const mesh of flowers) {
+      const g = mesh.geometry
+      const d = rider.value.distanceTo(g.boundingSphere.center) - g.boundingSphere.radius - 10
+      mesh.visible = d < 197
+      if (mesh.visible) g.instanceCount = Math.min(g.attributes.cluster.count, d < 46 ? 5600 : d < 93 ? 1064 : 224)
+    }
+    drifting.visible = rider.value.distanceToSquared(glade) < 257 ** 2
   }
 }

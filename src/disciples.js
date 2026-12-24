@@ -1,4 +1,4 @@
-import { clearFerry } from './ferry.js'
+import { clearFerry, ferryPeriod, legTime } from './ferry.js'
 import * as T from 'three'
 import { assembly, meadow, herbs, mainHall, flightFloor } from './valley.js'
 import { surface, world } from './courtyard.js'
@@ -47,10 +47,54 @@ function patrol(site, x, z, endX, endZ, face, offset) {
   }
 }
 
+function duty(site, x, z, face, role, offset = 0) {
+  const route = patrol(site, x, z, x, z, face, offset)
+  return {
+    site, role,
+    sample(time, out, state) {
+      route.sample(time, out, state)
+      if (!state) return out
+      const t = time + offset
+      state.face = site.angle + face
+      if (role === 'practice') {
+        const beat = (t % 5.6) / 5.6
+        state.gesture = smoothstep(beat, 0.06, 0.45) - smoothstep(beat, 0.48, 0.61)
+        state.face += 0.52 * state.gesture - 0.23
+      } else if (role === 'gather') {
+        state.gesture = 0.5 - 0.5 * Math.cos(t * 1.27)
+      } else if (role === 'welcome') {
+        const arrival = (t % ferryPeriod) - legTime
+        state.gesture = smoothstep(arrival, 2, 4.8) - smoothstep(arrival, 7.8, 9.6)
+        state.face += 0.7 * smoothstep(arrival, 5, 10) * (1 - smoothstep(arrival, 12, 17))
+      } else state.gesture = 0
+      return out
+    },
+  }
+}
+
+function neighbours(site, topic, left, right) {
+  return [left, right].map(([x, z, face], i) => ({
+    ...patrol(site, x, z, x, z, face, i * Math.PI),
+    topic,
+  }))
+}
+
+export function apprenticePost(path) {
+  if (path === 'garden') return patrol(herbs, -3.2, 3.32, -3.2, 3.32, Math.PI, 1)
+  if (path === 'lecture') return patrol(assembly, -3, 12.8, -3, 12.8, Math.PI, 1)
+  return patrol(mainHall, 4.8, 52.5, 4.8, 52.5, 2.1, 1)
+}
+
 export function residentPaths() {
   return [
-    patrol(mainHall, -4.2, 54, -4.2, 54, -1.57, 1),
-    patrol(mainHall, -2.8, 54, -2.8, 54, 1.57, 3.5),
+    duty(mainHall, 10, 54.5, -Math.PI / 2, 'practice'),
+    duty(mainHall, 14, 54.5, Math.PI / 2, 'practice', 2.8),
+    duty(mainHall, -8, 37, Math.PI, 'sit'),
+    duty(mainHall, -6, 37, Math.PI, 'sit', 0.6),
+    duty(mainHall, -2.5, 62.6, Math.PI, 'welcome'),
+    { ...duty(herbs, 3.7, 3.37, Math.PI, 'gather'), topic: 'beds' },
+    { ...duty(herbs, -6.7, 9.98, 0, 'gather', 2.5), topic: 'basket' },
+    ...neighbours(mainHall, 'hall', [-4.2, 54, -1.57], [-2.8, 54, 1.57]),
     patrol(mainHall, 3.4, 58, 3.4, 6, 0, 8),
     patrol(mainHall, -5.8, 49, -5.8, 8, 0, 27),
     patrol(mainHall, 22, 57, 5, 57, 0, 0),
@@ -59,10 +103,8 @@ export function residentPaths() {
     patrol(mainHall, -24, 9, 24, 9, 0, 4),
     patrol(mainHall, -30, 34.5, -16, 34.5, 0, 1),
     patrol(mainHall, 12, 60, 38, 60, 0, 6),
-    patrol(assembly, -3.18, 22.97, -3.18, 22.97, -1.32, 0),
-    patrol(assembly, -1.91, 22.45, -1.91, 22.45, 1.91, 3.14),
-    patrol(assembly, 2.18, 12.91, 2.18, 12.91, -1.39, 2.21),
-    patrol(assembly, 3.63, 12.78, 3.63, 12.78, 1.88, 5.35),
+    ...neighbours(assembly, 'register', [-3.18, 22.97, -1.32], [-1.91, 22.45, 1.91]),
+    ...neighbours(assembly, 'books', [2.18, 12.91, -1.39], [3.63, 12.78, 1.88]),
     patrol(assembly, -14.5, 4.13, 10.8, 4.13, 0, 7),
     patrol(assembly, -17.5, 7.59, -6.79, 7.59, 0, 11),
     patrol(assembly, 0.87, 23.18, 0.87, 3.37, 0, 1),
@@ -70,8 +112,8 @@ export function residentPaths() {
     patrol(assembly, 5.21, 27.4, 20.8, 27.4, 0, 16),
     patrol(meadow, 4, 9.9, 12.35, -9.26, 0, 3.1),
     patrol(meadow, 14.1, -12, 27.78, -29.27, 0, 2.5),
-    patrol(meadow, -10.4, 1.45, -10.4, 1.45, -1.34, 4),
-    patrol(meadow, -8.91, 1.17, -8.91, 1.17, 1.62, 0.86),
+    ...neighbours(meadow, 'pier', [-10.4, 1.45, -1.34], [-8.91, 1.17, 1.62]),
+    { ...apprenticePost(), apprentice: true },
   ]
 }
 

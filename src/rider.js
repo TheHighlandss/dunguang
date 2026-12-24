@@ -191,12 +191,14 @@ export function makeSpray(scene) {
     spray.visible = player.y < 5 && speed > 6
     if (!spray.visible) return
     spray.position.set(player.x, 0.04, player.z)
-    material.opacity = (5 - player.y) * 0.23
+    const force = T.MathUtils.smoothstep(speed, 6, 97)
+    material.opacity = (5 - player.y) * (0.15 + 0.085 * force)
     spray.rotation.y = angle
     for (let i = 0; i < p.count; i++) {
       const a = (i * 0.38717 + t * 2.1) % 1
-      const radius = 0.16 + a * (1.3 + 0.6 * Math.sin(i))
-      p.setXYZ(i, i % 2 ? radius : -radius, a * (1 - a) * (1.3 + 0.87 * Math.cos(i * 7)), a * 5.6)
+      const radius = 0.16 + a * (1.3 + 0.6 * Math.sin(i) + force * 1.35)
+      const lift = (1.3 + 0.87 * Math.cos(i * 7)) * (1 + 2.1 * force)
+      p.setXYZ(i, i % 2 ? radius : -radius, a * (1 - a) * lift, a * (5.6 + 8 * force))
     }
     p.needsUpdate = true
   }

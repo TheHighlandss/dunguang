@@ -1,5 +1,5 @@
 import { MathUtils, Vector3 } from 'three'
-import { assembly, mainHall, glade, herbs, meadow, fieldPoint, flightFloor } from './valley.js'
+import { assembly, mainHall, glade, gladeRadius, ancientTree, herbs, meadow, fieldPoint, flightFloor } from './valley.js'
 
 const { clamp, damp, lerp, smoothstep } = MathUtils
 
@@ -9,6 +9,11 @@ export const stairs = [
   { z: 11.32, y: 3.39, width: 12, depth: 0.52, tread: 0.44, rise: 0.232, thickness: 0.27 },
 ]
 export const greatSteps = [46, 33, 20]
+// The pier ends meet the open rail at deck level, in each court's local frame.
+export const piers = new Map([
+  [meadow, { x: -5, edge: -36.5, side: -1, halfWidth: 2.08, height: 0.16 }],
+  [mainHall, { x: 0, edge: 72, side: 1, halfWidth: 3.4, height: 0.27 }],
+])
 export const tread = 0.48,
   rise = 0.22,
   stepCount = 16
@@ -26,7 +31,7 @@ const courts = [
   { site: herbs, name: '百药园', entry: 11.39 },
   { site: meadow, name: '迎仙渡', entry: 16 },
   { site: mainHall, name: '黄枫主殿', entry: 55 },
-  { site: glade, name: '听风坪', entry: 12 },
+  { site: glade, name: '听风坪', entry: 40 },
 ]
 
 function local(site, p, out) {
@@ -44,17 +49,40 @@ export function world(site, point, out) {
 }
 
 const relative = new Vector3()
+export const landingHeight = 70
+export const gladeLandingHeight = 48
+
+// The approach can be seen from above even before the rider is low enough to land.
+export function aboveCourt(site, p) {
+  if (site === glade) return Math.abs(p.x - ancientTree.x) < 236 && gladeRadius(p.x, p.z) < 0.99
+  const { x, z } = local(site, p, relative)
+  return Math.abs(x) <= site.width + 7 && z >= -site.depth * 0.7 && z <= site.depth + 25
+}
+
+// Aim for open ground clear of roofs and the glade's tree canopy.
+const approaches = courts.map(({ site, name, entry }) => ({
+  site,
+  name,
+  point: world(site, new Vector3(0, 0, entry), new Vector3()),
+}))
+export const waypoints = approaches.filter(({ site }) => site !== glade)
+export const gladeWaypoint = approaches.find(({ site }) => site === glade)
+
+export function inGlade(p) {
+  const y = p.y - glade.y
+  return y > -8 && y < gladeLandingHeight && aboveCourt(glade, p)
+    && Math.hypot(p.x - ancientTree.x, p.z - ancientTree.z) > ancientTree.radius
+}
+
 export function landingSite(p) {
   for (const court of courts) {
     const { site } = court
-    const { x, y, z } = local(site, p, relative)
-
     if (site === glade) {
-      if (Math.hypot(x / site.width, z / site.depth) < 0.92 && y > -2 && y < 36) return court
+      if (inGlade(p)) return court
       continue
     }
-    if (Math.abs(x) <= site.width + 7 && z >= -site.depth * 0.7 && z <= site.depth + 25 && y >= -8 && y < 70)
-      return court
+    const y = p.y - site.y
+    if (y >= -8 && y < landingHeight && aboveCourt(site, p)) return court
   }
   return null
 }
@@ -63,8 +91,13 @@ export function landingSite(p) {
 // A null surface is a wall, an obstacle or a drop beyond the playable edge.
 export function surface(site, x, z) {
   const u = Math.abs(x)
+  const pier = piers.get(site)
+  if (pier && Math.abs(x - pier.x) <= pier.halfWidth && (z - pier.edge) * pier.side <= 0) {
+    if (site === meadow ? z < -28 : z > 66.4) return pier.height
+  }
   if (site === glade) {
-    if (Math.hypot(x / site.width, z / site.depth) > 0.94) return null
+    if (gladeRadius(site.x + x, site.z + z) > 0.992 ||
+        Math.hypot(site.x + x - ancientTree.x, site.z + z - ancientTree.z) < 5.6) return null
     return fieldPoint(x, z, relative, site).y - site.y
   }
   if (site === mainHall) {
@@ -122,6 +155,26 @@ export function surface(site, x, z) {
   return z >= 5.8 ? 3.315 : 6.575
 }
 
+function openSkyAt(site, x, z) {
+  const u = Math.abs(x)
+  if (site === mainHall) return z > 13.5
+  if (site === meadow || site === glade) return true
+  if (site === herbs) return !((u < 9 && z > -6.65 && z < 1.72) || (u < 5.2 && z > 15.88))
+  return z > 3.5 && !(u > 7 && z > 8.2 && z < 15.9) && !(u > 21.35 && z < 5.5)
+}
+
+// The flight floor also protects the camera from nearby roofs and trees.
+// Only accept contact over a walkable surface within the plaza's clearance.
+export function canTouchDown(site, position) {
+  const { x, z } = local(site, position, relative)
+  if (!openSkyAt(site, x, z)) return false
+  const y = surface(site, x, z)
+  if (y === null) return false
+  const gap = position.y - site.y - y
+  const clearance = site === mainHall || site === assembly ? 17 : site === herbs ? 10 : 3.6
+  return gap >= 0 && gap <= clearance
+}
+
 const summonTime = 1.16
 export class Visit {
   phase = 'landing'
@@ -138,12 +191,30 @@ export class Visit {
   flare = 0
   reach = 0
   focus = 0
-  constructor(court, flight) {
+  constructor(court, flight, inPlace = false) {
     this.court = court
     this.point = new Vector3()
     this.from = flight.position.clone()
     this.to = new Vector3()
     if (court.entry === undefined) return
+    if (inPlace || court.site === glade) {
+      const p = local(court.site, this.from, this.point)
+      p.y = surface(court.site, p.x, p.z)
+      world(court.site, p, this.to)
+      this.yaw = flight.yaw
+      if (inPlace) {
+        this.high = this.from.y
+        this.duration = 0.34 + (this.from.y - this.to.y) * 0.048
+        this.turn = 0
+        return
+      }
+      // A manual approach to the glade frames the tree as the rider lands.
+      this.high = Math.max(this.from.y, this.to.y + 3)
+      this.duration = 1.12 + this.from.distanceTo(this.to) * 0.022
+      const angle = Math.atan2(ancientTree.x - this.to.x, this.to.z - ancientTree.z)
+      this.turn = MathUtils.euclideanModulo(angle - flight.yaw + Math.PI, Math.PI * 2) - Math.PI
+      return
+    }
     this.point.set(0, surface(court.site, 0, court.entry), court.entry)
     world(court.site, this.point, this.to)
     // Approaches from the side or the back must clear the upper roof.
@@ -154,7 +225,7 @@ export class Visit {
         ? localZ < 15
           ? 82
           : 41
-        : court.site === meadow || court.site === glade
+        : court.site === meadow
         ? 12
         : court.site === herbs
         ? 13
@@ -177,12 +248,7 @@ export class Visit {
     return visit
   }
   get openSky() {
-    const { x, z } = this.point,
-      u = Math.abs(x)
-    if (this.court.site === mainHall) return z > 13.5
-    if (this.court.site === meadow || this.court.site === glade) return true
-    if (this.court.site === herbs) return !((u < 9 && z > -6.65 && z < 1.72) || (u < 5.2 && z > 15.88))
-    return z > 3.5 && !(u > 7 && z > 8.2 && z < 15.9) && !(u > 21.35 && z < 5.5)
+    return openSkyAt(this.court.site, this.point.x, this.point.z)
   }
   // Keep the chase camera above steps, and pull it forward before it
   // crosses the hall facade or either cottage when the player turns.
@@ -195,6 +261,10 @@ export class Visit {
     for (let d = 0.25; d <= radius; d += 0.2) {
       const u = Math.abs(x + d * dx),
         v = z + d * dz
+      if (site === glade && Math.hypot(glade.x + x + d * dx - ancientTree.x, glade.z + v - ancientTree.z) < 4.6) {
+        radius = Math.max(1.5, d - 0.2)
+        break
+      }
       if (
         (site === herbs && u < 7.96 && v > -5.56 && v < 0.69) ||
         (site === assembly && v < 1.75 && u < 19.7) ||
@@ -217,8 +287,28 @@ export class Visit {
     this.from.copy(p)
     this.to.copy(p)
     this.to.y = flightFloor(p.x, p.z) + 4
+    if (this.court.site === glade) {
+      // Glide out under the branches before climbing past the crown.
+      const dx = p.x - ancientTree.x, dz = p.z - ancientTree.z
+      const r = Math.hypot(dx, dz)
+      const length = Math.max(0, ancientTree.radius + 14 - r)
+      this.to.x += dx * length / r
+      this.to.z += dz * length / r
+      this.to.y = Math.max(p.y + 10, flightFloor(this.to.x, this.to.z) + 4)
+      this.duration = 1.02 + length / 43
+      return true
+    }
     this.duration = 0.9 + (this.to.y - p.y) * 0.026
     return true
+  }
+  approach(u, flight) {
+    // Cross the parapet while still aloft, then ease down into the court.
+    const p = flight.position
+    const progress = smoothstep(u, 0, 0.82)
+    p.lerpVectors(this.from, this.to, progress)
+    p.y = lerp(this.from.y, this.high, smoothstep(u, 0, 0.33))
+    p.y = lerp(p.y, this.to.y + 1.24, smoothstep(u, 0.31, 1))
+    flight.yaw = this.yaw + this.turn * progress
   }
   advance(dt, flight, input) {
     const p = flight.position
@@ -229,13 +319,8 @@ export class Visit {
     this.elapsed += dt
     const t = this.elapsed
     if (this.phase === 'landing') {
-      // Cross the parapet while still aloft, then ease down into the court.
       const u = clamp(t / this.duration, 0, 1)
-      const approach = smoothstep(u, 0, 0.82)
-      p.lerpVectors(this.from, this.to, approach)
-      p.y = lerp(this.from.y, this.high, smoothstep(u, 0, 0.33))
-      p.y = lerp(p.y, this.to.y + 1.24, smoothstep(u, 0.31, 1))
-      flight.yaw = this.yaw + this.turn * approach
+      this.approach(u, flight)
       this.follow = 1 - smoothstep(u, 0.18, 1)
       const step = t - this.duration
       this.sword = 1 - smoothstep(step, 0, 0.82)
@@ -268,6 +353,11 @@ export class Visit {
       this.follow = smoothstep(rise, 0, 0.89)
       p.y = this.from.y + 1.24 * smoothstep(t, 0.4, 0.96) + 0.24 * this.leap
       p.y = lerp(p.y, this.to.y, smoothstep(rise, 0, 1))
+      if (this.court.site === glade) {
+        const clear = smoothstep(rise, 0, 0.79)
+        p.x = lerp(this.from.x, this.to.x, clear)
+        p.z = lerp(this.from.z, this.to.z, clear)
+      }
       if (rise >= 1) flight.visit = null
     }
     flight.heading.set(Math.sin(flight.yaw), 0, -Math.cos(flight.yaw))
@@ -296,7 +386,9 @@ export class Visit {
       p.y = hx
     }
     const hz = this.heightAt(p.x, z + dz)
-    if (hz !== null && Math.abs(hz - p.y) < 0.26) {
+    const crossing = hz === null && dz && flight.crossing(z + dz)
+    if (crossing) p.z += dz
+    else if (hz !== null && Math.abs(hz - p.y) < 0.26) {
       p.z += dz
       p.y = hz
     }
@@ -311,6 +403,7 @@ export class Visit {
     this.run = damp(this.run, moving && boost ? 1 : 0, 16, dt)
     this.stride += (travel * Math.PI * 2) / (boost ? 2.76 : 1.53)
     this.place(flight)
+    if (crossing) flight.crossPier(crossing)
   }
   place(flight) {
     world(this.court.site, this.point, flight.position)

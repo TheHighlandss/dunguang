@@ -1,6 +1,6 @@
 import { MathUtils, Object3D, Vector3 } from 'three'
-import { Visit, world } from './courtyard.js'
-import { deckHeightAt, ferryPose, ferryStop, ferryPeriod, legTime, stopTime } from './ferry.js'
+import { Visit, piers, world } from './courtyard.js'
+import { deckHeightAt, deckPosition, ferryPose, ferryStop, ferryPeriod, legTime, stopTime } from './ferry.js'
 import { flightFloor, mainHall, meadow } from './valley.js'
 
 const { lerp, smoothstep, euclideanModulo } = MathUtils
@@ -16,7 +16,8 @@ export function waitTime(time, site) {
 // Both piers have the same height as the open deck. Keep the second
 // walking lane clear of the four novices that use the centre of the gate.
 export function atPier(flight, site) {
-  const local = site === mainHall ? new Vector3(-lane, 0.27, 66) : new Vector3(-5 - lane, 0.16, -32)
+  const { x, height } = piers.get(site)
+  const local = new Vector3(x - lane, height, site === mainHall ? 66 : -32)
   world(site, local, flight.position)
   flight.yaw = site === mainHall ? Math.PI - site.angle : 0
   flight.heading.set(Math.sin(flight.yaw), 0, -Math.cos(flight.yaw))
@@ -40,6 +41,52 @@ export class Voyage extends Visit {
     this.point.set(lane, 0, this.side * (site === meadow ? 10.5 : 12))
     this.yaw = flight.yaw
     this.turn = turnTo(flight.yaw, Math.PI * 0.5 - this.frame.rotation.y)
+  }
+  static onFoot(flight, site) {
+    const v = new Voyage(flight, site)
+    v.phase = 'walking'
+    v.aligned = false
+    deckPosition(v.frame, flight.position, v.point)
+    v.point.y = 0
+    return v
+  }
+  static land(flight, inPlace = false) {
+    const v = new Voyage(flight, ferryStop(flight.time))
+    v.phase = 'landing'
+    v.sword = v.mounted = v.follow = 1
+    v.aligned = false
+    deckPosition(v.frame, flight.position, v.from)
+    v.yaw += v.frame.rotation.y
+    if (inPlace) {
+      const { x, z } = v.from
+      v.point.set(x, deckHeightAt(x, z), z)
+      v.duration = 0.38 + (v.from.y - v.point.y) * 0.048
+      v.turn = 0
+      v.high = v.from.y
+      return v
+    }
+    const x = v.from.x > 7 ? 10.7 : lane
+    const z = v.from.z < 0 ? -3.5 : 3.2
+    v.point.set(x, deckHeightAt(x, z), z)
+    v.duration = 1.24 + v.from.distanceTo(v.point) * 0.022
+    v.high = Math.max(v.from.y, v.from.x < -7 ? 15 : 3)
+    return v
+  }
+  approach(u, flight) {
+    // Move out beside the sails before descending. Keep both the sword
+    // and the final step attached to the current deck, including its roll.
+    const { frame, point, from } = this
+    const p = flight.position
+    p.z = lerp(from.z, point.z, smoothstep(u, 0, 0.33))
+    p.x = lerp(from.x, point.x, smoothstep(u, 0.17, 0.8))
+    p.y = lerp(from.y, this.high, smoothstep(u, 0, 0.26))
+    const descent = smoothstep(u, 0.32, 1)
+    p.y = lerp(p.y, point.y, descent)
+    p.applyQuaternion(frame.quaternion).add(frame.position)
+    // Visit steps off the sword vertically, even on a banked deck.
+    p.y += 1.24 * descent
+    this.to.copy(point).applyQuaternion(frame.quaternion).add(frame.position)
+    flight.yaw = this.yaw + this.turn * smoothstep(u, 0, 0.85) - frame.rotation.y
   }
   get approachView() {
     return this.phase === 'boarding' ? 1 - smoothstep(this.elapsed, 0.37, 1.94) : 0
@@ -105,6 +152,10 @@ export class Voyage extends Visit {
     this.court.site.angle = this.frame.rotation.y
     flight.yaw += angle - this.frame.rotation.y
     const p = this.point
+    if (this.phase === 'landing') {
+      super.advance(dt, flight, input)
+      return
+    }
     if (this.phase === 'walking') {
       // With no steering input the player looks ahead as the ship
       // turns broadside to the destination. Manual camera motion wins.

@@ -1,22 +1,27 @@
 import * as T from 'three'
 import { mainHall, meadow } from './valley.js'
-import { world } from './courtyard.js'
+import { landingHeight, piers, world } from './courtyard.js'
 
 const { smoothstep, lerp, clamp, euclideanModulo } = T.MathUtils
 export const stopTime = 9,
   travelTime = 25
 export const legTime = stopTime + travelTime
 export const ferryPeriod = legTime * 2
-export const valleyPier = new T.Vector3(meadow.x - 5, meadow.y + 0.16, meadow.z - 42.5)
-export const hallPier = world(mainHall, new T.Vector3(0, 0.27, 78), new T.Vector3())
+export const gateDepth = 6
+function berth(site) {
+  const { x, height, edge, side } = piers.get(site)
+  return world(site, new T.Vector3(x, height, edge + side * gateDepth), new T.Vector3())
+}
+export const valleyPier = berth(meadow)
+export const hallPier = berth(mainHall)
 
 export const sections = [
   [-24, 2.9, 2.6],
   [-22, 3.4, 1.9],
   [-18, 4.6, 0.4],
   [-14, 5.5, 0],
-  [-6, 6, 0],
-  [4, 6, 0],
+  [-6, gateDepth, 0],
+  [4, gateDepth, 0],
   [12, 5.4, 0.2],
   [18, 4.3, 0.86],
   [22, 2.7, 1.84],
@@ -29,12 +34,16 @@ export function deckHeightAt(x, z) {
   if (Math.abs(x - 7.1) < 0.4 && Math.abs(Math.abs(z) - 4.3) < 0.41) return null
   if (Math.abs(x - 19.1) < 0.4 && Math.abs(Math.abs(z) - 2.7) < 0.41) return null
   if (Math.abs(z) < 0.55 && (Math.abs(x - 0.35) < 0.56 || Math.abs(x - 14.5) < 0.56)) return null
+  return hullHeight(x, z, Math.abs(x) <= 3.5 ? 0 : -0.48)
+}
+
+function hullHeight(x, z, margin) {
   for (let i = 1; i < sections.length; i++) {
     const [end, width, height] = sections[i]
     if (x > end) continue
     const [start, w, y] = sections[i - 1]
     const t = (x - start) / (end - start)
-    return Math.abs(z) <= lerp(w, width, t) - 0.48 ? lerp(y, height, t) : null
+    return Math.abs(z) <= lerp(w, width, t) + margin ? lerp(y, height, t) : null
   }
   return null
 }
@@ -73,6 +82,28 @@ export function ferryPose(time, out) {
   return out
 }
 
+const ferryDeck = { name: '接引飞舟', onDeck: true }
+const landingFrame = new T.Object3D()
+const relative = new T.Vector3()
+const inverse = new T.Quaternion()
+
+export function deckPosition(frame, position, out) {
+  return out.copy(position).sub(frame.position).applyQuaternion(inverse.copy(frame.quaternion).invert())
+}
+
+export function ferryLanding(time, position, maxDeckGap) {
+  ferryPose(time, landingFrame)
+  const { x, y, z } = deckPosition(landingFrame, position, relative)
+  // Allow a few metres of drift while the rider catches a moving ship.
+  if (x < -26 || x > 30 || Math.abs(z) > 9 || y < 0.5 || y > landingHeight) return null
+  if (maxDeckGap !== undefined) {
+    const deck = deckHeightAt(x, z)
+    return deck !== null && y >= deck + 0.5 && y <= deck + maxDeckGap ? ferryDeck : null
+  }
+  const deck = hullHeight(clamp(x, -24, 28), z, 3)
+  return deck !== null && y >= deck + 0.5 ? ferryDeck : null
+}
+
 // Reserve a moving envelope above the masts. This also applies when a trail
 // samples an earlier position so the turn remains continuous across the wake.
 const traffic = new T.Object3D()
@@ -93,18 +124,23 @@ export function clearFerry(time, p, weight = 1) {
   return p
 }
 
+export const newcomers = 4
+const interval = 0.98
+const crossing = 4.68
+export const arrivalTime = legTime + (newcomers - 1) * interval + crossing
+
 export function passengers() {
   const frame = new T.Object3D()
   const local = new T.Vector3()
-  return Array.from({ length: 5 }, (_, i) => ({
+  return Array.from({ length: newcomers + 1 }, (_, i) => ({
     sample(time, out, state) {
       const t = euclideanModulo(time, ferryPeriod)
       ferryPose(t, frame)
-      const captain = i === 4
+      const captain = i === newcomers
       const boarding = t - i * 1.21
-      const leaving = t - legTime - i * 0.98
+      const leaving = t - legTime - i * interval
       const across = clamp(boarding / 4.79, 0, 1),
-        ashore = clamp(leaving / 4.68, 0, 1)
+        ashore = clamp(leaving / crossing, 0, 1)
       const seat = [-4.43, 4.69, -2.49, 2.56, 10.1][i]
       const berth = i % 2 ? -1 : 1
       let face = -Math.PI / 2
@@ -125,9 +161,9 @@ export function passengers() {
         face = Math.PI + Math.sign(seat) * Math.PI * 0.5 * spread
         walk = leaving > 0 ? 1 : 0
       }
-      if (!captain && leaving > 4.68) {
+      if (!captain && leaving > crossing) {
         // Continue across the stone court after the empty boat leaves.
-        const route = Math.min(38, (leaving - 4.68) * 1.93)
+        const route = Math.min(38, (leaving - crossing) * 1.93)
         local.set(-route, 0.295, 65.5 - 1.12 * smoothstep(route, 0, 2.4))
         world(mainHall, local, out)
         face = mainHall.angle + Math.PI * 0.5

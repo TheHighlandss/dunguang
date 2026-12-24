@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { MeshBasicMaterial, Scene, Vector3 } from 'three'
+import { weatherAt } from '../src/almanac.js'
+import { surface, waypoints } from '../src/courtyard.js'
+import { residentPaths } from '../src/disciples.js'
+import { Flight } from '../src/flight.js'
+import { Tales, findSecret } from '../src/tales.js'
+import { ancientTree, assembly, falls, glade, herbs, mainHall, terrain } from '../src/valley.js'
+
+terrain(new Scene(), new MeshBasicMaterial())
+const still = { up: 0, forward: 0, turn: 0, boost: false }
+function arrive(flight, site) {
+  flight.reset()
+  const { point } = waypoints.find((w) => w.site === site)
+  flight.position.copy(point).setY(site.y + 35)
+  assert.ok(flight.toggleSword())
+  flight.update(5, still)
+  assert.equal(flight.visit.phase, 'walking')
+}
+
+test('the letter is optional and an incorrect answer leaves the herb test open', () => {
+  const tales = new Tales(residentPaths())
+  const flight = new Flight()
+  flight.startOnCliff()
+  assert.equal(tales.nearby(flight), true)
+  flight.launch.requested = true
+  assert.equal(tales.nearby(flight), false)
+  flight.startOnCliff()
+  flight.enterMeadow()
+  assert.ok(tales.nearby(flight))
+  tales.complete(tales.chapter.next)
+  assert.equal(tales.destination, assembly)
+  assert.ok(!tales.nearby(flight))
+  arrive(flight, assembly)
+  assert.ok(tales.nearby(flight))
+  tales.complete(tales.chapter.next)
+  arrive(flight, herbs)
+  assert.ok(tales.nearby(flight))
+  assert.equal(tales.answer(0).next, null)
+  assert.equal(tales.answer(2).next, null)
+  const resumed = new Tales(residentPaths(), JSON.parse(JSON.stringify(tales.snapshot())))
+  assert.equal(resumed.stage, 'exam')
+  assert.equal(resumed.actor.site, herbs)
+  resumed.complete(resumed.answer(1).next)
+  assert.equal(resumed.destination, mainHall)
+})
+
+test('each ending relocates the same apprentice after departure and permits a return conversation', () => {
+  for (const [choice, site] of [[0, herbs], [1, assembly]]) {
+    const tales = new Tales(residentPaths(), { stage: 'choice' })
+    const flight = new Flight()
+    arrive(flight, mainHall)
+    const actor = tales.actor
+    assert.ok(tales.nearby(flight))
+    tales.complete(tales.answer(choice).next)
+    assert.ok(tales.finished)
+    tales.update(flight)
+    assert.equal(actor.site, mainHall)
+    assert.ok(!tales.nearby(flight))
+    assert.equal(tales.destination, site)
+    flight.startOnCliff()
+    tales.update(flight)
+    assert.equal(tales.actor, actor)
+    assert.equal(actor.site, site)
+    arrive(flight, site)
+    if (site === assembly) flight.update(4, { ...still, forward: 1 })
+    assert.ok(tales.nearby(flight))
+    const local = new Vector3().subVectors(tales.anchor, site).applyAxisAngle(new Vector3(0, 1, 0), -site.angle)
+    assert.ok(Math.abs(surface(site, local.x, local.z) - local.y) < 1e-6)
+    tales.complete()
+    tales.companion = false
+    tales.found.add('moon')
+    const resumed = new Tales(residentPaths(), tales.snapshot())
+    assert.ok(resumed.revisited && resumed.nearby(flight))
+    assert.equal(resumed.actor.site, site)
+    assert.deepEqual([...resumed.found], ['moon'])
+    assert.equal(resumed.companion, false)
+  }
+})
+
+test('incomplete or invalid records never unlock unknown chapters or rumors', () => {
+  for (const data of [null, {}, { stage: 'toString', found: 'spring' }, { stage: ['garden'], found: ['sun'] }]) {
+    const tales = new Tales(residentPaths(), data)
+    assert.equal(tales.stage, 'letter')
+    assert.equal(tales.found.size, 0)
+  }
+})
+
+test('five encounters depend on actual location, altitude, vessel, time and stance', () => {
+  const flight = new Flight()
+  const day = weatherAt(0, 'day'), night = weatherAt(0, 'night')
+  flight.position.set(115, 70, 8)
+  assert.equal(findSecret(flight, day), undefined)
+  flight.position.y = 19
+  assert.equal(findSecret(flight, day), 'bridge')
+  flight.position.set(falls.x + 75, 55, falls.z)
+  assert.equal(findSecret(flight, day), undefined)
+  flight.position.y = 6
+  assert.equal(findSecret(flight, day), 'spring')
+  arrive(flight, herbs)
+  assert.equal(findSecret(flight, night), undefined)
+  flight.update(2, { ...still, forward: 1 })
+  assert.equal(findSecret(flight, day), undefined)
+  assert.equal(findSecret(flight, night), 'moon')
+  assert.ok(flight.toggleSword())
+  assert.equal(findSecret(flight, night), undefined)
+  flight.reset()
+  flight.position.set(ancientTree.x + 48, glade.y + 20, ancientTree.z)
+  assert.ok(flight.toggleSword())
+  flight.update(4, still)
+  assert.equal(findSecret(flight, day), undefined)
+  flight.update(7, { ...still, forward: 1, boost: true })
+  assert.equal(findSecret(flight, day), 'tree')
+  flight.startOnCliff()
+  flight.time = 0
+  assert.ok(flight.ferry())
+  flight.update(4, still)
+  assert.ok(flight.visit.onDeck)
+  flight.visit.point.set(17, 0, 1.3)
+  assert.equal(findSecret(flight, day), undefined)
+  flight.update(10, still)
+  assert.equal(findSecret(flight, day), 'bow')
+})

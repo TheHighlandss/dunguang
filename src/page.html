@@ -14,12 +14,33 @@ button:active{transform:scale(.96)}
 button:focus-visible{outline:2px solid #ffe6a2;outline-offset:4px}
 svg{display:block;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}
 [hidden]{display:none!important}
-canvas,#hud,#rush,#shade{position:fixed;inset:0;width:100%;height:100%}
+#sky,#hud,#rush,#shade{position:fixed;inset:0;width:100%;height:100%}
 #hud,#shade,#rush{pointer-events:none}
 #shade{background:linear-gradient(180deg,#051d315c 0%,#091f2d00 19%,transparent 70%,#001522a6 100%),radial-gradient(ellipse at center,transparent 48%,#001e312e)}
 #rush{opacity:0;background:radial-gradient(ellipse,transparent 52%,#6ce3d834 74%,#adffdf96)}
-#loading{position:fixed;inset:0;display:grid;place-items:center;font:22px var(--kai);letter-spacing:.21em;color:var(--gold)}
+#loading{position:fixed;inset:0;z-index:2;overflow:hidden;background:radial-gradient(ellipse at 74% 42%,#ffe4ae80,transparent 41%),linear-gradient(#113340 0%,#497075 34%,#ddccb0 64%,#446467 83%,#102d35);font-family:var(--kai)}
 #loading:not([hidden])~#hud{visibility:hidden}
+#loadHills{position:absolute;left:50%;top:-4%;transform:translateX(-50%);width:max(100%,95vh);height:104%;stroke:none}
+#loadSun{position:absolute;left:73%;top:36%;width:clamp(35px,7vmin,94px);aspect-ratio:1;border-radius:50%;background:linear-gradient(#ffedc9,#ffe6bd44);box-shadow:0 0 34px #ffe9b149,0 0 120px 36px #ffdfa22e}
+#loadHills .mist{fill:url(#lowMist);filter:blur(12px)}
+#loadName{position:absolute;left:50%;top:32%;transform:translate(-50%,-50%);display:flex;align-items:flex-start;gap:.13em;font-size:clamp(56px,11vmin,120px)}
+#loadName b{font-weight:600;line-height:1.15;letter-spacing:.1em;transform:skew(-7deg);color:var(--paper);text-shadow:0 3px 15px #16333370;white-space:nowrap}
+#loadName .seal{font-size:clamp(13px,1.9vmin,20px);margin-top:.73em;padding:4px 1px}
+#loadInfo{position:absolute;left:50%;bottom:12%;transform:translateX(-50%);width:min(75%,480px);color:var(--paper);text-shadow:0 1px 6px #062028;font-size:clamp(16px,2.2vmin,21px);letter-spacing:.095em}
+#loadStatus{display:flex;align-items:baseline;justify-content:center;gap:12px;line-height:1.6;text-align:center}
+#loadPercent{margin-left:auto;font:normal 1.16em Georgia,serif;letter-spacing:.035em;color:var(--gold);font-variant-numeric:tabular-nums}
+#loadBar{position:relative;height:3px;margin:15px 4px 0;background:#fff4d340;box-shadow:0 1px 4px #0a273755;--loaded:0%}
+#loadBar::before,#loadBar::after,#loadBar i::after{content:"";position:absolute;width:6px;height:6px;top:50%;border:1px solid #f2dcb1;transform:translate(-50%,-50%) rotate(45deg);background:#173939}
+#loadBar::before{left:0}
+#loadBar::after{left:100%;z-index:-1}
+#loadBar i{display:block;position:relative;height:100%;width:var(--loaded);background:linear-gradient(90deg,#c09960,#ffe7ad 85%,#fffce3);box-shadow:0 0 9px #ffd9985c;transition:width .14s linear}
+#loadBar i::after{left:100%;background:#fff7d6;box-shadow:0 0 5px 1px #ffdd97,0 0 16px 2px #ffdf87a3}
+#loadRetry{display:block;margin:16px auto 0;padding:8px 22px;border:1px solid #f6d79399;color:var(--gold);border-radius:3px;background:#08283299}
+#loadInfo:has(#loadRetry:not([hidden])):before{content:"";position:absolute;inset:-15vh -50vw -12vh;background:linear-gradient(transparent,#071f2be8 65%);z-index:-1}
+#loadBar[aria-valuenow="100"] i{transition:none}
+@media(max-height:520px){#loadInfo{bottom:10%;width:min(71%,410px)}#loadBar{margin-top:10px}}
+@media(max-width:540px){#loadSun{top:40%}#loadName{top:28%}#loadInfo{letter-spacing:.05em}}
+@media(prefers-reduced-motion:reduce){#loadBar i{transition:none}}
 #hud{text-shadow:0 1px 5px #123344ac}
 header,nav,#stats,#ability{position:absolute;display:flex;align-items:center}
 header{left:var(--edge);top:4.2%;gap:12px}
@@ -29,6 +50,25 @@ h1{font:600 clamp(32px,3.4vw,57px)/1 var(--kai);letter-spacing:.075em;margin:0;t
 nav{right:var(--edge);top:4.3%;gap:13px}
 nav button{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:#0c334351;box-shadow:inset 0 0 0 1px #ffe7ae8a}
 nav svg{width:20px;height:20px}
+#scout{display:flex;justify-content:center;gap:7px;width:auto;padding:0 13px;border-radius:20px;color:var(--paper);font:16px var(--kai);background:#0b293b91}
+#scout[aria-pressed=true]{color:var(--gold);box-shadow:inset 0 0 0 1px var(--gold),inset 0 0 16px #e4be6754;background:#112f36ca}
+#scoutInfo{position:absolute;top:3.3%;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;white-space:nowrap;padding:6px 40px;background:linear-gradient(90deg,transparent,#0c293ac4 19%,#152e36d1 79%,transparent);font:20px var(--kai);letter-spacing:.08em}
+#compass{width:46px;height:46px;stroke:var(--gold);flex:none}
+#needle{transform-origin:center}
+#compass.overhead #needle,#compass:not(.overhead) #descent{display:none}
+#scoutRange{font:italic 16px Georgia,serif;letter-spacing:0;color:var(--gold);margin-left:10px}
+#scoutHint{display:block;font:15px var(--kai);letter-spacing:.06em;margin-top:3px}
+#scoutInfo:not([hidden])~#prompt{top:max(20%,88px)}
+@media(pointer:coarse),(max-width:850px){
+ #scout kbd{display:none}#scout{font-size:15px;padding:0 11px}
+ #scoutInfo{gap:7px;font-size:16px;padding:5px 24px}
+ #scoutRange,#scoutHint{font-size:13px}#compass{width:36px;height:36px}
+}
+@media(max-width:720px){
+ #scoutInfo{top:calc(4.3% + 44px)}
+ #scoutInfo:not([hidden])~#prompt{top:max(20%,calc(4.3% + 100px))}
+}
+@media(max-width:415px){#hud:not(.launch):not(.walking) header .location{display:none}}
 #stats,#ability{bottom:5%}
 #stats{left:var(--edge);gap:14px}
 #meter{width:78px;height:78px;filter:drop-shadow(0 2px 5px #083337)}
@@ -87,6 +127,8 @@ kbd{display:inline-block;border:1px solid #ffedc28c;color:#fff8de;background:#00
 }
 @media(max-width:850px),(pointer:coarse){
  #help,#ability div,#meter{display:none}
+ #dash.active #timer{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-size:18px;line-height:1}
+ #dash.active #timer:before{content:"收势";font:13px var(--kai);color:var(--gold)}
  #mount{bottom:calc(5% + 76px);right:calc(var(--edge) + 116px);font-size:16px;min-height:43px;padding:8px 13px}
  #hud.walking #mount{bottom:5%;right:calc(var(--edge) + 56px)}
  #hud.walking #touch{display:none}
@@ -134,25 +176,165 @@ kbd{display:inline-block;border:1px solid #ffedc28c;color:#fff8de;background:#00
  #hud:not(.walking):not(.launch) #help>span:not(#mouseHint):not(.level){display:none}
 }
 @media(pointer:fine) and (max-width:530px){#hud:not(.walking):not(.launch) #help{bottom:3.3%}}
+#map{position:absolute;right:var(--edge);top:calc(4.3% + 55px);width:clamp(118px,12.6vw,188px);aspect-ratio:1;border-radius:50%;box-shadow:0 2px 12px #00171c66,0 0 0 1px #312b1c90,0 0 0 2px #ffe8b5b3;opacity:.95}
+#map canvas{display:block;width:100%;height:100%;border:1px solid #f6d699;border-radius:50%}
+#map span{position:absolute;bottom:0;left:50%;transform:translate(-50%,40%);font:13px var(--kai);white-space:nowrap;letter-spacing:.1em;background:#142f32d9;padding:2px 9px;border:1px solid #ffdf9b91;color:var(--gold);border-radius:2px}
+#map[aria-expanded=true]{width:min(52vw,65vh,500px);z-index:3;opacity:1}
+#map[aria-expanded=true] span{font-size:16px}
+#bulletin{position:absolute;top:5%;left:50%;max-width:min(56%,650px);opacity:0;transform:translate(-50%,-6px);text-align:center;padding:7px 40px;transition:opacity .55s,transform .6s;color:var(--paper);font:clamp(15px,1.35vw,20px)/1.5 var(--kai);background:linear-gradient(90deg,transparent,#0b2935bb 10%,#0b2935bb 90%,transparent);width:max-content}
+#bulletin.show{opacity:1;transform:translate(-50%,0)}
+#sender{color:var(--gold);font-weight:500;letter-spacing:.06em;padding-right:.65em;margin-right:.65em;border-right:1px solid #ffd47e88}
+#hud.aboard #bulletin,#scoutInfo:not([hidden])~#bulletin{top:max(12%,85px)}
+#scoutInfo:not([hidden])~#bulletin.show~#prompt{top:max(23%,142px)}
+@media(max-width:1200px){#help{gap:13px;font-size:14px}}
+@media(max-width:980px){#help .level,#help .extra{display:none}}
+#cruise{position:absolute;left:var(--edge);bottom:calc(5% + 86px);font:18px var(--kai);color:var(--jade);text-shadow:0 1px 4px #0c2a32,0 0 8px #112725}
+@media(min-width:1101px) and (max-width:1490px){#hud.walking #bulletin{top:calc(4.3% + 55px)}}
+@keyframes say{from{opacity:0;translate:0 3px}}
+@media(prefers-reduced-motion:no-preference){#dialogue{animation:say .22s ease-out}}
+#dialogue{position:absolute;left:clamp(min(30%,200px),var(--speaker-x),max(70%,100% - 200px));text-wrap:balance;transform:translate(-50%,-100%);font:clamp(14px,1.36vw,19px)/1.5 var(--kai);padding:5px 12px;background:#0a292ec4;border-left:2px solid #e4cc94;max-width:min(55%,380px);width:max-content}
+#screen{z-index:4;padding:16px;overflow:auto;place-content:safe center;touch-action:pan-y}
+#settings{display:flex;align-items:center;justify-content:center;gap:10px;font:18px var(--kai)}
+#settings select,#settings button{cursor:pointer;border:1px solid #ffe7ae90;background:#082930bd;color:var(--paper);border-radius:3px;font:17px var(--kai);padding:7px 12px;min-width:106px;margin:0}
+#history{padding:0;margin:0 auto;list-style:none;text-align:left;max-width:min(92vw,560px);font:16px/1.6 var(--kai)}
+#history:empty{display:none}
+#history li{padding:4px 0;border-bottom:1px solid #fff4c330}
+#screen small{font:15px/1.6 var(--kai);color:#ede6cb}
+@media(max-width:1100px){#bulletin{top:calc(4.3% + 49px);max-width:64%;padding:6px 20px}#hud.aboard #prompt{top:26%}#help{gap:10px}}
+@media(max-width:740px),(max-height:520px){
+ #map{width:min(24vw,26vh,108px);top:calc(4.3% + 45px)}
+ #map span{font-size:12px}
+ #map[aria-expanded=true]{width:min(86vw,68vh);right:50%;translate:50%}
+ #bulletin,#hud.aboard #bulletin,#scoutInfo:not([hidden])~#bulletin{top:calc(4.3% + 45px);left:34%;max-width:64%;padding:5px 12px;font-size:14px}
+ #scoutInfo:not([hidden])~#bulletin{top:calc(4.3% + 96px)}
+ #scoutInfo{left:34%;padding:4px 12px}
+ #hud #prompt,#hud.aboard #prompt,#scoutInfo:not([hidden])~#prompt{top:max(23%,147px);max-width:95%;white-space:normal;text-align:center;width:max-content}
+ #scoutInfo:not([hidden])~#bulletin.show~#prompt{top:max(26%,206px)}
+ #screen{gap:12px}#screen h2{font-size:30px}#screen p{font-size:17px}
+ #settings,#settings select,#settings button,#history{font-size:14px}
+ #settings select,#settings button{min-width:82px;padding:7px}
+}
+@media(max-height:520px){#hud #prompt,#hud.aboard #prompt,#scoutInfo:not([hidden])~#prompt,#scoutInfo:not([hidden])~#bulletin.show~#prompt{top:auto;bottom:27%}#scoutInfo{top:4%;left:50%}#scoutInfo:not([hidden])~#bulletin{top:calc(4.3% + 46px)}}
+@media(max-width:540px){#scoutInfo{left:35%}#map[aria-expanded=true] span{font-size:14px}}
+@media(max-width:740px) and (min-height:521px){#scoutInfo{top:calc(4.3% + 44px)}}
+@media(max-width:830px) and (max-height:520px){
+ #hud:has(#scoutInfo:not([hidden])) .location{display:none}
+ #scoutInfo{top:3.2%;font-size:14px;gap:4px}
+ #scoutInfo small{font-size:12px}
+}
+@media(pointer:coarse){#map span{font-size:0}#map span::before{content:"舆图";font-size:13px}#screen small{display:none}}
+#taleAction{position:absolute;left:var(--edge);top:calc(4.3% + 64px);font:17px var(--kai);color:#fff5ce;text-shadow:0 1px 4px #17292b;background:linear-gradient(90deg,#0a282ebe 50%,transparent);padding:6px 22px 6px 9px;letter-spacing:.08em;border-left:2px solid #ddbc7c7a}
+#taleAction.ready{border-color:#ffdb86;color:#ffe1a7;background:linear-gradient(90deg,#4a3019e6 50%,transparent)}
+#taleAction kbd{margin-right:8px}
+#folio{position:fixed;inset:0;z-index:5;display:grid;grid-template-rows:minmax(0,1fr);place-items:end center;background:linear-gradient(transparent 30%,#031719cc);padding:clamp(14px,6vh,68px) 14px;touch-action:pan-y}
+#folio:focus{outline:none}
+#folio article{width:min(94vw,740px);max-height:100%;overflow:auto;border-block:1px solid #ffe0a58c;background:linear-gradient(110deg,#0c282bfa,#172f33ed 80%,#243938f5);padding:clamp(16px,3.5vh,34px) clamp(18px,4vw,45px);box-shadow:0 14px 80px #02171b70;font:clamp(17px,1.6vw,22px)/1.65 var(--kai);letter-spacing:.045em}
+#folio header{position:static;display:flex;justify-content:space-between;gap:10px;align-items:center}
+#folio h2{font:1.22em var(--kai);color:var(--gold);letter-spacing:.14em;margin:0}
+#folio small,#folio footer{font:15px/1.6 var(--kai);color:#dec393}
+#folio footer{margin-top:12px}
+#folio p{white-space:pre-line;margin:14px 0;text-wrap:pretty}
+#folio button{border:1px solid #d2b7838c;padding:6px 16px;color:var(--gold);font:17px/1.5 var(--kai);background:#e6c27a0c}
+#folio #putAway{font-size:15px;border:0;background:none;padding:7px}
+#replies{display:flex;gap:9px;flex-wrap:wrap;justify-content:flex-end}
+#folio.book{place-items:center;background:#03171988}
+#folio.book article{width:min(94vw,610px)}
+#entries{list-style:none;margin:12px 0 20px;padding:0;color:#eee9d6;font:16px/1.55 var(--kai)}
+#entries li{padding:7px 0;border-bottom:1px solid #ffdd991f}
+#entries b{font-weight:400;color:#a0e7d6;white-space:nowrap;margin-right:12px}
+#entries li.rumor{color:#d1c5a9}
+#entries li.rumor b{color:#e8c594}
+@media(max-width:980px),(max-height:520px){
+  #taleAction{font-size:15px;top:auto;bottom:calc(5% + 86px);padding:7px 14px 7px 9px}
+  #hud:has(#cruise:not([hidden])) #taleAction{bottom:calc(5% + 116px)}
+  #hud.launch #taleAction{bottom:auto;top:calc(4.3% + 49px)}
+  #hud:has(#bulletin.show).launch #taleAction{top:calc(4.3% + 132px)}
+  #folio article{max-height:88vh}
+  #folio button{font-size:15px;padding:6px 10px}
+  #entries{font-size:15px}
+}
+@media(pointer:coarse){#taleAction kbd{display:none}}
+@media(max-height:480px){
+  #folio{padding:9px 12px}
+  #folio:not(.book) article{padding:9px 18px;font-size:16px;line-height:1.5}
+  #folio:not(.book) header div{display:flex;align-items:center;gap:18px}
+  #folio:not(.book) p{margin:5px 0 10px}
+  #folio:not(.book) footer{margin:0;font-size:13px}
+}
+@media(max-width:560px){
+  #hud:not(.launch):has(#mount:not([hidden])) #taleAction{bottom:calc(9.8% + 109px)}
+}
+#folio #saveNote{color:#efc690;font-size:14px}
 </style>
 </head>
 <body>
 <canvas id="sky" aria-label="遁光，黄枫谷自由御剑"></canvas>
 <div id="shade"></div><div id="rush"></div>
-<div id="loading" role="status">正在进入黄枫谷…</div>
+<section id="loading" aria-label="进入黄枫谷">
+<div id="loadSun"></div>
+<svg id="loadHills" aria-hidden="true" viewBox="0 0 1440 800" preserveAspectRatio="none">
+<defs>
+  <linearGradient id="farHills" x2="0" y2="1"><stop stop-color="#2d545b"/><stop offset="1" stop-color="#a4b5a6" stop-opacity=".08"/></linearGradient>
+  <linearGradient id="midHills" x2="0" y2="1"><stop stop-color="#214750"/><stop offset="1" stop-color="#628181" stop-opacity=".28"/></linearGradient>
+  <linearGradient id="nearHills" x2="0" y2="1"><stop stop-color="#133a41"/><stop offset=".65" stop-color="#183c41"/><stop offset="1" stop-color="#081f2a"/></linearGradient>
+  <linearGradient id="lowMist" x2="0" y2="1"><stop stop-color="#fff3cf" stop-opacity="0"/><stop offset=".48" stop-color="#f4e2bd" stop-opacity=".46"/><stop offset="1" stop-color="#fff3cf" stop-opacity="0"/></linearGradient>
+  <path id="pine" d="M-1 0l-1-18-11-1 4-4-6 1 9-6 5 1v-7l-8 1 4-6 8-4 6 3-4 3-4 1v5l6-1 9 4-3 3H1v9l5-5 6 1 7 5-8 2-4-2-6 3L2 0Z"/>
+  <path id="roof" d="M-31 0Q-20 3-5-7L0-11 5-7Q20 3 31 0L27 4Q0 9-27 4Z"/>
+</defs>
+<path fill="url(#farHills)" opacity=".68" d="M0 297l73-39 46 16 23-33 18-10 32-77 26-19 26 20 21 54 31 31 15 60 25 16 31-9 26-37 18 14 14 32 13 6 25 62 25 9 22-17 17-33 13 7 18 42 33 23 29 31 25-8 23-43 17-7 27 42 21 10 27 38 34-27 26-39 22 17 23-8 15-40 18-8 14 22 48-51 15-39 19-15 22 22 12 39 42 33 44-24 27-71 20-16 9-46 25-27 30 15 25-35 28-17 36 25 10 87 51 63 44-57 80 22V610H0Z"/>
+<path class="mist" d="M0 375Q175 327 551 376T1180 345L1440 352V451Q1024 388 674 439T0 420Z"/>
+<g fill="url(#midHills)">
+  <path d="M0 162l40 19 9 45 30 33 19-16 13 17 23 80 30 26 16 30 19 6 9 27 48-22 28-57 11 11 17-19 35 21 17 58 24 36 29 9 40 32 38-16 25-39 14 1 19 31 27 13 15 29 42 15 74 54 91 36H0Z"/>
+  <path d="M1440 128l-32 19-17 63-39 49-13 48-18-7-20 41-23 6-11-35-24 17-25 69-15 2-17 52-23 15-26 5-15-47-29-38-19 5-18 31-19-4-14 40-25 5-14 19-21-7-42 18-32 40-39 5-29 15-60 9-55 35-96 39h869Z"/>
+</g>
+<path class="mist" d="M0 482Q297 443 518 500T980 472L1440 409V548L762 587 152 550 0 578Z"/>
+<g fill="#21444a" transform="translate(1163 336)">
+  <path d="M-23 0V-23H23V0H16V-17H12V0H5V-17H-5V0H-12V-17H-16V0ZM-15-23V-41H15V-23H7V-36H-7V-23ZM-7-45L0-72 7-45Z"/>
+  <use href="#roof" transform="translate(0 -24) scale(1.24 1)"/><use href="#roof" transform="translate(0 -44) scale(.88)"/>
+  <path d="M-45 0h90v6h-90zM-30-4h60v5h-60z"/>
+  <use href="#pine" transform="translate(-49 9) scale(.72)"/><use href="#pine" transform="translate(51 5) scale(.85)"/>
+</g>
+<path fill="url(#midHills)" d="M1440 317l-46 48-65 17-49 42-28 2-30-88-18-2-4 5-83-2-13 12-5 58-9 6-7 39-24 36-22 4-16 32-35 9-62 32-62 11-84 61h662Z"/>
+<g fill="#183e45">
+  <use href="#pine" transform="translate(133 361) scale(1.32)"/><use href="#pine" transform="translate(177 369) scale(.9)"/>
+  <use href="#pine" transform="translate(220 437) scale(.65)"/><use href="#pine" transform="translate(303 484) scale(.82)"/>
+  <use href="#pine" transform="translate(1352 396) scale(1.1)"/><use href="#pine" transform="translate(1323 403) scale(.81)"/>
+</g>
+<path fill="url(#nearHills)" d="M0 254l35 12 21 48 29 8 23 32 67 9 18 21 10 39 39 19 21 29 58 13 33 52 43 14 19 21 79 15 66 29 116 15 96-28 54 4 69-26 57 3 34-21 36-15 89-5 60-37 38-7 60-52 27-1 25-40 56-19 28-56 54-22V800H0Z"/>
+<path fill="#173940" opacity=".8" d="M869 293q8-5 14 2 4-9 16-7-10 1-15 11-6-6-15-6m49-16q6-3 10 2 5-6 12-4-8 0-12 7-3-4-10-5m-9 39q4-2 8 1 3-4 8-3-5 1-8 6-3-3-8-4"/>
+</svg>
+<div id="loadName"><b>遁光</b><span class="seal">黄枫谷</span></div>
+<div id="loadInfo">
+  <div id="loadStatus"><span id="loadStage" role="status">正在读取资源</span><span id="loadPercent" aria-hidden="true">0%</span></div>
+  <div id="loadBar" role="progressbar" aria-label="游戏加载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+  <button id="loadRetry" hidden>重新加载</button>
+</div>
+</section>
 <div id="hud" class="launch">
 <header><h1>遁光</h1><span class="seal">筑基</span><span class="location" id="location">黄枫谷</span></header>
 <nav>
-<button id="sound" title="开启声音" aria-label="开启声音"><svg viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3z"/><path id="soundIcon" d="m17 10 5 5m0-5-5 5"/></svg></button>
-<button id="pause" title="暂停 (Esc)" aria-label="暂停"><svg viewBox="0 0 24 24"><path stroke-width="3" d="M8 5v14M16 5v14"/></svg></button>
+<button id="scout" title="随朝向探查附近地标 (V)" aria-pressed="false" hidden><kbd>V</kbd>探路</button>
+<button id="sound" title="开启声音 (N)" aria-label="开启声音 (N)"><svg viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3z"/><path id="soundIcon" d="m17 10 5 5m0-5-5 5"/></svg></button>
+<button id="pause" title="暂停 (P)" aria-label="暂停"><svg viewBox="0 0 24 24"><path stroke-width="3" d="M8 5v14M16 5v14"/></svg></button>
 <button id="full" title="全屏" aria-label="全屏"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5"/></svg></button>
 </nav>
-<div class="place" id="palaceMark"><span>黄枫主殿</span><small>可落地</small></div>
-<div class="place" id="hallMark"><span>议事殿</span><small>可落地</small></div>
-<div class="place" id="fieldMark"><span>迎仙渡</span><small>可落地</small></div>
-<div class="place" id="herbMark"><span>百药园</span><small>可落地</small></div>
+<button id="map" title="查看黄枫谷全图 (M)" aria-label="查看黄枫谷全图 (M)" aria-expanded="false"><canvas></canvas><span>舆图 · M</span></button>
+<div id="cruise" hidden>巡航中　W / S 停下</div>
+<div id="scoutInfo" hidden>
+  <svg id="compass" aria-hidden="true" viewBox="0 0 48 48">
+    <circle cx="24" cy="24" r="21" stroke-opacity=".65" stroke-width=".8"/>
+    <circle cx="24" cy="24" r="18" stroke-width="2.3" stroke-dasharray="1 6.069"/>
+    <path d="M21 1L24 5 27 1" fill="#ffe2a3" stroke-width=".7"/>
+    <path id="descent" d="M24 13V29M17 23L24 30 31 23M18 35H30" stroke-width="2"/>
+    <g id="needle"><path d="M24 7L29 27 24 23 19 27Z" fill="#fff3cb" stroke-width=".7"/><path d="M21 29L24 36 27 29 24 26Z" fill="#cf9363" stroke-width=".6"/></g>
+  </svg>
+  <div><span id="scoutName"></span><span id="scoutRange"></span><small id="scoutHint"></small></div>
+</div>
 <div id="guide" aria-hidden="true" hidden><i></i></div>
+<div id="bulletin" role="status"><b id="sender"></b><span id="dispatch"></span></div>
 <div id="prompt"></div>
+<div id="dialogue" hidden></div>
+<button id="taleAction" hidden><kbd>J</kbd><span id="taleLabel"></span></button>
 <button id="leave"><kbd>W</kbd><span><span class="tap">点击</span>助跑跃崖</span></button>
 <section id="stats">
 <svg id="meter" viewBox="0 0 84 84">
@@ -166,7 +348,7 @@ kbd{display:inline-block;border:1px solid #ffedc28c;color:#fff8de;background:#00
 <button id="mount" hidden><kbd>F</kbd><span id="command"></span></button>
 <div id="help">
 <span><kbd>W</kbd><kbd>S</kbd> 前后</span><span class="air"><kbd>A</kbd><kbd>D</kbd> <span id="lateral">转向</span></span><span class="foot"><kbd>A</kbd><kbd>D</kbd> 横移</span>
-<span class="air" id="mouseHint">单击画面 · 鼠标控向</span><span class="air level"><kbd>C</kbd> 平飞</span><span class="foot"><kbd>←</kbd><kbd>→</kbd> 转向</span><span><kbd>Shift</kbd> 加速</span><span><kbd>H</kbd> 隐藏界面</span>
+<span id="mouseHint">单击画面 · 鼠标控向</span><span class="air level"><kbd>C</kbd> 平飞</span><span class="foot"><kbd>←</kbd><kbd>→</kbd> 转向</span><span class="extra"><kbd>Shift</kbd> 加速</span><span class="air">双击 W 巡航</span><span><kbd>P</kbd> 设置</span>
 </div>
 <div id="touch">上下拖动进退　左右拖动转向</div>
 <div id="vertical"><button id="up">升</button><button id="down">降</button></div>
@@ -183,7 +365,22 @@ kbd{display:inline-block;border:1px solid #ffedc28c;color:#fff8de;background:#00
 </svg><span id="timer"></span></button></section>
 <div id="stick" hidden><i></i></div>
 </div>
-<section id="screen" hidden><h2 id="title">暂歇片刻</h2><p id="summary">黄枫谷　·　自由御剑</p><div><button id="play">继续飞行</button><button id="reset">返回起点</button></div></section>
+<section id="screen" hidden><h2 id="title">暂歇片刻</h2><p id="summary">黄枫谷　·　自由御剑</p><div id="settings"><span id="date"></span><select id="weather" aria-label="选择时景">
+<option value="auto">自然流转</option><option value="dawn">晨雾</option><option value="day">晴昼</option><option value="sunset">暮霞</option><option value="night">月夜</option><option value="rain">细雨</option>
+</select><button id="view" title="切换御剑视角 (B)">第三人称</button></div>
+<ol id="history" aria-label="最近传讯"></ol>
+<small>双击 W 巡航，再按 W 或 S 停下　·　B 视角　·　M 舆图<br>N 声音　·　H 隐藏界面　·　Esc 释放鼠标</small>
+<div><button id="play">继续飞行</button><button id="readBook">游历手记</button><button id="reset">返回起点</button></div></section>
+<section id="folio" role="dialog" aria-modal="true" aria-labelledby="folioTitle" tabindex="-1" hidden>
+<article>
+  <header><div><small id="chapterTitle"></small><h2 id="folioTitle"></h2></div><button id="putAway">收起</button></header>
+  <p id="passageText" aria-live="polite"></p>
+  <ul id="entries" hidden></ul>
+  <div id="replies"></div>
+  <footer id="folioHelp"></footer>
+  <small id="saveNote" hidden>浏览器未允许存储，手记只在本次游历中保留。</small>
+</article>
+</section>
 <!--code-->
 </body>
 </html>

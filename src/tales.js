@@ -1,0 +1,147 @@
+import { Vector3 } from 'three'
+import { ancientTree, assembly, cliff, deckHeight, falls, glade, herbs, mainHall, meadow, nearBridge } from './valley.js'
+import { apprenticePost } from './disciples.js'
+import { ferryStop } from './ferry.js'
+
+// Only a finished exchange advances the story. Closing a page leaves the
+// conversation available, including the herb test and the final decision.
+export const chapters = {
+  letter: {
+    speaker: '秦禾的传书', action: '拆开纸鹤', hint: '山门石碑旁，有只纸鹤迟迟不走。',
+    pages: [
+      '师叔，我想进岳麓殿瞧一眼丹方。替沈师伯白看一年药圃，他就肯作保。这买卖，做得么？',
+      '我爹说，地里的活儿我闭着眼也会。可那是麦子啊。\n议事殿石阶下的程砚翻过旧卷，一听我要去管园，连连摆手。您替我问问，他到底瞧见了什么？',
+    ],
+    next: 'record', confirm: '替他问问',
+  },
+  record: {
+    speaker: '程砚', topic: 'register', hint: '去议事殿石阶下，找程砚打听管园的旧卷。',
+    pages: [
+      '我哪是拦他！您看这三卷，头一个说山雾重，第二个怨虫多。最后这位倒老实，认了四个字，浇水太勤。',
+      '秦禾就看见「一年」两个字。进了岳麓殿，看一个时辰还得一块灵石，拓一份得十块。他攒了多少？',
+      '咦，卷里还夹着张叶子。背面泛银，旁边画了弯月。\n这是沈师伯考人的老花样。您拿去百药园，问问他还认不认得。',
+    ],
+    next: 'exam', confirm: '收起夹叶',
+  },
+  exam: {
+    speaker: '沈师兄', topic: 'beds', hint: '把那张银背的叶子带去百药园，问问田埂边的沈师兄。',
+    pages: [
+      '那张叶子还在？我年轻时夹进去的。那会儿一见苗打蔫，就舀水浇。赔了三块灵石，才学会蹲下来摸摸土。',
+      '怎么，你也替秦禾来讨答案？好，你先认给我听。叶背银白，月一上来，叶子就慢慢舒开……',
+    ],
+    answers: ['子夜花', '望月草', '黄球草'],
+  },
+  choice: {
+    speaker: '秦禾', hint: '到黄枫主殿前的广场，找等在石阶右边的秦禾。',
+    pages: [
+      '师叔，沈师伯把旧手记借我了。第一页上，居然写着「浇水太勤」。您说程砚见的最后那卷，是不是……',
+      '我攒了两块灵石。若守园，就用它们进藏室看两个时辰。若先去传功阁听课，还能跟程砚合买些符纸。\n您刚入门时，怎么舍得拿一年去赌的？',
+    ],
+    answers: ['守园。先把这一味种活。', '先听课。手记留着慢慢读。'],
+  },
+  garden: {
+    speaker: '秦禾', hint: '秦禾接下了差事。回百药园，看看他种活了什么。',
+    pages: ['嘘，师叔您瞧，叶子底下有个小芽。\n我足足蹲了一炷香，忍着没给它浇水。'],
+    confirm: '替他扶正药锄',
+  },
+  lecture: {
+    speaker: '秦禾', hint: '秦禾去听课了。去议事殿石阶上，听听他学会了什么。',
+    pages: ['头一堂学的是御风诀。我回来时一步跨过了五级石阶。\n程砚？他还在下边替我捡鞋呢。'],
+    confirm: '忍住笑意',
+  },
+}
+
+const answers = [
+  '子夜花开在夜里，你再瞧瞧，这张叶子背后画的是什么？',
+  '望月草。认得就好。小禾早认出来了，问我能不能先借手记，再定这一年。倒比我当年机灵。\n替我把这册子捎给他吧。他在主殿前接人。',
+  '黄球草的根圆得像颗小珠子。这一株，得仰头瞧天上的那一轮。',
+]
+const endings = [
+  '那我去守园。等这株草结了籽，头一包给您。\n这只青翅鹤也送您。它认路，往后您一御剑，它就跟得上。',
+  '我这就找程砚去！省下的两块灵石，先分他一块。\n这只朱翅鹤给您。飞得再快也不用等它，它最爱追人。',
+]
+
+export const secrets = {
+  bridge: ['桥下闻铃', '索桥上没挂铃。贴着水面穿过去，倒听见了三声。', '两座楼阁之间，索桥底下可容一剑。'],
+  bow: ['纸鹤还乡', '三只纸鹤从船头飞起，最小的一只，翅膀是拿旧家书折的。', '掌舟人说，开船后，去船头站一站。'],
+  spring: ['金鳞逆水', '潭里那尾金鱼跃了三回。最后一回，差点衔走我的剑穗。', '西山飞瀑下，贴近深潭，瞧瞧水里。'],
+  moon: ['叶背藏月', '药畦里先亮起一线银白，过了半晌，月亮才从墙头露出来。', '入夜后，到百药园的田埂间走走。'],
+  tree: ['树下旧约', '树皮上有两行小字。「等我筑了基，就回乡。」下面一行刻得深些。「不等了。」', '有个弟子说，他把回乡的日子刻在了一棵极高的树下。'],
+}
+
+export function findSecret(flight, sky) {
+  const { visit, position: p } = flight
+  if (flight.airborne) {
+    if (nearBridge(p.x, p.z) && p.y < deckHeight(p.x) - 2) return 'bridge'
+    if (p.y < 19 && Math.hypot(p.x - falls.x - 70, p.z - falls.z) < 61) return 'spring'
+  }
+  if (visit?.phase !== 'walking') return
+  if (visit.onDeck && visit.point.x > 15 && !ferryStop(flight.time)) return 'bow'
+  const site = visit.court.site
+  if (site === herbs && sky.z > 0.65 && visit.point.z < 9) return 'moon'
+  if (site === glade && Math.hypot(p.x - ancientTree.x, p.z - ancientTree.z) < 15) return 'tree'
+}
+
+export class Tales {
+  constructor(residents, saved = {}) {
+    this.apprentice = residents.find((actor) => actor.apprentice)
+    this.residents = residents
+    this.found = new Set(Object.keys(secrets).filter((id) => Array.isArray(saved?.found) && saved.found.includes(id)))
+    this.companion = saved?.companion !== false
+    this.stage = typeof saved?.stage === 'string' && Object.hasOwn(chapters, saved.stage) ? saved.stage : 'letter'
+    this.revisited = this.finished && saved?.revisited === true
+    this.anchor = new Vector3()
+    this.setTarget()
+  }
+  get finished() {
+    return this.stage === 'garden' || this.stage === 'lecture'
+  }
+  get chapter() {
+    return chapters[this.stage]
+  }
+  get moving() {
+    return this.finished && this.apprentice.site === mainHall
+  }
+  get destination() {
+    if (this.moving) return this.stage === 'garden' ? herbs : assembly
+    return this.actor?.site
+  }
+  get hint() {
+    if (!this.revisited) return this.chapter.hint
+    return this.stage === 'garden' ? '秦禾留在了百药园，青翅鹤认你为主。' : '秦禾跟着程砚听课，朱翅鹤认你为主。'
+  }
+  snapshot() {
+    return { stage: this.stage, found: [...this.found], companion: this.companion, revisited: this.revisited }
+  }
+  setTarget() {
+    if (this.finished) Object.assign(this.apprentice, apprenticePost(this.stage))
+    this.actor = this.chapter.topic
+      ? this.residents.find((actor) => actor.topic === this.chapter.topic)
+      : this.stage === 'letter' ? null : this.apprentice
+    if (this.actor) this.actor.sample(0, this.anchor)
+    else this.anchor.set(cliff.x + 1.2, cliff.y, cliff.z + 3.3)
+  }
+  nearby(flight) {
+    if (this.moving) return false
+    if (this.stage === 'letter' && flight.launch) return !flight.launch.requested && !flight.launch.elapsed
+    const visit = flight.visit
+    return visit?.phase === 'walking' && visit.court.site === (this.actor?.site ?? meadow) &&
+      flight.position.distanceToSquared(this.anchor) <= 9 ** 2
+  }
+  // Keep the apprentice on the plaza until the player has actually left it.
+  update(flight) {
+    if (this.moving && flight.position.distanceToSquared(this.anchor) > 95 ** 2)
+      this.setTarget()
+  }
+  answer(i) {
+    if (this.stage === 'exam') return { text: answers[i], next: i === 1 ? 'choice' : null }
+    return { text: endings[i], next: i === 0 ? 'garden' : 'lecture' }
+  }
+  complete(next) {
+    if (this.finished) this.revisited = true
+    else {
+      this.stage = next
+      if (!this.finished) this.setTarget()
+    }
+  }
+}

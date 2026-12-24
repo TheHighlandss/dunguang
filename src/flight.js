@@ -1,5 +1,6 @@
 import * as T from 'three'
-import { Visit, landingSite } from './courtyard.js'
+import { Visit, canTouchDown, landingSite, piers } from './courtyard.js'
+import { ferryLanding, ferryStop, gateDepth } from './ferry.js'
 import { atPier, Voyage, waitTime } from './voyage.js'
 import { Launch } from './launch.js'
 import { meadow, mainHall, start, boundary, ceiling, deckHeight, nearBridge, flightFloor } from './valley.js'
@@ -44,7 +45,8 @@ export class Flight {
     this.pitch = this.targetPitch = 0
   }
   get destination() {
-    return this.airborne && !this.dashRemaining ? landingSite(this.position) : null
+    if (!this.airborne || this.dashRemaining) return null
+    return ferryLanding(this.time, this.position) ?? landingSite(this.position)
   }
   enterMeadow() {
     if (!this.launch || this.launch.elapsed || this.launch.requested) return false
@@ -58,6 +60,22 @@ export class Flight {
     if (this.launch && !this.launch.elapsed && !this.launch.requested) return meadow
     const site = this.visit?.court.site
     return this.visit?.phase === 'walking' && (site === meadow || site === mainHall) ? site : null
+  }
+  crossing(nextZ) {
+    const site = ferryStop(this.time)
+    if (!site) return null
+    const { x, edge, halfWidth, side } = piers.get(site)
+    const v = this.visit
+    if (v.onDeck) return Math.abs(v.point.x) <= halfWidth && nextZ * side > gateDepth ? site : null
+    return v.court.site === site && Math.abs(v.point.x - x) <= halfWidth && (nextZ - edge) * side > 0
+      ? site
+      : null
+  }
+  crossPier(site) {
+    // Change reference frames only after completing the step in world space.
+    const prev = this.visit
+    this.visit = prev.onDeck ? Visit.onFoot(this, site) : Voyage.onFoot(this, site)
+    for (const key of ['stride', 'walk', 'run', 'facing']) this.visit[key] = prev[key]
   }
   ferry() {
     if (this.visit?.onDeck) return this.visit.leave(this)
@@ -78,16 +96,24 @@ export class Flight {
     if (this.visit) return this.visit.takeOff(this.position)
     const court = this.destination
     if (!court) return false
-    this.visit = new Visit(court, this)
+    this.land(court, false)
+    return true
+  }
+  land(court, inPlace) {
+    this.visit = court.onDeck ? Voyage.land(this, inPlace) : new Visit(court, this, inPlace)
     this.turn = this.speed = this.drive = this.slide = this.lift = this.power = this.pendingYaw = 0
     this.level()
     this.limit = ''
-    return true
   }
   dash() {
     if (this.visit || this.launch || this.dashRemaining > 0 || this.cooldown > 0) return false
     this.dashRemaining = dashDuration
     return true
+  }
+  endDash() {
+    if (!this.dashRemaining) return
+    this.dashRemaining = 0
+    this.cooldown = dashCooldown
   }
   update(dt, input) {
     this.limit = ''
@@ -119,7 +145,7 @@ export class Flight {
     }
     this.time = end
     if (this.visit?.phase === 'walking') this.previous.y = this.position.y
-    const distance = deck
+    const distance = deck && this.visit === deck
       ? Math.hypot(deck.point.x - x, deck.point.z - z)
       : this.position.distanceTo(this.previous)
     this.speed = dt > 0 ? distance / dt : 0
@@ -130,11 +156,8 @@ export class Flight {
     const middle = this.dashRemaining - active * 0.5
     const surge = smoothstep(dashDuration - middle, 0, 0.24) * smoothstep(middle, 0, 0.36)
     if (this.dashRemaining > 0) {
-      this.dashRemaining -= active
-      if (this.dashRemaining < 1e-9) {
-        this.dashRemaining = 0
-        this.cooldown = dashCooldown
-      }
+      if (this.dashRemaining - active < 1e-9) this.endDash()
+      else this.dashRemaining -= active
     }
     this.cooldown = Math.max(0, this.cooldown - (dt - active))
     if (this.cooldown < 1e-9) this.cooldown = 0
@@ -189,6 +212,15 @@ export class Flight {
       p.y = clamp(y, flightFloor(p.x, p.z), ceiling)
     } else {
       p.set(x, clamp(y, floor, ceiling), z)
+      if (active || up > 0 || this.heading.y * d + this.lift * dt > 0) return
+      const atFloor = p.y <= floor + 0.35
+      // The main pier's camera clearance can keep the sword above a docked deck.
+      const deck = ferryLanding(this.time, p, atFloor ? 10 : 2.5)
+      if (deck) this.land(deck, true)
+      else if (atFloor) {
+        const court = landingSite(p)
+        if (court && canTouchDown(court.site, p)) this.land(court, true)
+      }
     }
   }
 }

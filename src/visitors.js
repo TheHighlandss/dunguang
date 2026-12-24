@@ -1,4 +1,5 @@
 import { passengers, ferryPose, stopTime, travelTime, legTime } from './ferry.js'
+import { makeDialogue } from './dialogue.js'
 import { residentPaths, shuttlePaths } from './disciples.js'
 import * as T from 'three'
 import { deckHeight, nearBridge, flightFloor } from './valley.js'
@@ -187,8 +188,8 @@ function travellerGeometry() {
     piece(
       [
         [0.09, 0.065, 0.08, z, x],
-        [0.46, 0.092, 0.093, z, x],
-        [0.87, 0.114, 0.135, z * 0.36, x],
+        [0.46, 0.085, 0.085, z * 0.76, x],
+        [0.87, 0.076, 0.08, z * 0.12, x * 0.78],
       ],
       dark
     )
@@ -237,7 +238,7 @@ function travellerGeometry() {
   piece(
     [
       [0.167, 0.152, 0.261, 0.072, 0, 0.14],
-      [0.67, 0.156, 0.139, 0],
+      [0.67, 0.141, 0.102, 0],
       [1.08, 0.133, 0.107, 0],
     ],
     0x42485a,
@@ -250,7 +251,7 @@ function travellerGeometry() {
       [0.33, 0.27, 0.321, 0.442, 0, 0.8],
       [0.392, 0.288, 0.331, 0.397, 0, 0.67],
       [0.589, 0.21, 0.257, 0.189, 0, 0.39],
-      [0.885, 0.178, 0.166, 0.036],
+      [0.885, 0.186, 0.18, 0.022],
       [1.083, 0.157, 0.128, 0],
       [1.27, 0.207, 0.139, -0.039],
       [1.416, 0.242, 0.122, -0.072],
@@ -321,9 +322,11 @@ function travellerGeometry() {
   part = 5
   piece(
     [
-      [-0.026, 0.138, 1.51, -0.664],
+      [-0.041, 0, 0, -0.76],
+      [-0.026, 0.11, 1.47, -0.69],
       [0, 0.143, 1.81, -0.79],
-      [0.029, 0.139, 1.54, -0.671],
+      [0.029, 0.11, 1.47, -0.69],
+      [0.041, 0, 0, -0.76],
     ],
     0xadd9db,
     0,
@@ -358,13 +361,14 @@ export function makeVisitors(scene, uniforms, common) {
   const pilots = visitorPaths()
   const arrivals = shuttlePaths()
   const residents = residentPaths()
+  const converse = makeDialogue(residents)
   const locals = arrivals.concat(residents, passengers())
   const total = pilots.length + locals.length
   const costumes = palette.slice()
   const colors = pilots.map(() => costumes.splice(Math.floor(Math.random() * costumes.length), 1)[0])
   for (let i = 0; i < locals.length; i++) colors.push(palette[(3 * i + 1) % palette.length])
   const clothing = new T.ShaderMaterial({
-    uniforms,
+    uniforms: { ...uniforms, inDialogue: { value: false } },
     side: T.DoubleSide,
     vertexShader: `
       uniform float time;
@@ -372,6 +376,7 @@ export function makeVisitors(scene, uniforms, common) {
       attribute vec2 motion;
       attribute float part;
       attribute vec4 pose;
+      attribute vec4 duty;
       varying vec3 p,shade,n;
       void main(){
         vec3 pos=position;
@@ -381,7 +386,18 @@ export function makeVisitors(scene, uniforms, common) {
         float idle=sin(time*2.18+float(gl_InstanceID)*2.41);
         float sleeve=1.-smoothstep(.96,1.51,pos.y);
         float side=sign(part);
-        if(part==5.){
+        float swing=duty.x*pose.w;
+        float reach=duty.z*pose.w;
+        float bow=duty.w*pose.w;
+        float sit=duty.y;
+        vec3 wrist=vec3(.29+.18*swing,.93+.66*swing,-.2-.35*swing);
+        if(part==5. && duty.x>.5){
+          vec3 blade=pos-vec3(0.,0.,1.11);
+          blade.xy=mat2(.45,.89,-.89,.45)*blade.xy;
+          blade.x*=.6;
+          float a=.14+1.35*swing;
+          pos=wrist+.54*vec3(blade.x,blade.y*cos(a)-blade.z*sin(a),blade.y*sin(a)+blade.z*cos(a));
+        }else if(part==5.){
           float fold=1.-pose.x;
           pos*=pose.x;
           pos.xy+=vec2(-.245,1.015)*fold;
@@ -391,11 +407,18 @@ export function makeVisitors(scene, uniforms, common) {
             float leg=1.-smoothstep(.1,.89,pos.y);
             pos.z+=leg*(stepSwing*.264*side-.137*stand*side);
             pos.y+=leg*.12*pose.z*max(0.,-side*cos(pose.y));
+            pos.x+=sit*side*.14*sin(leg*3.);
+            pos.z-=sit*.25*leg;
+            pos.z+=reach*leg*side*.25;
           }else if(abs(part)==2.){
-            float lift=pose.w*(side>0.?1.:.29);
+            float lift=(pose.w*(1.-duty.x-duty.z-duty.w))*(side>0.?1.:.29);
             pos.x-=side*sleeve*(.208*stand+.128*lift);
             pos.y+=sleeve*(.31*lift+.021*idle);
             pos.z-=sleeve*(.215*stand+stepSwing*.198*side+.323*lift);
+            if(duty.x>.5 && side>0.)pos+=sleeve*(wrist-vec3(.294,.93,-.206));
+            pos.x-=side*sleeve*(sit*.2+bow*.21+reach*.12);
+            pos.y+=sleeve*(bow*.32+sit*.11-reach*.21);
+            pos.z-=sleeve*(sit*.13+bow*.29+reach*.34);
           }else if(abs(part)==3.){
             pos.y-=.382*motion.x*stand;
             pos.x*=1.-.36*stand*motion.x;
@@ -414,6 +437,11 @@ export function makeVisitors(scene, uniforms, common) {
             pos.xz*=1.+.13*flare*stand;
             pos.z-=stand*.039*flare;
           }
+          float torso=smoothstep(.84,1.68,pos.y);
+          pos.z-=torso*(reach*.43+bow*.36);
+          pos.y-=torso*(reach*.15+bow*.09);
+          pos.x*=1.+sit*.59*(1.-smoothstep(.18,.79,pos.y));
+          pos.y-=min(max(pos.y-.035,0.)*.79,.68)*(sit+.58*reach);
           pos.z+=stand*.084*smoothstep(1.06,1.56,pos.y);
           pos.y+=smoothstep(.36,1.39,pos.y)*(.011*idle+.035*pose.z*abs(cos(pose.y)));
           pos.x+=motion.x*(.091*sin(phase)+.051*sin(time*2.6+pos.z*4.))*(1.-.64*stand);
@@ -428,13 +456,14 @@ export function makeVisitors(scene, uniforms, common) {
       common +
       `
       uniform vec3 rider;
+      uniform bool inDialogue;
       varying vec3 shade,n;
       void main(){
         vec3 sight=rider+vec3(0.,1.1,0.)-cameraPosition;
         vec3 ray=p-cameraPosition;
         if(length(ray)<1.4) discard;
         float t=dot(ray,sight)/max(.01,dot(sight,sight));
-        if(t<.99 && length(ray-t*sight)<.18+.81*t)discard;
+        if(!inDialogue && t<.99 && length(ray-t*sight)<.18+.81*t)discard;
         vec3 norm=normalize(n);
         vec3 view=normalize(cameraPosition-p);
         if(dot(norm,view)<0.)norm=-norm;
@@ -447,6 +476,11 @@ export function makeVisitors(scene, uniforms, common) {
   const geometry = travellerGeometry()
   const poses = new T.InstancedBufferAttribute(new Float32Array(total * 4), 4).setUsage(T.DynamicDrawUsage)
   geometry.setAttribute('pose', poses)
+  const duties = new T.InstancedBufferAttribute(new Float32Array(total * 4), 4)
+  locals.forEach(({ role }, i) => {
+    duties.setXYZW(i + pilots.length, +(role === 'practice'), +(role === 'sit'), +(role === 'gather'), +(role === 'welcome'))
+  })
+  geometry.setAttribute('duty', duties)
   for (let i = 0; i < pilots.length; i++) poses.setXYZW(i, 1, 0, 0, 0)
   const people = new T.InstancedMesh(geometry, clothing, total)
   people.frustumCulled = false
@@ -468,13 +502,15 @@ export function makeVisitors(scene, uniforms, common) {
   scene.add(shadows)
   const shadow = new T.Matrix4()
   const state = {}
+  const speaker = { text: '', position: new T.Vector3() }
   const trails = makeWakes(scene, colors.slice(0, pilots.length + arrivals.length), uniforms)
   const body = new T.Object3D(),
     before = new T.Vector3(),
     after = new T.Vector3()
   const incoming = new T.Vector3(),
     outgoing = new T.Vector3()
-  return (time) => {
+  function updateVisitors(time, listening, talking) {
+    clothing.uniforms.inDialogue.value = !!talking
     for (const [i, pilot] of pilots.entries()) {
       const p = pilot.sample(time, body.position)
       pilot.sample(time - 0.33, before)
@@ -494,11 +530,26 @@ export function makeVisitors(scene, uniforms, common) {
       people.setMatrixAt(i, body.matrix)
       trails(i, pilot, time)
     }
+    const line = converse(time, listening ? uniforms.rider.value : null, uniforms.weather.value)
+    speaker.text = ''
     for (let j = 0; j < locals.length; j++) {
       const i = j + pilots.length
       const pilot = locals[j]
       state.size = 1
       const p = pilot.sample(time, body.position, state)
+      if (pilot === talking) {
+        const listener = uniforms.rider.value
+        state.face = Math.atan2(p.x - listener.x, p.z - listener.z)
+        state.gesture = 0.38
+      } else if (pilot === line?.actor) {
+        if (!pilot.role) {
+          state.gesture = 0.44 * state.gesture + 0.46 * line.emphasis
+          state.face += 0.07 * line.emphasis
+        }
+        speaker.text = line.text
+        speaker.position.copy(p)
+        speaker.position.y += pilot.role === 'gather' ? 2.06 - 0.46 * state.gesture : 2.1
+      } else if (pilot.topic && !pilot.role) state.gesture *= 0.17
       const altitude = Math.max(0, p.y - state.floor)
       const air = T.MathUtils.smoothstep(altitude, 1.5, 8)
       let angle = state.face
@@ -521,7 +572,9 @@ export function makeVisitors(scene, uniforms, common) {
     poses.needsUpdate = true
     shadows.instanceMatrix.needsUpdate = true
     people.instanceMatrix.needsUpdate = true
+    return speaker
   }
+  return { updateVisitors, residents }
 }
 
 // Sample the very same route behind each sword. No per-frame history is

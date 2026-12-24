@@ -1,7 +1,7 @@
 import * as T from 'three'
 
-export const boundary = 710
-export const ceiling = 325
+export const boundary = 1220
+export const ceiling = 430
 export const start = new T.Vector3(0, 32, 246)
 // The lip sits on a terrain grid row so the last running step meets the edge.
 export const cliff = new T.Vector3(0, 40, 279.5)
@@ -9,7 +9,16 @@ export const sun = new T.Vector3(0.163, 0.263, -1).normalize()
 export const assembly = { x: -253, z: 75, y: 65, width: 31, depth: 30, angle: 0.8 }
 export const herbs = { x: 283, z: 157, y: 18, width: 21, depth: 19, angle: -0.76 }
 export const mainHall = { x: -158, z: -498, y: 110, width: 81, depth: 69, angle: 0.36 }
-export const glade = { x: 464, z: -46, y: 42, width: 38, depth: 34, angle: 0 }
+// The approach is on the open, eastern side of the tree. The crown and
+// the rim use the same centre so the whole plateau is walkable.
+export const glade = { x: 710, z: -212, y: 236, width: 155, depth: 128, angle: 0 }
+export const ancientTree = { x: glade.x - 40, z: glade.z - 6, radius: 38 }
+export const falls = { x: -884, z: -117, y: 128 }
+export function gladeRadius(x, z) {
+  const u = (x - ancientTree.x) / glade.width, v = (z - ancientTree.z) / glade.depth
+  const r = Math.hypot(u + 0.21 * v + 0.105 * Math.sin(v * 4), v + 0.106 * Math.sin(u * 5.5))
+  return r + 0.094 * noise(x * 0.016, z * 0.016) + 0.027 * noise(x * 0.048, z * 0.048)
+}
 // The grassy reception area is contiguous with the starting cliff.
 export const meadow = { x: 53, y: cliff.y, z: 302, width: 38, depth: 34, angle: 0 }
 const terraces = [meadow, assembly, herbs, mainHall, glade]
@@ -37,6 +46,9 @@ export const halls = [
   [-199, 417, 66, 1.05, 2],
   [-81, -195, 154, 0.82, 3],
   [68, -227, 121, 0.77, 2],
+  [-632, -367, 163, 0.96, 3],
+  [347, 790, 46, 1.06, 3],
+  [942, -433, 253, 0.8, 2],
 ]
 export function nearBridge(x, z) {
   return x >= bridge.west && x <= bridge.east && Math.abs(z - bridge.z) < 4.6
@@ -71,7 +83,11 @@ export function courtyard(x, z, margin = 0) {
     (x > 83 || (x > 68 && z < 283) || z > 331 || (x < 37 && z > 303))
   )
     return false
-  return terraces.some((site) => terraceEdge(site, x, z) < margin)
+  if (x < falls.x && x > falls.x - 162 && Math.abs(z - falls.z) < 23) return true
+  return terraces.some((site) => site === glade
+    ? Math.abs(x - ancientTree.x) < 236 && Math.abs(z - ancientTree.z) < 200 &&
+      gladeRadius(x, z) < 0.995 + margin / glade.depth
+    : terraceEdge(site, x, z) < margin)
 }
 let seed = 137
 export function random() {
@@ -116,15 +132,14 @@ const crags = [
 ]
 // Narrow, stepped outcrops break up the rounder slopes of the basin.
 const needles = [
-  // Split the tributaries and shelter the hollow behind the eastern ridge.
+  // Split the tributaries at the entrance to the eastern pass.
   [-151, 149, 35, 27, 113],
   [197, 169, 27, 24, 99],
   [247, 221, 31, 24, 91],
-  [415, -6, 25, 31, 122],
-  [466, 25, 37, 28, 116],
-  [526, -14, 27, 36, 138],
-  [520, -96, 45, 48, 183],
-  [418, -90, 31, 37, 131],
+  [415, -6, 32, 42, 146],
+  [487, 45, 58, 42, 178],
+  [473, -140, 48, 49, 275],
+  [436, -304, 38, 46, 297],
   [-265, -480, 37, 53, 232],
   [-67, -558, 33, 45, 237],
   [-195, -607, 85, 53, 255],
@@ -168,6 +183,60 @@ const needles = [
   [210, 381, 25, 31, 141],
   [-98, 478, 36, 32, 167],
 ]
+// Beyond the inhabited valley, the silhouette and the low flight paths
+// change together. Water is always at sea level except above the falls.
+function outerRange(x, z, h, u, v, a, b, c) {
+  const { smoothstep } = T.MathUtils
+  if (z < -570) {
+    const spine = Math.abs(v + 937 + 74 * Math.sin(u * 0.006) + 37 * b)
+    const crest = Math.max(0, 1 - spine / 336)
+    const flutes = 1 - Math.abs(noise(u * 0.012 + v * 0.004, v * 0.003))
+    const crags = Math.abs(noise(x * 0.04 + z * 0.024, z * 0.017))
+    const snow = 72 + crest * (186 + 96 * flutes + 58 * a - 27 * crags) + 25 * c + 43 * b
+    h = mix(h, snow, smoothstep(-z, 570, 825))
+  }
+  if (x < -365) {
+    // A long, partly flooded gorge with stepped sandstone walls.
+    const bend = -694 + 111 * Math.sin(v * 0.006) + 27 * b
+    const channel = Math.abs(u - bend)
+    const pool = Math.hypot((x + 788) * 0.61, z - falls.z)
+    const d = Math.min(channel, pool - 23) + 7 * c
+    const rock = 18 + 67 * smoothstep(d, 49, 72) + 93 * smoothstep(d, 95, 124)
+      + 38 * a + 21 * b + 8 * c + 63 * smoothstep(d, 150, 205)
+    const gorge = mix(-14, rock, smoothstep(d, 27, 58))
+    h = mix(h, gorge, (1 - smoothstep(d, 172, 270)) * (1 - smoothstep(Math.abs(z), 500, 772)))
+    const dx = x - falls.x, dz = Math.abs(z - falls.z)
+    const lip = 1 - smoothstep(dx + smoothstep(dz, 11, 25) * (8 * b + 11 * c), 0, 6.5)
+    const shelf = falls.y - 2 + 28 * smoothstep(dz + 4 * c, 12, 28) + 16 * smoothstep(-dx, 116, 158)
+    h = mix(h, mix(-11, shelf, lip), (1 - smoothstep(Math.abs(dx + 42), 95, 139)) * (1 - smoothstep(dz, 31, 70)))
+  }
+  if (z > 415) {
+    const lake = Math.hypot((u - 152) / 818, (v - 821) / 341)
+    const islands = 82 * noise(u * 0.006, v * 0.008) + 24 * b + 4 * c - 25
+    const shore = islands + 112 * smoothstep(lake, 0.71, 1.09)
+    h = mix(h, shore, smoothstep(z, 415, 525) * (1 - smoothstep(lake, 0.9, 1.19)))
+  }
+  if (x > 464) {
+    // Isolated pillars break through a broad sea of clouds east of the rim.
+    const density = noise(u * 0.008, v * 0.007)
+    const pillars = 26 + 39 * b + 16 * c + 236 * smoothstep(density + 0.14 * b, 0.21, 0.62)
+    const east = smoothstep(x, 464, 630) * (1 - smoothstep(Math.abs(z + 197), 408, 603))
+    const view = Math.hypot((x - ancientTree.x) / 265, (z - ancientTree.z) / 242)
+    h = mix(h, mix(51 + 24 * a, pillars, smoothstep(view, 0.68, 1.18)), east)
+  }
+  // Continue the eastern ridge into the meadow and north towards the
+  // snow line. Only the outer shoulder drops into the cloud basin.
+  if (x > 327 && z < 70 && z > -763) {
+    const west = Math.hypot((u - 528) / 209, (v + 215 - 35 * a) / 201)
+    const north = Math.hypot((u - 638 - 38 * b) / 187, (v + 416) / 252)
+    const slope = Math.min(west, north)
+    const saddle = 243 + 58 * (1 - smoothstep(slope, 0.17, 0.84)) + 31 * a + 16 * b + 9 * c
+    const join = smoothstep(x, 327, 418) * smoothstep(z, -763, -643)
+    h = mix(h, Math.max(h, saddle), join * (1 - smoothstep(slope, 0.72, 1.28)))
+  }
+  return h
+}
+
 function elevation(x, z) {
   const distance = Math.hypot(x, z)
   const a = noise(x * 0.008, z * 0.008),
@@ -177,7 +246,7 @@ function elevation(x, z) {
   const u = x + a * 23 + c * 4 + f * 1.8,
     v = z + b * 25 + noise(x * 0.04 + 9, z * 0.037) * 5
   let h = 0
-  for (const [px, pz, rx, rz, height] of crags) {
+  if (distance < 722) for (const [px, pz, rx, rz, height] of crags) {
     if (Math.abs(u - px) > rx) continue
     const d = falloff((u - px) / rx, (v - pz) / rz)
     h = Math.max(h, height * Math.pow(d, 0.82))
@@ -190,7 +259,8 @@ function elevation(x, z) {
     h * (0.78 + 0.14 * a + 0.21 * roughness + 0.15 * erosion) +
     Math.min(1, h / 54) * (10 * c + 6 * f + 3 * noise(x * 0.226, z * 0.226))
   h += 10 * a + 7 * b + 2 * c + 0.95 * f - 12
-  for (const [px, pz, rx, rz, top] of needles) {
+  if (distance > 365) h = outerRange(x, z, h, u, v, a, b, c)
+  if (distance < 752) for (const [px, pz, rx, rz, top] of needles) {
     if (Math.abs(x - px) > rx * 1.11 + 7 || Math.abs(z - pz) > rz * 1.11 + 8) continue
     const dx = (x - px + 5 * c + 2 * f) / rx,
       dz = (z - pz + 4 * b + 4 * f) / rz
@@ -199,6 +269,7 @@ function elevation(x, z) {
     if (shoulder < 1) h = Math.max(h, mix(top + 12 * c + 8 * f, -12, shoulder ** 1.4))
   }
   for (const [px, pz, y, s] of halls) {
+    if (Math.abs(x - px) > s * 38) continue
     const q = Math.max(Math.abs(x - px), Math.abs(z - pz)) / s
     if (q < 38) {
       const radius = Math.hypot(x - px, z - pz) / s
@@ -217,10 +288,17 @@ function elevation(x, z) {
   }
   for (const site of terraces) {
     if (site === glade) {
-      const r = Math.hypot((x - site.x) / site.width, (z - site.z) / site.depth)
-      if (r < 1.74) {
-        const top = site.y + 1.22 * c + 0.34 * f + 0.64 * b
-        h = mix(top, h, T.MathUtils.smoothstep(r, 1.03, 1.6 + c * 0.12))
+      const dx = x - ancientTree.x, dz = z - ancientTree.z
+      if (Math.abs(dx) > 350 || Math.abs(dz) > 288) continue
+      const r = gladeRadius(x, z)
+      if (r < 1.76) {
+        const inland = 1 - T.MathUtils.smoothstep(Math.min(dx + dz * 0.25, dz + 0.19 * dx), -103, -37)
+        const rise = inland * T.MathUtils.smoothstep(r, 0.63, 1.36)
+        const top = site.y + 1.97 * a + 0.32 * c + 1.14 * b - 0.012 * dx +
+          2.45 * (1 - r * r) + rise * (13 + 6 * a + 3 * c)
+        const drop = T.MathUtils.smoothstep(r, 1.022, 1.33 + 0.32 * inland + 0.079 * b)
+        const rock = (11 * f + 17 * c) * (1 - T.MathUtils.smoothstep(r, 1.27, 1.73))
+        h = mix(top, h + rock * (1 - 0.8 * inland), drop)
       }
       continue
     }
@@ -253,11 +331,11 @@ function elevation(x, z) {
   const dockZ = dx * Math.sin(mainHall.angle) + dz * Math.cos(mainHall.angle)
   const berth = Math.max(Math.abs(dockX) - 30, Math.abs(dockZ - 79) - 7)
   if (berth < 5) h = Math.min(h, mainHall.y - 12 + 24 * T.MathUtils.smoothstep(berth, 0, 4))
-  return h
+  return Math.min(395, h)
 }
 
 const step = 3.25,
-  count = 512,
+  count = 832,
   edge = (count * step) / 2
 const heights = new Float32Array((count + 1) ** 2)
 const clearance = new Float32Array(heights.length)
@@ -282,7 +360,16 @@ export function ground(x, z, field = heights) {
 
 export function floorAt(x, z) {
   let floor = ground(x, z) + 2
+  if (Math.abs(x - ancientTree.x) < 43) {
+    const r = Math.hypot(x - ancientTree.x, z - ancientTree.z)
+    if (r < ancientTree.radius) floor = Math.max(floor, glade.y + 66 - 0.019 * r * r)
+  }
+  if (x > falls.x - 157 && x < falls.x + 24 && Math.abs(z - falls.z) < 20) {
+    const t = Math.max(0, (x - falls.x - 2) / 22)
+    floor = Math.max(floor, falls.y * (1 - t * t) + 2)
+  }
   for (const [cx, cz, base, scale, levels] of halls) {
+    if (Math.abs(x - cx) >= 15 * scale) continue
     const d = Math.max(Math.abs(x - cx), Math.abs(z - cz)) / scale
     if (d < 15)
       floor = Math.max(floor, base + (levels * 4.7 + 7) * scale * (1 - T.MathUtils.smoothstep(d, 10, 15)) + 2)
@@ -353,21 +440,46 @@ export function terrain(scene, material) {
       }
       light[k] = shade
     }
-  const chunk = 64
+  // Distant patches share a coarser triangulation. Retain every boundary
+  // vertex so two neighbours at different detail levels never split apart.
+  const chunk = 64, patches = [], coarse = []
+  const vertex = (x, z) => z * (chunk + 1) + x
+  for (let z = 0; z < chunk; z += 4) {
+    for (let x = 0; x < chunk; x += 4) {
+      const center = vertex(x + 2, z + 2)
+      for (const [a, b, step, border] of [
+        [x, z, 1, z === 0], [x + 4, z, chunk + 1, x + 4 === chunk],
+        [x + 4, z + 4, -1, z + 4 === chunk], [x, z + 4, -chunk - 1, x === 0],
+      ]) {
+        const k = vertex(a, b)
+        if (!border) coarse.push(k, center, k + step * 4)
+        else for (let n = 0; n < 4; n++) coarse.push(k + step * n, center, k + step * (n + 1))
+      }
+    }
+  }
+  const far = new T.Uint16BufferAttribute(coarse, 1)
+  let near
   for (let z = 0; z < count; z += chunk)
     for (let x = 0; x < count; x += chunk) {
       const geo = new T.PlaneGeometry(chunk * step, chunk * step, chunk, chunk).rotateX(-Math.PI / 2)
       const pos = geo.attributes.position,
-        shadow = []
+        shadow = [], flowers = []
       for (let v = 0; v < pos.count; v++) {
         const i = x + (v % (chunk + 1)),
           j = z + Math.floor(v / (chunk + 1))
         const k = at(i, j)
-        pos.setXYZ(v, i * step - edge, heights[k], j * step - edge)
+        const px = i * step - edge, pz = j * step - edge
+        pos.setXYZ(v, px, heights[k], pz)
+        const nearGlade = Math.abs(px - ancientTree.x) < 240 && Math.abs(pz - ancientTree.z) < 200
+        flowers.push(nearGlade ? 1 - T.MathUtils.smoothstep(gladeRadius(px, pz), 0.84, 1.02) : 0)
         shadow.push(light[k])
       }
       geo.setAttribute('lit', new T.Float32BufferAttribute(shadow, 1))
+      geo.setAttribute('flowerCover', new T.Float32BufferAttribute(flowers, 1))
       geo.computeVertexNormals()
+      near ??= geo.index
+      geo.computeBoundingSphere()
+      patches.push(geo)
       scene.add(new T.Mesh(geo, material))
     }
   // Enclose the playable basin with three separate bands of distant ridges.
@@ -386,7 +498,7 @@ export function terrain(scene, material) {
         noise(u * 7 + row, v * 7) * 137 +
         noise(u * 22, v * 22 + row) * 68 +
         noise(u * 74, v * 74) * 41
-      const r = 809 + row * 371 + t * 226 + noise(u * 29 + row, v * 32 + t) * 75
+      const r = edge + row * 356 + t * 226 + noise(u * 29 + row, v * 32 + t) * 75
       pos.setXYZ(i, u * r, t * (ridge + 35 + noise(u * 124, v * 124 + t) * 16) - 35, v * r)
       lightness.push(0.64)
     }
@@ -403,5 +515,11 @@ export function terrain(scene, material) {
   const map = new T.DataTexture(new Uint8Array(bytes.buffer), count + 1, count + 1, T.RGFormat)
   map.magFilter = map.minFilter = T.LinearFilter
   map.needsUpdate = true
-  return { map, width: edge * 2, lightAt: (x, z) => light[at(Math.round(index(x)), Math.round(index(z)))] }
+  function update(eye) {
+    for (const geo of patches) {
+      const close = eye.distanceToSquared(geo.boundingSphere.center) < 590 ** 2
+      geo.setIndex(close ? near : far)
+    }
+  }
+  return { map, update, width: edge * 2, lightAt: (x, z) => light[at(Math.round(index(x)), Math.round(index(z)))] }
 }
