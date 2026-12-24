@@ -1,0 +1,194 @@
+import * as T from 'three'
+import { Visit, landingSite } from './courtyard.js'
+import { atPier, Voyage, waitTime } from './voyage.js'
+import { Launch } from './launch.js'
+import { meadow, mainHall, start, boundary, ceiling, deckHeight, nearBridge, flightFloor } from './valley.js'
+
+const { clamp, damp, smoothstep } = T.MathUtils
+export const dashDuration = 5
+export const dashCooldown = 4
+export const dashSpeed = 120
+const maxPitch = T.MathUtils.degToRad(85)
+
+export class Flight {
+  time = 0
+  position = start.clone()
+  previous = new T.Vector3()
+  heading = new T.Vector3(0, 0, -1)
+  reset() {
+    this.position.copy(start)
+    this.heading.set(0, 0, -1)
+    this.yaw = this.turn = this.speed = this.drive = this.slide = this.lift = this.power = 0
+    this.pendingYaw = this.pitch = this.targetPitch = 0
+    this.dashRemaining = this.cooldown = 0
+    this.limit = ''
+    this.launch = null
+    this.visit = null
+  }
+  startOnCliff() {
+    this.reset()
+    this.launch = new Launch(this.position)
+  }
+  constructor() {
+    this.reset()
+  }
+  get airborne() {
+    return !this.visit && !this.launch
+  }
+  aim(yawDelta, pitchDelta) {
+    if (!this.airborne) return
+    this.pendingYaw += yawDelta
+    this.targetPitch = clamp(this.targetPitch + pitchDelta, -maxPitch, maxPitch)
+  }
+  level() {
+    this.pitch = this.targetPitch = 0
+  }
+  get destination() {
+    return this.airborne && !this.dashRemaining ? landingSite(this.position) : null
+  }
+  enterMeadow() {
+    if (!this.launch || this.launch.elapsed || this.launch.requested) return false
+    this.launch = null
+    this.visit = Visit.onFoot(this, meadow)
+    this.yaw = Math.PI * 0.5
+    this.heading.set(1, 0, 0)
+    return true
+  }
+  get boardingSite() {
+    if (this.launch && !this.launch.elapsed && !this.launch.requested) return meadow
+    const site = this.visit?.court.site
+    return this.visit?.phase === 'walking' && (site === meadow || site === mainHall) ? site : null
+  }
+  ferry() {
+    if (this.visit?.onDeck) return this.visit.leave(this)
+    const site = this.boardingSite
+    if (!site) return false
+    const waiting = this.visit?.waiting
+    this.launch = null
+    this.visit = atPier(this, site)
+    const delay = waitTime(this.time, site)
+    if (delay && !waiting) this.visit.waiting = true
+    else {
+      this.time += delay
+      this.visit = new Voyage(this, site)
+    }
+    return true
+  }
+  toggleSword() {
+    if (this.visit) return this.visit.takeOff(this.position)
+    const court = this.destination
+    if (!court) return false
+    this.visit = new Visit(court, this)
+    this.turn = this.speed = this.drive = this.slide = this.lift = this.power = this.pendingYaw = 0
+    this.level()
+    this.limit = ''
+    return true
+  }
+  dash() {
+    if (this.visit || this.launch || this.dashRemaining > 0 || this.cooldown > 0) return false
+    this.dashRemaining = dashDuration
+    return true
+  }
+  update(dt, input) {
+    this.limit = ''
+    this.previous.copy(this.position)
+    const end = this.time + dt
+    if (this.visit?.waiting) {
+      if (input.forward || input.strafe || input.turn) this.visit.waiting = false
+      else if (!waitTime(this.time, this.visit.court.site) && this.visit.phase === 'walking') this.ferry()
+    }
+    const deck = this.visit?.onDeck && this.visit.phase === 'walking' ? this.visit : null
+    const x = deck?.point.x,
+      z = deck?.point.z
+    let remaining = dt
+    if (this.launch) {
+      remaining = this.launch.advance(dt, input.forward, this.position)
+      if (this.launch.finished) {
+        this.drive = this.launch.exitSpeed
+        this.launch = null
+      }
+    }
+    // Short substeps keep a dash from skipping through a mountain.
+    const n = Math.ceil(remaining * (this.dashRemaining > 0 ? 240 : 60))
+    for (let i = 0; i < n; i++) {
+      this.time = end - (remaining * (n - i - 1)) / n
+      if (this.visit) {
+        this.cooldown = Math.max(0, this.cooldown - remaining / n)
+        this.visit.advance(remaining / n, this, input)
+      } else this.step(remaining / n, input)
+    }
+    this.time = end
+    if (this.visit?.phase === 'walking') this.previous.y = this.position.y
+    const distance = deck
+      ? Math.hypot(deck.point.x - x, deck.point.z - z)
+      : this.position.distanceTo(this.previous)
+    this.speed = dt > 0 ? distance / dt : 0
+  }
+  step(dt, { forward, strafe = 0, turn, up, boost }) {
+    // Use only the fraction of this step inside the five-second window.
+    const active = Math.min(this.dashRemaining, dt)
+    const middle = this.dashRemaining - active * 0.5
+    const surge = smoothstep(dashDuration - middle, 0, 0.24) * smoothstep(middle, 0, 0.36)
+    if (this.dashRemaining > 0) {
+      this.dashRemaining -= active
+      if (this.dashRemaining < 1e-9) {
+        this.dashRemaining = 0
+        this.cooldown = dashCooldown
+      }
+    }
+    this.cooldown = Math.max(0, this.cooldown - (dt - active))
+    if (this.cooldown < 1e-9) this.cooldown = 0
+    this.turn = damp(this.turn, turn, 12, dt)
+    // Pointer travel is a displacement. Consume it once across all physics
+    // substeps, including the extra substeps used during a dash.
+    const yawStep = damp(0, this.pendingYaw, 26, dt)
+    this.pendingYaw -= yawStep
+    this.yaw += yawStep + this.turn * dt * (forward || active ? 1.53 : 1.95)
+    this.pitch = damp(this.pitch, this.targetPitch, 24, dt)
+    const sin = Math.sin(this.yaw),
+      cos = Math.cos(this.yaw)
+    const flat = Math.cos(this.pitch)
+    this.heading.set(sin * flat, Math.sin(this.pitch), -cos * flat)
+    const acceleration = boost && (forward || strafe || up) ? 1 : 0
+    this.power = damp(this.power, acceleration, 5.6, dt)
+    const scale = Math.max(1, Math.hypot(forward, strafe))
+    const cruise = 36 + 32 * this.power
+    this.drive = forward ? damp(this.drive, (forward * (forward < 0 ? 18 : cruise)) / scale, 5.7, dt) : 0
+    this.slide = strafe ? damp(this.slide, (strafe * cruise) / scale, 5.7, dt) : 0
+    this.lift = up ? damp(this.lift, up * (22 + 18 * Math.max(this.power, surge)), 8, dt) : 0
+    // Strafe is perpendicular to the sight line even during a steep dive.
+    // Blend into the dash rather than adding it to the cruising velocity.
+    const d = this.drive * dt + (dashSpeed - this.drive) * surge * active
+    const side = this.slide * (dt - surge * active)
+    const p = this.position
+    let x = p.x + this.heading.x * d + cos * side,
+      z = p.z + this.heading.z * d + sin * side
+    const dist = Math.hypot(x, z)
+    // Clamp only the outward component, so a pilot can glide along the wall.
+    if (dist > boundary) {
+      x *= boundary / dist
+      z *= boundary / dist
+      this.limit = '已至黄枫谷边界'
+    }
+    let y = p.y + this.heading.y * d + this.lift * dt
+    if (y > ceiling) this.limit = '已至御剑高度上限'
+    const floor = flightFloor(x, z)
+    // The bridge has open air beneath it. Stay on the side the pilot entered.
+    if (nearBridge(x, z)) {
+      const deck = deckHeight(x)
+      if (p.y < deck - 2) {
+        if (floor > deck - 4) {
+          this.limit = '桥下空间不足，请先绕行'
+          return
+        }
+        y = Math.min(y, deck - 4)
+      } else y = Math.max(y, deck + 4)
+    }
+    if (floor > ceiling || floor > Math.max(p.y, y) + Math.hypot(d * flat, side) * 1.8 + 0.001) {
+      this.limit = '前方山势陡峭，请先上升'
+      p.y = clamp(y, flightFloor(p.x, p.z), ceiling)
+    } else {
+      p.set(x, clamp(y, floor, ceiling), z)
+    }
+  }
+}

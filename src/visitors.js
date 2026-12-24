@@ -1,0 +1,617 @@
+import { passengers, ferryPose, stopTime, travelTime, legTime } from './ferry.js'
+import { residentPaths, shuttlePaths } from './disciples.js'
+import * as T from 'three'
+import { deckHeight, nearBridge, flightFloor } from './valley.js'
+
+// World coordinates (x, altitude, z). The first two crossings are over the
+// main lake, the others connect the terraces and passes farther afield.
+const routes = [
+  [
+    [-18, 36, 203],
+    [28, 32, 175],
+    [52, 43, 93],
+    [-36, 58, 56],
+    [-120, 72, 119],
+    [-84, 61, 204],
+  ],
+  [
+    [48, 49, 132],
+    [-32, 53, 113],
+    [-105, 67, 81],
+    [-118, 76, -48],
+    [23, 71, -142],
+    [141, 96, -81],
+    [151, 89, 66],
+  ],
+  [
+    [-78, 42, 125],
+    [-18, 31, 12],
+    [34, 29, -87],
+    [-6, 60, -275],
+    [-142, 108, -199],
+    [-181, 99, 23],
+  ],
+  [
+    [-96, 59, 237],
+    [21, 24, 302],
+    [78, 47, 426],
+    [-151, 73, 481],
+    [-234, 94, 369],
+    [-199, 67, 215],
+  ],
+  [
+    [79, 48, 221],
+    [138, 61, 302],
+    [345, 56, 239],
+    [381, 108, 98],
+    [283, 131, -14],
+    [149, 93, 104],
+  ],
+  [
+    [69, 89, -35],
+    [157, 114, -141],
+    [237, 99, -232],
+    [370, 124, -146],
+    [361, 98, 41],
+    [192, 115, 11],
+  ],
+  [
+    [-85, 92, -130],
+    [-286, 149, -217],
+    [-393, 166, -128],
+    [-362, 115, 121],
+    [-238, 96, 172],
+    [-88, 120, 13],
+  ],
+  [
+    [-308, 146, -297],
+    [-140, 117, -429],
+    [97, 142, -365],
+    [229, 115, -209],
+    [31, 86, -146],
+    [-172, 157, -240],
+  ],
+]
+
+// Bake a smooth clearance profile once. Looking in both directions lets a
+// traveller start climbing well before a ridge, even on the reverse route.
+export function visitorPaths(random = Math.random) {
+  // Reserve the ferry lane in the baked profile. Raising the path ahead
+  // of time avoids sudden changes in speed when the two flights cross.
+  const ferry = new T.Object3D()
+  const lane = Array.from({ length: 66 }, (_, i) =>
+    ferryPose((i < 33 ? 0 : legTime) + stopTime + ((i % 33) * travelTime) / 32, ferry).position.clone()
+  )
+  return routes.map((route, id) => {
+    const jitter = () => random() * 2 - 1
+    const curve = new T.CatmullRomCurve3(
+      route.map(([x, y, z]) => {
+        const spread = id < 2 ? 4 : 22
+        return new T.Vector3(x + spread * jitter(), y + spread * 0.55 * jitter(), z + spread * jitter())
+      }),
+      true
+    )
+    const count = Math.ceil(curve.getLength() / 3)
+    const points = curve.getSpacedPoints(count)
+    points.pop()
+    const altitude = points.map((p) =>
+      Math.max(
+        p.y,
+        flightFloor(p.x, p.z) + 19,
+        nearBridge(p.x, p.z) ? deckHeight(p.x) + 18 : 0,
+        ...lane.map((stop) => stop.y + 31 - Math.max(0, Math.hypot(p.x - stop.x, p.z - stop.z) - 18) * 0.53)
+      )
+    )
+    for (const sign of [-1, 1]) {
+      for (let n = 0; n < 2 * count; n++) {
+        const i = sign > 0 ? n % count : count - 1 - (n % count)
+        altitude[i] = Math.max(altitude[i], altitude[(i + count - sign) % count] - 1.44)
+      }
+    }
+    for (let i = 0; i < count; i++) {
+      let sum = 0
+      for (let j = -6; j <= 6; j++) sum += altitude[(i + j + count) % count]
+      points[i].y = sum / 13 + 2
+    }
+    const path = new T.CatmullRomCurve3(points, true)
+    path.arcLengthDivisions = count * 2
+    const length = path.getLength()
+    const start = id < 2 ? jitter() * (id ? 18 : 4) : length * random()
+    const direction = id === 0 ? 1 : random() < 0.5 ? -1 : 1
+    const speed = 15 + random() * 13,
+      phase = random() * Math.PI * 2
+    function sample(time, out) {
+      const distance =
+        start + direction * (speed * time + 6 * (Math.sin(time * 0.69 + phase) - Math.sin(phase)))
+      const p = path.getPointAt(T.MathUtils.euclideanModulo(distance, length) / length, out)
+      // Vary the altitude between passes without moving the path into cliffs.
+      p.y += 1.45 * Math.sin(time * 0.94 + phase) + 2.5 * Math.sin(time * 0.37 + id)
+      return p
+    }
+    return { path, sample, speed }
+  })
+}
+
+// A shared, lighter silhouette for passers-by. A ring is [height, width,
+// depth, forward offset, lateral offset, wind weight] in sword space.
+function travellerGeometry() {
+  const parts = []
+  let part = 0
+  const vertices = [],
+    shades = [],
+    indices = [],
+    motion = []
+  const dark = 0x13141d,
+    leather = 0x392c29,
+    bronze = 0xbd985c,
+    skin = 0xd29e7e
+  function piece(rows, color, fold = 0, dyed = false, segments = 12) {
+    const tint = new T.Color(color).convertLinearToSRGB()
+    const first = vertices.length / 3
+    for (const [j, [y, w, d, z, x = 0, loose = 0]] of rows.entries()) {
+      for (let i = 0; i < segments; i++) {
+        const angle = (i * 2 * Math.PI) / segments
+        const pleat = 1 + fold * Math.cos(angle * 7 + y * 3)
+        vertices.push(
+          x + w * pleat * Math.cos(angle),
+          y + loose * 0.045 * Math.cos(3 * angle),
+          z + d * pleat * Math.sin(angle)
+        )
+        shades.push(tint.r, tint.g, tint.b)
+        motion.push(loose, dyed ? 1 : 0)
+        parts.push(part)
+        if (j === 0) continue
+        const a = first + (j - 1) * segments + i,
+          b = first + (j - 1) * segments + ((i + 1) % segments)
+        indices.push(a, a + segments, b, b, a + segments, b + segments)
+      }
+    }
+  }
+  function oval(x, y, z, w, h, d, c) {
+    piece(
+      [
+        [-1, 0],
+        [-0.69, 0.74],
+        [0, 1],
+        [0.69, 0.74],
+        [1, 0],
+      ].map(([v, r]) => [y + v * h, w * r, d * r, z, x]),
+      c
+    )
+  }
+  for (const s of [-1, 1]) {
+    const x = s * 0.064,
+      z = 0.162 * s
+    part = s
+    oval(x, 0.091, z - 0.045, 0.062, 0.083, 0.156, leather)
+    piece(
+      [
+        [0.09, 0.065, 0.08, z, x],
+        [0.46, 0.092, 0.093, z, x],
+        [0.87, 0.114, 0.135, z * 0.36, x],
+      ],
+      dark
+    )
+    part = 2 * s
+    const end = 0.5 * s
+    piece(
+      [
+        [0.795, 0.105, 0.157, 0.135, end, 0.16],
+        [1.055, 0.117, 0.17, 0.086, end, 0.09],
+        [1.249, 0.09, 0.103, 0.032, s * 0.342],
+        [1.416, 0.108, 0.11, -0.062, s * 0.203],
+        [1.455, 0.04, 0.056, -0.073, s * 0.146],
+      ],
+      0xdad9d7,
+      0.07,
+      true,
+      18
+    )
+    oval(0.502 * s, 0.929, 0.009, 0.05, 0.096, 0.064, skin)
+    for (const y of [0.806, 0.837]) {
+      piece(
+        [
+          [y, 0.109, 0.16, 0.134, end, 0.16],
+          [y + 0.012, 0.111, 0.16, 0.134, end, 0.16],
+        ],
+        bronze,
+        0.07,
+        false,
+        18
+      )
+    }
+    part = 3 * s
+    piece(
+      [
+        [0.56, 0.018, 0.009, 1.06, s * 0.341, 1],
+        [0.661, 0.043, 0.015, 0.754, s * 0.301, 0.72],
+        [0.775, 0.053, 0.02, 0.415, s * 0.207, 0.4],
+        [1.046, 0.041, 0.018, 0.096, s * 0.145],
+      ],
+      0x878b95,
+      0,
+      true
+    )
+  }
+  part = 0
+  piece(
+    [
+      [0.167, 0.152, 0.261, 0.072, 0, 0.14],
+      [0.67, 0.156, 0.139, 0],
+      [1.08, 0.133, 0.107, 0],
+    ],
+    0x42485a,
+    0.09,
+    true,
+    24
+  )
+  piece(
+    [
+      [0.33, 0.27, 0.321, 0.442, 0, 0.8],
+      [0.392, 0.288, 0.331, 0.397, 0, 0.67],
+      [0.589, 0.21, 0.257, 0.189, 0, 0.39],
+      [0.885, 0.178, 0.166, 0.036],
+      [1.083, 0.157, 0.128, 0],
+      [1.27, 0.207, 0.139, -0.039],
+      [1.416, 0.242, 0.122, -0.072],
+      [1.489, 0.117, 0.103, -0.098],
+      [1.536, 0.074, 0.072, -0.1],
+    ],
+    0xf0eeeb,
+    0.062,
+    true,
+    28
+  )
+  piece(
+    [
+      [0.335, 0.274, 0.326, 0.444, 0, 0.8],
+      [0.35, 0.284, 0.33, 0.435, 0, 0.77],
+    ],
+    bronze,
+    0.062,
+    false,
+    28
+  )
+  piece(
+    [
+      [0.98, 0.183, 0.151, 0.012],
+      [1.077, 0.173, 0.148, -0.004],
+    ],
+    leather
+  )
+  piece(
+    [
+      [1.058, 0.177, 0.15, 0],
+      [1.071, 0.177, 0.15, 0],
+    ],
+    bronze
+  )
+  for (const s of [-1, 1]) {
+    piece(
+      [
+        [1.142, 0.017, 0.009, -0.17, -s * 0.066],
+        [1.255, 0.021, 0.01, -0.186, 0],
+        [1.462, 0.032, 0.012, -0.189, s * 0.119],
+        [1.501, 0.019, 0.012, -0.153, s * 0.08],
+      ],
+      s > 0 ? bronze : 0xe8dfc5
+    )
+  }
+  part = 4
+  for (const s of [-1, 1]) {
+    oval(0.04 * s, 1.597, -0.219, 0.021, 0.006, 0.007, 0x211514)
+    oval(0.04 * s, 1.617, -0.218, 0.033, 0.006, 0.008, 0x31211b)
+    oval(0.097 * s, 1.576, -0.114, 0.017, 0.027, 0.016, skin)
+  }
+  oval(0, 1.579, -0.225, 0.013, 0.023, 0.014, skin)
+  oval(0, 1.527, -0.216, 0.025, 0.005, 0.008, 0x773e2d)
+  oval(0, 1.588, -0.123, 0.098, 0.151, 0.104, skin)
+  oval(0, 1.66, -0.092, 0.111, 0.134, 0.128, dark)
+  oval(0, 1.811, -0.043, 0.069, 0.081, 0.072, dark)
+  oval(0, 1.772, -0.043, 0.079, 0.015, 0.081, bronze)
+  piece(
+    [
+      [1.233, 0.029, 0.057, 0.572, 0, 0.98],
+      [1.35, 0.078, 0.073, 0.373, 0, 0.65],
+      [1.489, 0.096, 0.068, 0.156, 0, 0.25],
+      [1.663, 0.09, 0.059, -0.008],
+    ],
+    dark
+  )
+  part = 5
+  piece(
+    [
+      [-0.026, 0.138, 1.51, -0.664],
+      [0, 0.143, 1.81, -0.79],
+      [0.029, 0.139, 1.54, -0.671],
+    ],
+    0xadd9db,
+    0,
+    false,
+    8
+  )
+  oval(0, 0.012, 0.84, 0.263, 0.047, 0.087, bronze)
+  oval(0, 0, 1.13, 0.043, 0.044, 0.319, leather)
+  oval(0, 0, 1.443, 0.058, 0.057, 0.066, bronze)
+  const geo = new T.BufferGeometry()
+  geo.setIndex(indices)
+  geo.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
+  geo.setAttribute('part', new T.Float32BufferAttribute(parts, 1))
+  geo.setAttribute('baseTint', new T.Float32BufferAttribute(shades, 3))
+  geo.setAttribute('motion', new T.Float32BufferAttribute(motion, 2))
+  geo.computeVertexNormals()
+  return geo
+}
+
+const palette = [
+  [0x40516a, 0x8eefff],
+  [0xb49c74, 0xffd38a],
+  [0xb4c8c7, 0x9dffe1],
+  [0x744345, 0xffb28f],
+  [0x476f6d, 0x9ff9d7],
+  [0x585269, 0xd2c2ff],
+  [0x425774, 0x9cdcff],
+  [0xd8cbb1, 0xffdda4],
+]
+
+export function makeVisitors(scene, uniforms, common) {
+  const pilots = visitorPaths()
+  const arrivals = shuttlePaths()
+  const residents = residentPaths()
+  const locals = arrivals.concat(residents, passengers())
+  const total = pilots.length + locals.length
+  const costumes = palette.slice()
+  const colors = pilots.map(() => costumes.splice(Math.floor(Math.random() * costumes.length), 1)[0])
+  for (let i = 0; i < locals.length; i++) colors.push(palette[(3 * i + 1) % palette.length])
+  const clothing = new T.ShaderMaterial({
+    uniforms,
+    side: T.DoubleSide,
+    vertexShader: `
+      uniform float time;
+      attribute vec3 baseTint;
+      attribute vec2 motion;
+      attribute float part;
+      attribute vec4 pose;
+      varying vec3 p,shade,n;
+      void main(){
+        vec3 pos=position;
+        float phase=time*4.6+float(gl_InstanceID)*2.41-motion.x*3.9;
+        float stand=1.-smoothstep(.12,1.,pose.x);
+        float stepSwing=sin(pose.y)*pose.z;
+        float idle=sin(time*2.18+float(gl_InstanceID)*2.41);
+        float sleeve=1.-smoothstep(.96,1.51,pos.y);
+        float side=sign(part);
+        if(part==5.){
+          float fold=1.-pose.x;
+          pos*=pose.x;
+          pos.xy+=vec2(-.245,1.015)*fold;
+          pos.z+=.066*fold;
+        }else{
+          if(abs(part)==1.){
+            float leg=1.-smoothstep(.1,.89,pos.y);
+            pos.z+=leg*(stepSwing*.264*side-.137*stand*side);
+            pos.y+=leg*.12*pose.z*max(0.,-side*cos(pose.y));
+          }else if(abs(part)==2.){
+            float lift=pose.w*(side>0.?1.:.29);
+            pos.x-=side*sleeve*(.208*stand+.128*lift);
+            pos.y+=sleeve*(.31*lift+.021*idle);
+            pos.z-=sleeve*(.215*stand+stepSwing*.198*side+.323*lift);
+          }else if(abs(part)==3.){
+            pos.y-=.382*motion.x*stand;
+            pos.x*=1.-.36*stand*motion.x;
+            pos.z-=.76*motion.x*stand;
+          }else if(part==4.){
+            pos.z-=stand*.46*motion.x;
+            pos.y-=stand*.38*motion.x;
+            pos.x+=stand*.019*idle;
+            pos.z-=pose.w*.036;
+          }else{
+            float hem=1.-smoothstep(.35,.98,pos.y);
+            pos.y-=.14*stand*motion.x;
+            pos.z-=stand*motion.x*.51;
+            pos.z+=hem*.214*stepSwing*clamp(pos.x*6.,-1.,1.);
+            float flare=1.-smoothstep(.45,.99,pos.y);
+            pos.xz*=1.+.13*flare*stand;
+            pos.z-=stand*.039*flare;
+          }
+          pos.z+=stand*.084*smoothstep(1.06,1.56,pos.y);
+          pos.y+=smoothstep(.36,1.39,pos.y)*(.011*idle+.035*pose.z*abs(cos(pose.y)));
+          pos.x+=motion.x*(.091*sin(phase)+.051*sin(time*2.6+pos.z*4.))*(1.-.64*stand);
+          pos.y+=motion.x*.069*cos(phase)*(1.-.71*stand);
+        }
+        p=(instanceMatrix*vec4(pos,1.)).xyz;
+        n=mat3(instanceMatrix)*normal;
+        shade=baseTint*mix(vec3(1.),instanceColor,motion.y);
+        gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+      }`,
+    fragmentShader:
+      common +
+      `
+      uniform vec3 rider;
+      varying vec3 shade,n;
+      void main(){
+        vec3 sight=rider+vec3(0.,1.1,0.)-cameraPosition;
+        vec3 ray=p-cameraPosition;
+        if(length(ray)<1.4) discard;
+        float t=dot(ray,sight)/max(.01,dot(sight,sight));
+        if(t<.99 && length(ray-t*sight)<.18+.81*t)discard;
+        vec3 norm=normalize(n);
+        vec3 view=normalize(cameraPosition-p);
+        if(dot(norm,view)<0.)norm=-norm;
+        float sunlit=max(0.,dot(norm,sun));
+        float rim=pow(1.-max(0.,dot(norm,view)),3.);
+        vec3 lit=shade*(.67+.26*norm.y+.55*sunlit)+rim*vec3(.3,.25,.17);
+        gl_FragColor=vec4(haze(lit,p),1.);
+      }`,
+  })
+  const geometry = travellerGeometry()
+  const poses = new T.InstancedBufferAttribute(new Float32Array(total * 4), 4).setUsage(T.DynamicDrawUsage)
+  geometry.setAttribute('pose', poses)
+  for (let i = 0; i < pilots.length; i++) poses.setXYZW(i, 1, 0, 0, 0)
+  const people = new T.InstancedMesh(geometry, clothing, total)
+  people.frustumCulled = false
+  people.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  colors.forEach(([robe], i) => people.setColorAt(i, new T.Color(robe).convertLinearToSRGB()))
+  scene.add(people)
+  const shadows = new T.InstancedMesh(
+    new T.PlaneGeometry(1.4, 1.8).rotateX(-Math.PI / 2),
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      vertexShader: `varying vec2 v;void main(){v=uv-.5;gl_Position=projectionMatrix*viewMatrix*instanceMatrix*vec4(position,1.);}`,
+      fragmentShader: `varying vec2 v;void main(){gl_FragColor=vec4(.05,.031,.02,.69*exp(-19.*dot(v,v)));}`,
+    }),
+    locals.length
+  )
+  shadows.frustumCulled = false
+  shadows.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  scene.add(shadows)
+  const shadow = new T.Matrix4()
+  const state = {}
+  const trails = makeWakes(scene, colors.slice(0, pilots.length + arrivals.length), uniforms)
+  const body = new T.Object3D(),
+    before = new T.Vector3(),
+    after = new T.Vector3()
+  const incoming = new T.Vector3(),
+    outgoing = new T.Vector3()
+  return (time) => {
+    for (const [i, pilot] of pilots.entries()) {
+      const p = pilot.sample(time, body.position)
+      pilot.sample(time - 0.33, before)
+      pilot.sample(time + 0.33, after)
+      incoming.subVectors(p, before).normalize()
+      outgoing.subVectors(after, p).normalize()
+      const bank = incoming.x * outgoing.z - incoming.z * outgoing.x
+      const heading = after.sub(before).normalize()
+      body.rotation.set(
+        Math.asin(heading.y),
+        Math.atan2(-heading.x, -heading.z),
+        T.MathUtils.clamp(-bank * 1.6, -0.48, 0.48),
+        'YXZ'
+      )
+      body.scale.setScalar(0.95 + 0.01 * (pilot.speed - 15))
+      body.updateMatrix()
+      people.setMatrixAt(i, body.matrix)
+      trails(i, pilot, time)
+    }
+    for (let j = 0; j < locals.length; j++) {
+      const i = j + pilots.length
+      const pilot = locals[j]
+      state.size = 1
+      const p = pilot.sample(time, body.position, state)
+      const altitude = Math.max(0, p.y - state.floor)
+      const air = T.MathUtils.smoothstep(altitude, 1.5, 8)
+      let angle = state.face
+      if (j < arrivals.length) {
+        pilot.sample(time - 0.11, before)
+        pilot.sample(time + 0.11, after)
+        const delta = Math.atan2(before.x - after.x, before.z - after.z) - state.face
+        angle += air * Math.atan2(Math.sin(delta), Math.cos(delta))
+        trails(i, pilot, time, air)
+      }
+      body.rotation.set(air * 0.07, angle, 0, 'YXZ')
+      body.scale.setScalar(state.size * (0.932 + 0.021 * (j % 5)))
+      body.updateMatrix()
+      people.setMatrixAt(i, body.matrix)
+      poses.setXYZW(i, state.sword, state.stride, state.walk, state.gesture)
+      const size = state.size * (1 - T.MathUtils.smoothstep(altitude, 0, 3))
+      shadow.makeScale(size, 1, size).setPosition(p.x, state.floor + 0.023, p.z + 0.061)
+      shadows.setMatrixAt(j, shadow)
+    }
+    poses.needsUpdate = true
+    shadows.instanceMatrix.needsUpdate = true
+    people.instanceMatrix.needsUpdate = true
+  }
+}
+
+// Sample the very same route behind each sword. No per-frame history is
+// needed, so a distant rider already has a full curved wake on first sight.
+function makeWakes(scene, colors, uniforms) {
+  const steps = 20
+  const geo = new T.BufferGeometry()
+  const count = colors.length * (steps + 1) * 2
+  const attr = () => new T.BufferAttribute(new Float32Array(count * 3), 3).setUsage(T.DynamicDrawUsage)
+  const anchors = attr(),
+    tangents = attr()
+  const indices = [],
+    uv = [],
+    tints = []
+  for (const [, glow] of colors) {
+    const c = new T.Color(glow).convertLinearToSRGB()
+    for (let i = 0; i <= steps; i++) {
+      const a = uv.length / 2
+      uv.push(-1, i / steps, 1, i / steps)
+      tints.push(c.r, c.g, c.b, c.r, c.g, c.b)
+      if (i < steps) indices.push(a, a + 1, a + 2, a + 2, a + 1, a + 3)
+    }
+  }
+  geo.setIndex(indices)
+  geo.setAttribute('position', anchors)
+  geo.setAttribute('axis', tangents)
+  geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+  geo.setAttribute('tint', new T.Float32BufferAttribute(tints, 3))
+  const material = new T.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+    side: T.DoubleSide,
+    vertexShader: `
+      attribute vec3 axis,tint;
+      varying vec3 light;
+      varying vec2 tc;
+      void main(){
+        vec3 ray=cameraPosition-position;
+        float d=length(ray);
+        vec3 side=cross(ray,axis);
+        side/=max(.001,length(side));
+        float width=(.57+.0037*d)*(.93+.43*uv.y);
+        vec3 p=position+side*uv.x*width;
+        tc=uv;
+        light=tint*(1.-smoothstep(65.,370.,d))*smoothstep(1.7,7.,d);
+        gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+      }`,
+    fragmentShader: `
+      varying vec3 light;
+      varying vec2 tc;
+      uniform float time;
+      void main(){
+        float t=tc.y;
+        float wave=t*19.-time*4.;
+        float x=tc.x+.117*t*sin(wave*.67);
+        float beam=exp(-abs(x)*14.);
+        float halo=exp(-x*x*6.);
+        float wisp=exp(-abs(x+.24*t*sin(wave))*25.)+exp(-abs(x-.32*t*sin(wave*.88))*20.);
+        float head=exp(-pow(abs(tc.y-.16)*10.,2.));
+        float fade=smoothstep(.0,.13,tc.y)*(1.-smoothstep(.15,1.,tc.y));
+        gl_FragColor=vec4(light,(.58*beam+.148*halo+.59*halo*head+.18*wisp)*fade);
+      }`,
+  })
+  const wake = new T.Mesh(geo, material)
+  wake.frustumCulled = false
+  scene.add(wake)
+  const line = Array.from({ length: steps + 1 }, () => new T.Vector3())
+  const axis = new T.Vector3()
+  function axesOff(index) {
+    const start = index * (steps + 1) * 2 * 3
+    tangents.array.fill(0, start, start + (steps + 1) * 2 * 3)
+  }
+  return (index, pilot, time, air = 1) => {
+    if (!air) {
+      axesOff(index)
+      if (index === colors.length - 1) anchors.needsUpdate = tangents.needsUpdate = true
+      return
+    }
+    for (let i = 0; i <= steps; i++) pilot.sample(time + (0.16 - i / steps) * 0.76, line[i])
+    for (let i = 0; i <= steps; i++) {
+      const j = 2 * (index * (steps + 1) + i),
+        p = line[i]
+      axis.subVectors(line[Math.min(steps, i + 1)], line[Math.max(0, i - 1)])
+      for (let k = j; k < j + 2; k++) {
+        anchors.setXYZ(k, p.x, p.y - 0.04, p.z)
+        tangents.setXYZ(k, axis.x, axis.y, axis.z)
+      }
+    }
+    if (index === colors.length - 1) anchors.needsUpdate = tangents.needsUpdate = true
+  }
+}

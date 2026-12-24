@@ -1,0 +1,400 @@
+import * as T from 'three'
+import { cliff, courtyard, ground, halls, nearBridge, noise, random, sun } from './valley.js'
+
+// Both levels use the same crown, lighting and wind. The atlas stores leaf
+// brightness in red and bark in green so whole groves can change colour.
+const foliage = `
+  uniform sampler2D diffuse;
+  uniform bool bark;
+  varying vec2 tc;
+  varying float shade;
+  vec2 surface(){
+    vec4 texel=texture2D(diffuse,tc);
+    if(texel.a<.41)discard;
+    float value=texel.g*shade;
+    return bark?vec2(0.,value):vec2(min(.99,.037+value*.86),0.);
+  }`
+const shading = `
+  varying vec2 tc;
+  varying float shade;
+  attribute float _exposure;
+  void lightCrown(){
+    tc=uv;
+    shade=_exposure;
+  }`
+
+function bakeGrove(renderer, trees) {
+  const tile = 384
+  const target = new T.WebGLRenderTarget(tile * 4, tile * 4, {
+    generateMipmaps: true,
+    minFilter: T.LinearMipMapLinearFilter,
+  })
+  const camera = new T.OrthographicCamera(-0.65, 0.65, 1.04, -0.04, 0.1, 5)
+  camera.position.z = 2
+  const frame = new T.Scene()
+  const oldClear = renderer.getClearColor(new T.Color()),
+    alpha = renderer.getClearAlpha()
+  renderer.setRenderTarget(target)
+  renderer.setClearColor(0, 0)
+  renderer.clear()
+  renderer.autoClear = false
+  const models = []
+  for (const tree of trees.children) {
+    const parts = [],
+      model = new T.Group()
+    tree.traverse((part) => {
+      if (!part.isMesh) return
+      const texture = part.material.map
+      texture.colorSpace = T.NoColorSpace
+      const inputs = { diffuse: { value: texture }, bark: { value: part.material.name === 'bark' } }
+      const mat = new T.ShaderMaterial({
+        uniforms: inputs,
+        side: T.DoubleSide,
+        vertexShader:
+          shading +
+          `void main(){
+          lightCrown();
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        }`,
+        fragmentShader: foliage + `void main(){gl_FragColor=vec4(surface(),0.,1.);}`,
+      })
+      model.add(new T.Mesh(part.geometry, mat))
+      parts.push({ geometry: part.geometry, inputs })
+    })
+    frame.add(model)
+    for (let angle = 0; angle < 4; angle++) {
+      model.rotation.y = (angle * Math.PI) / 2
+      renderer.setViewport(angle * tile, models.length * tile, tile, tile)
+      renderer.render(frame, camera)
+    }
+    frame.remove(model)
+    for (const part of model.children) part.material.dispose()
+    models.push(parts)
+  }
+  renderer.setRenderTarget(null)
+  renderer.setClearColor(oldClear, alpha)
+  renderer.autoClear = true
+  return { models, atlas: target.texture }
+}
+
+const placement = `
+  attribute vec4 anchor, tint;
+  uniform float time;
+  varying vec3 p, foliageColor;
+  varying float detail;
+  float angle(){return floor(fract(anchor.z*9.342)*4.);}
+  float width(){return .81+.38*fract(anchor.z*.77);}
+  void place(vec3 local,float closeUp){
+    float breeze=sin(time*1.17+anchor.x*.16+anchor.z*.24);
+    local.x+=breeze*local.y*local.y*.013;
+    p=anchor.xyz+local*tint.w;
+    float dist=length(cameraPosition-anchor.xyz-vec3(0.,tint.w*.55,0.));
+    detail=closeUp*(1.-smoothstep(1.93,2.75,dist/tint.w));
+    foliageColor=tint.rgb*(.63+.57*local.y);
+    gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+  }`
+const finish = `
+  varying vec3 foliageColor;
+  varying float detail;
+  uniform vec3 rider;
+  void drawTree(vec2 light,bool closeUp){
+    float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.0058388))));
+    if((grain<detail)!=closeUp)discard;
+    // Fade out only foliage that would obstruct the chase camera.
+    vec3 ray=p-cameraPosition;
+    if(dot(ray,ray)<110.){
+      vec3 target=rider+vec3(0.,1.,0.)-cameraPosition;
+      float t=clamp(dot(target,ray)/max(dot(target,target),.01),0.,1.);
+      if(length(ray-target*t)<1.+grain*.82)discard;
+    }
+    float direct=smoothstep(.53,.98,light.r);
+    vec3 col=light.r*foliageColor*(.91+.59*direct)+light.g*vec3(.305,.235,.18);
+    col+=direct*vec3(.069,.044,.019)+light.r*vec3(.008,.021,.035);
+    gl_FragColor=vec4(haze(col,p),1.);
+  }`
+
+const maxTrees = 48
+
+// Bound near geometry even when skimming dense forest. Each species draws
+// two instanced batches (bark and leaves), reusing the same instance buffers.
+function closeTrees(scene, models, uniforms, common) {
+  return models.map((parts) => {
+    const attribute = () =>
+      new T.InstancedBufferAttribute(new Float32Array(maxTrees * 4), 4).setUsage(T.DynamicDrawUsage)
+    const anchor = attribute(),
+      tint = attribute()
+    const meshes = parts.map(({ geometry, inputs }) => {
+      const geo = new T.InstancedBufferGeometry()
+      geo.setIndex(geometry.index)
+      for (const key of ['position', 'uv', '_exposure']) geo.setAttribute(key, geometry.attributes[key])
+      geo.setAttribute('anchor', anchor)
+      geo.setAttribute('tint', tint)
+      const mat = new T.ShaderMaterial({
+        uniforms: { ...uniforms, ...inputs },
+        side: T.DoubleSide,
+        vertexShader:
+          placement +
+          shading +
+          `
+          void main(){
+            float a=angle()*1.570796;
+            vec3 local=position;
+            local.xz=mat2(cos(a),-sin(a),sin(a),cos(a))*local.xz*width();
+            lightCrown();
+            place(local,1.);
+          }`,
+        fragmentShader:
+          common +
+          foliage +
+          finish +
+          `
+          void main(){drawTree(surface(),true);}`,
+      })
+      const mesh = new T.Mesh(geo, mat)
+      mesh.frustumCulled = false
+      scene.add(mesh)
+      return mesh
+    })
+    return { meshes, anchor, tint, count: 0 }
+  })
+}
+
+// A folded, lobed leaf. All clusters share one mesh and the forest clock.
+function fallingLeaves(scene, time, anchors) {
+  const geometry = new T.InstancedBufferGeometry()
+  const outline = [
+    [-0.03, -0.42],
+    [-0.54, -0.55],
+    [-0.43, -0.23],
+    [-0.97, 0.07],
+    [-0.57, 0.19],
+    [-0.68, 0.66],
+    [-0.24, 0.41],
+    [0, 1.06],
+    [0.24, 0.41],
+    [0.68, 0.66],
+    [0.57, 0.19],
+    [0.97, 0.07],
+    [0.43, -0.23],
+    [0.54, -0.55],
+    [0.03, -0.42],
+  ]
+  const vertices = [0, 0, 0.13]
+  const faces = []
+  for (const [i, [x, y]] of outline.entries()) {
+    vertices.push(x, y, 0.1 * x * x - 0.11 * y * y)
+    if (i) faces.push(0, i, i + 1)
+  }
+  vertices.push(-0.08, -0.96, -0.15)
+  faces.push(0, outline.length, 1, 1, outline.length, outline.length + 1)
+  geometry.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
+  geometry.setIndex(faces)
+  geometry.setAttribute('origin', new T.InstancedBufferAttribute(new Float32Array(anchors), 4))
+  geometry.instanceCount = anchors.length / 4
+  const mat = new T.ShaderMaterial({
+    uniforms: { time },
+    side: T.DoubleSide,
+    vertexShader: `
+      attribute vec4 origin;
+      uniform float time;
+      varying vec3 tint;
+      mat2 spin(float a){return mat2(cos(a),sin(a),-sin(a),cos(a));}
+      void main(){
+        float seed=origin.w;
+        float age=fract(seed+time*(.086+.058*fract(seed*43.)));
+        float a=seed*63.+time*1.46;
+        vec3 p=origin.xyz+vec3(6.*age+1.16*sin(a),-11.*age+.29*sin(a*2.),1.6*cos(a*.73));
+        float d=distance(p,cameraPosition);
+        float size=(.064+.053*fract(75.*seed))*smoothstep(.0,.12,age)*(1.-smoothstep(.84,1.,age));
+        size*=smoothstep(1.6,4.,d)*(1.-smoothstep(34.,79.,d));
+        vec3 v=position*size;
+        v.xy=spin(a*1.19)*v.xy;
+        v.yz=spin(.71+sin(a*2.3))*v.yz;
+        v.xz=spin(.77*a)*v.xz;
+        tint=mix(vec3(.72,.111,.031),vec3(1.,.69,.15),fract(seed*21.))*(.85+.18*sin(a)+.2*position.y);
+        gl_Position=projectionMatrix*viewMatrix*vec4(p+v,1.);
+      }`,
+    fragmentShader: `varying vec3 tint; void main(){gl_FragColor=vec4(tint,1.);}`,
+  })
+  const leaves = new T.Mesh(geometry, mat)
+  leaves.frustumCulled = false
+  scene.add(leaves)
+}
+
+export function plantForest(scene, uniforms, common, land, renderer, trees) {
+  const { models, atlas } = bakeGrove(renderer, trees)
+  const near = closeTrees(scene, models, uniforms, common)
+  const mat = new T.ShaderMaterial({
+    uniforms: { ...uniforms, foliage: { value: atlas } },
+    side: T.DoubleSide,
+    vertexShader:
+      placement +
+      `
+      attribute float nearby;
+      varying vec2 tc;
+      varying float visibility;
+      void main(){
+        vec3 dir=cameraPosition-anchor.xyz;
+        float dist=length(dir);
+        vec2 forward=normalize(dir.xz+vec2(.0001));
+        vec2 right=vec2(forward.y,-forward.x);
+        float y=uv.y*1.08-.04;
+        float pitch=clamp(dir.y/max(dist,.1),0.,1.);
+        vec2 base=right*position.x*1.3*width()-forward*(y-.41)*pitch*.79;
+        tc=(vec2(angle(),anchor.w)+uv)*.25;
+        visibility=1.-smoothstep(480.,665.,dist);
+        place(vec3(base.x,y,base.y),nearby);
+      }`,
+    fragmentShader:
+      common +
+      finish +
+      `
+      uniform sampler2D foliage;
+      varying vec2 tc;
+      varying float visibility;
+      void main(){
+        vec4 s=texture2D(foliage,tc,-.46);
+        if(s.a*visibility<.29)discard;
+        drawTree(s.rg/max(.48,s.a),false);
+      }`,
+  })
+  const plane = new T.PlaneGeometry(1, 1)
+  const groups = new Map()
+  // Shade the forest floor under each crown, offset away from the sun.
+  const dimension = 1024
+  const shadeField = new Uint8Array(dimension * dimension)
+  function shadow(x, z, h) {
+    const ix = Math.floor((0.5 + (x - h * sun.x * 0.68) / land.width) * dimension)
+    const iy = Math.floor((0.5 - (z - h * sun.z * 0.68) / land.width) * dimension)
+    const r = Math.ceil(h * 0.36)
+    for (let b = -r; b <= r; b++)
+      for (let a = -r; a <= r; a++) {
+        const f = 1 - (a * a + b * b) / (r * r)
+        if (f <= 0) continue
+        const index = ix + a + (iy + b) * dimension
+        shadeField[index] = Math.max(shadeField[index], Math.floor(f * f * 254))
+      }
+  }
+  const onRunway = (x, z) => Math.abs(x) < 8 && z > cliff.z - 9 && z < cliff.z + 15
+  const leaves = []
+  for (let i = 0; i < 57; i++) {
+    leaves.push(
+      11 * noise(i, 1) - 3,
+      cliff.y + 9 + noise(i, 2) * 2,
+      cliff.z + 1 + 10 * noise(i, 3),
+      0.5 + 0.5 * noise(i, 4)
+    )
+  }
+  const palette = [0x203c39, 0x365546, 0x59633b, 0xbd752b, 0xffbf48, 0xfa8525, 0xd64217, 0x9d2414]
+  for (let i = 0; i < 144000; i++) {
+    const x = (random() - 0.5) * 1570,
+      z = (random() - 0.5) * 1570
+    const y = ground(x, z)
+    if (
+      y < 0.28 ||
+      y > 221 ||
+      onRunway(x, z) ||
+      courtyard(x, z, 2.3) ||
+      nearBridge(x, z) ||
+      halls.some(([a, b, , s]) => Math.max(Math.abs(x - a), Math.abs(z - b)) < 11 * s)
+    )
+      continue
+    const slope = Math.hypot(ground(x + 2, z) - ground(x - 2, z), ground(x, z + 2) - ground(x, z - 2)) * 0.25
+    if (slope > 2.92 || random() < slope * 0.19) continue
+    const patch = noise(x * 0.022, z * 0.022) + 0.52 * noise(x * 0.061, z * 0.061)
+    const nearTemple = courtyard(x, z, 18)
+    const maple = y < 151 && (nearTemple || patch + random() * 0.41 > 0.06)
+    const n = maple ? Math.floor(3.9 + random() * 2.9 + patch * 1.6) : Math.floor(random() * 2.9)
+    const color = new T.Color(palette[Math.min(7, Math.max(0, n))]).convertLinearToSRGB()
+    const shade = land.lightAt(x, z)
+    const h = (4.3 + random() * 9.7) * (nearTemple ? 0.72 : maple ? 1 : 1.08)
+    if (maple && x * x + z * z < 320 * 320 && i % 6 === 0) {
+      leaves.push(x - 2, y + h * 0.87, z, 0.5 + 0.5 * noise(i, 8))
+    }
+    shadow(x, z, h)
+    const key = Math.floor(x / 130) + 20 * Math.floor(z / 130)
+    if (!groups.has(key)) groups.set(key, { anchors: [], tints: [] })
+    const group = groups.get(key)
+    const k = (maple ? 0.93 + 0.29 * shade : 0.66 + 0.47 * shade) * (0.82 + 0.31 * random())
+    group.anchors.push(x, y - 0.5, z, (maple ? 0 : 2) + Math.floor(random() * 2))
+    group.tints.push(color.r * k, color.g * k, color.b * k + (1 - shade) * 0.046, h)
+    if (random() < 0.72) {
+      const u = x + random() * 9 - 4,
+        v = z + random() * 9 - 4,
+        g = ground(u, v)
+      if (g > 0.2 && !onRunway(u, v) && !courtyard(u, v, 1.2)) {
+        group.anchors.push(u, g - 0.64, v, Math.floor(random() * 2))
+        group.tints.push(0.168 * k, 0.228 * k, 0.109 * k, 2.45 + random() * 3.3)
+      }
+    }
+  }
+  fallingLeaves(scene, uniforms.time, leaves)
+  const canopy = new T.DataTexture(shadeField, dimension, dimension, T.RedFormat)
+  canopy.magFilter = canopy.minFilter = T.LinearFilter
+  canopy.needsUpdate = true
+  uniforms.canopy = { value: canopy }
+  const patches = []
+  for (const { anchors, tints } of groups.values()) {
+    const geo = new T.InstancedBufferGeometry()
+    geo.setIndex(plane.index)
+    for (const name of ['position', 'uv']) geo.setAttribute(name, plane.attributes[name])
+    geo.setAttribute('anchor', new T.InstancedBufferAttribute(new Float32Array(anchors), 4))
+    geo.setAttribute('tint', new T.InstancedBufferAttribute(new Float32Array(tints), 4))
+    geo.instanceCount = anchors.length / 4
+    geo.setAttribute('nearby', new T.InstancedBufferAttribute(new Float32Array(geo.instanceCount), 1))
+    geo.boundingSphere = new T.Sphere().setFromPoints(
+      Array.from({ length: geo.instanceCount }, (_, i) => new T.Vector3().fromArray(anchors, i * 4))
+    )
+    geo.boundingSphere.radius += 20
+    const mesh = new T.Mesh(geo, mat)
+    patches.push(mesh)
+    scene.add(mesh)
+  }
+  const previous = new T.Vector3(Infinity, 0, 0),
+    candidates = [],
+    selected = []
+  return (camera) => {
+    const eye = camera.position
+    if (eye.distanceToSquared(previous) < 2.25) return
+    previous.copy(eye)
+    for (const { flags, index } of selected) {
+      flags.setX(index, 0)
+      flags.needsUpdate = true
+    }
+    selected.length = candidates.length = 0
+    for (const mesh of patches) {
+      const sphere = mesh.geometry.boundingSphere
+      const distance = eye.distanceTo(sphere.center) - sphere.radius
+      mesh.visible = distance < 665
+      if (distance > 50) continue
+      const { anchor, tint, nearby } = mesh.geometry.attributes
+      for (let i = 0; i < anchor.count; i++) {
+        const h = tint.getW(i)
+        const d2 =
+          (eye.x - anchor.getX(i)) ** 2 +
+          (eye.y - anchor.getY(i) - h * 0.55) ** 2 +
+          (eye.z - anchor.getZ(i)) ** 2
+        if (d2 < (h * 2.75 + 1.5) ** 2)
+          candidates.push({ anchor, tint, flags: nearby, index: i, rank: d2 / (h * h) })
+      }
+    }
+    candidates.sort((a, b) => a.rank - b.rank)
+    for (const group of near) group.count = 0
+    for (const item of candidates.slice(0, maxTrees)) {
+      const { anchor, tint, flags, index } = item
+      const group = near[anchor.getW(index)]
+      group.anchor.copyAt(group.count, anchor, index)
+      group.tint.copyAt(group.count++, tint, index)
+      flags.setX(index, 1)
+      flags.needsUpdate = true
+      selected.push(item)
+    }
+    for (const group of near) {
+      group.anchor.needsUpdate = group.tint.needsUpdate = true
+      for (const mesh of group.meshes) {
+        mesh.visible = group.count > 0
+        mesh.geometry.instanceCount = group.count
+      }
+    }
+  }
+}

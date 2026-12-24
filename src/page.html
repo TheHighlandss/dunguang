@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>遁光 · 黄枫谷</title>
+<style>
+*{box-sizing:border-box}
+:root{--paper:#fff9e3;--gold:#ffe2a3;--jade:#adfff6;--kai:STKaiti,KaiTi,"Kaiti SC",BiauKai,serif;--edge:clamp(18px,3.1vw,60px)}
+body{margin:0;background:#244756;color:var(--paper);font:16px "Songti SC","Noto Serif CJK SC",serif;overflow:hidden;user-select:none;touch-action:none}
+button{border:0;color:inherit;cursor:pointer;font:inherit;appearance:none;background:none;pointer-events:auto;-webkit-tap-highlight-color:transparent;padding:0;transition:filter .2s,transform .2s}
+button:hover{filter:brightness(1.24);transform:scale(1.055)}
+button:active{transform:scale(.96)}
+button:focus-visible{outline:2px solid #ffe6a2;outline-offset:4px}
+svg{display:block;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}
+[hidden]{display:none!important}
+canvas,#hud,#rush,#shade{position:fixed;inset:0;width:100%;height:100%}
+#hud,#shade,#rush{pointer-events:none}
+#shade{background:linear-gradient(180deg,#051d315c 0%,#091f2d00 19%,transparent 70%,#001522a6 100%),radial-gradient(ellipse at center,transparent 48%,#001e312e)}
+#rush{opacity:0;background:radial-gradient(ellipse,transparent 52%,#6ce3d834 74%,#adffdf96)}
+#loading{position:fixed;inset:0;display:grid;place-items:center;font:22px var(--kai);letter-spacing:.21em;color:var(--gold)}
+#loading:not([hidden])~#hud{visibility:hidden}
+#hud{text-shadow:0 1px 5px #123344ac}
+header,nav,#stats,#ability{position:absolute;display:flex;align-items:center}
+header{left:var(--edge);top:4.2%;gap:12px}
+h1{font:600 clamp(32px,3.4vw,57px)/1 var(--kai);letter-spacing:.075em;margin:0;transform:skew(-7deg);text-shadow:0 2px 8px #173039a6}
+.seal{font:15px/1 var(--kai);writing-mode:vertical-rl;background:#a93d2e;color:#fff5d9;border:1px solid #ffd9aaab;box-shadow:0 0 0 2px #a83626;padding:2px 0;letter-spacing:.09em;transform:rotate(4deg)}
+.location{border-left:1px solid #ffe7a07d;padding:3px 0 3px 18px;margin-left:6px;letter-spacing:.22em;font:20px var(--kai)}
+nav{right:var(--edge);top:4.3%;gap:13px}
+nav button{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:#0c334351;box-shadow:inset 0 0 0 1px #ffe7ae8a}
+nav svg{width:20px;height:20px}
+#stats,#ability{bottom:5%}
+#stats{left:var(--edge);gap:14px}
+#meter{width:78px;height:78px;filter:drop-shadow(0 2px 5px #083337)}
+#velocity{stroke:var(--jade);stroke-width:3;stroke-dasharray:0 190;transition:stroke-dasharray .16s}
+#stats strong{font:italic 38px Georgia;font-variant-numeric:tabular-nums}
+#stats small{font:italic 15px Georgia;opacity:.9;margin-left:6px}
+#height{font:15px var(--kai);display:block;letter-spacing:.08em;margin-top:2px}
+#ability{right:var(--edge);gap:14px}
+#ability b{font:24px var(--kai);letter-spacing:.1em;display:block}
+#ability div{text-align:right}
+kbd{display:inline-block;border:1px solid #ffedc28c;color:#fff8de;background:#001e2d52;border-radius:4px;font:13px/21px Georgia,serif;text-align:center;min-width:23px;padding:0 5px;text-shadow:none}
+#ability kbd{font-size:11px;letter-spacing:.09em;line-height:17px;margin:5px 3px 0 0}
+#dash{border-radius:50%;width:73px;aspect-ratio:1;color:#fff5ce;background:radial-gradient(#339a9988 0%,#115257b8 42%,#0b3649d9 67%);box-shadow:inset 0 0 16px #a9fff7,0 0 19px #37d0df55;position:relative}
+#dash svg{width:100%;height:100%}
+#dash path{filter:drop-shadow(0 0 4px #2cf9ff)}
+#dash.active path,#dash.wait path{opacity:.09}
+#progress{stroke:var(--jade);stroke-width:2}
+#dash.wait #progress{stroke:var(--gold)}
+#timer{position:absolute;inset:0;display:grid;place-items:center;font:italic 23px Georgia}
+#help{position:absolute;left:50%;transform:translateX(-50%);display:flex;align-items:center;justify-content:center;white-space:nowrap}
+#help{bottom:5.5%;gap:23px;font:16px var(--kai);color:#fff6e3;transition:opacity .6s}
+#help span{display:flex;gap:5px;align-items:center}
+
+#hud.launch :is(#stats,#help,#touch,#vertical,#ability){display:none}
+:is(#mount,#board){position:absolute;right:var(--edge);bottom:calc(5% + 91px);display:flex;align-items:center;gap:10px;padding:9px 16px;border-radius:4px;border:1px solid #f4dda8b3;background:linear-gradient(110deg,#08232bea,#173d40e0);box-shadow:0 2px 10px #06252c66,inset 0 0 10px #a3f5e31c;font:18px var(--kai);letter-spacing:.08em;color:var(--gold)}
+:is(#mount,#board) kbd{color:var(--paper);font-size:15px;line-height:23px}
+#hud.walking :is(#meter,#vertical,#dash,#ability div,.air),#hud:not(.walking) .foot{display:none}
+#hud.walking #mount{bottom:5.5%}
+#leave{position:absolute;bottom:9%;left:0;right:0;margin:auto;width:max-content;display:flex;align-items:center;gap:14px;color:var(--paper);font:21px var(--kai);letter-spacing:.16em;text-shadow:0 1px 4px #0b2334,0 0 12px #132129}
+#leave:before,#leave:after{content:"";height:1px;width:clamp(44px,7vw,123px);background:linear-gradient(90deg,transparent,#ffe8af)}
+#leave:after{transform:scaleX(-1)}
+#leave kbd{font:18px/32px Georgia;min-width:35px;letter-spacing:0;color:#ffe6ac;border-color:#ffe6ac}
+#leave .tap{display:none}
+@media(pointer:coarse){#leave .tap{display:inline}#leave kbd{display:none}}
+#prompt{position:absolute;text-shadow:0 1px 3px #082633,0 0 8px #082633;left:50%;top:20%;transform:translateX(-50%);font:22px var(--kai);color:var(--gold);transition:opacity .26s;white-space:nowrap}
+#screen{position:fixed;inset:0;display:grid;place-content:center;text-align:center;background:#00162187;backdrop-filter:blur(6px);pointer-events:auto;gap:24px}
+#screen h2{font:48px var(--kai);letter-spacing:.15em;margin:0}
+#screen p{font:20px var(--kai);margin:0;color:var(--gold);letter-spacing:.12em}
+#screen button{min-width:130px;border:1px solid #ffe7ae90;padding:10px 22px;border-radius:2px;background:#0328314a;font:20px var(--kai);margin:6px}
+#screen #play{background:#fff0c7;color:#284443}
+#touch{display:none}
+#stick{position:absolute;width:92px;height:92px;border:1px solid #ffefa788;border-radius:50%;background:#04243644}
+#stick i{position:absolute;width:36px;height:36px;left:27px;top:27px;background:#f7f5ddad;border-radius:50%}
+#boost,#up,#down{display:none;font:16px var(--kai);border-radius:50%;width:45px;height:45px;border:1px solid var(--gold);background:#05243288}
+#vertical{position:absolute;right:var(--edge);bottom:calc(5% + 72px);display:flex;gap:9px}
+#help.dim{opacity:.46}
+#guide{position:absolute;transform:translate(-50%,-50%);width:8px;height:8px;filter:drop-shadow(0 1px 2px #0c2636)}
+#guide i{display:block;width:8px;height:8px;transform:rotate(45deg);border:1.5px solid #fff5d3;box-shadow:0 0 6px #ffd4836b,inset 0 0 2px #40261487}
+#guide:before,#guide:after{content:"";position:absolute;width:11px;height:1px;top:3.5px;background:linear-gradient(90deg,#ffe2a3,transparent)}
+#guide:before{right:12px;transform:scaleX(-1)}
+#guide:after{left:12px}
+@media(max-width:1060px){
+ #meter{width:57px;height:57px}#stats{gap:7px}#stats strong{font-size:29px}#help{gap:12px;font-size:14px}
+ #dash{width:58px}#ability b{font-size:19px}#ability{gap:7px}
+ nav{gap:7px}nav button{width:34px;height:34px}.location{padding-left:10px;font-size:18px}
+}
+@media(max-width:850px),(pointer:coarse){
+ #help,#ability div,#meter{display:none}
+ #mount{bottom:calc(5% + 76px);right:calc(var(--edge) + 116px);font-size:16px;min-height:43px;padding:8px 13px}
+ #hud.walking #mount{bottom:5%;right:calc(var(--edge) + 56px)}
+ #hud.walking #touch{display:none}
+ #touch{display:block;position:absolute;bottom:6%;left:50%;transform:translateX(-50%);font:15px var(--kai);white-space:nowrap}
+ #boost,#up,#down{display:block}#stats{bottom:5%}
+}
+@media(pointer:coarse){:is(#mount,#board) kbd{display:none}}
+@media(max-width:560px){
+ #mount{bottom:calc(9.8% + 71px)}
+ #hud.walking #mount{bottom:9.8%}
+ #hud.walking #touch{display:block}
+ #hud.walking h1,#hud.walking .seal{display:none}
+ #hud.walking #location{border:0;margin:0;padding:0}
+ #prompt{top:21%;font-size:18px}
+ #stats{bottom:10.5%}#ability{bottom:9.8%}#touch{bottom:4%}
+ #vertical{bottom:calc(9.8% + 70px)}
+ header{gap:6px}.seal{font-size:12px}h1{font-size:27px}
+ .location{font-size:16px;letter-spacing:.1em;padding-left:7px}
+}
+@media(max-height:520px){
+  #prompt{top:25%;font-size:16px}
+  #screen{gap:12px}#screen h2{font-size:34px}
+}
+.place{position:absolute;display:flex;align-items:center;flex-direction:column;transform:translate(-50%,-100%);font:clamp(17px,1.65vw,26px)/1.3 var(--kai);letter-spacing:.2em;color:#fff8d9;white-space:nowrap;pointer-events:none;text-shadow:0 1px 4px #1d1008,0 0 10px #37291c;opacity:0;transition:opacity .52s}
+.place span{padding:3px 24px;background:linear-gradient(90deg,transparent,#1b242d99 29%,#1b242d99 71%,transparent)}
+.place small{font-size:.62em;padding-left:.16em;color:#ffdfa1}
+.place::after{content:"";height:clamp(12px,3.7vh,42px);width:1px;background:linear-gradient(#ffe3af4a,#ffedb2);box-shadow:0 0 4px #0006}
+.place::before{content:"";position:absolute;bottom:-4px;left:calc(50% - 3px);width:5px;height:5px;border:1px solid #fff4ca;background:#dda75b;transform:rotate(45deg);box-shadow:0 0 7px #ffeaae}
+@media(max-height:520px){.place{font-size:16px}.place::after{height:10px}}
+#hud.launch #mount{right:var(--edge);bottom:9%;padding:6px 12px;font:18px var(--kai);color:var(--gold);background:#0c263683}
+@media(max-width:740px){#hud.launch #mount{bottom:22%;font-size:15px}}
+#hud.aboard #prompt{font-size:clamp(15px,1.45vw,20px);top:5.3%;padding:5px 30px;background:linear-gradient(90deg,transparent,#10252f94 20% 80%,transparent)}
+@media(max-width:950px){#hud.aboard #prompt{top:17%;padding:4px 16px}}
+#board{bottom:calc(5.5% + 57px)}
+#hud.launch #board{left:var(--edge);right:auto;bottom:9%;background:#0c2636a8;padding:6px 12px}
+@media(max-width:850px),(pointer:coarse){
+ #board{bottom:calc(5% + 53px);right:calc(var(--edge) + 56px);font-size:16px;min-height:43px;padding:8px 13px}
+}
+@media(max-width:740px){#hud.launch #board{bottom:22%;font-size:15px}}
+@media(max-width:560px){#board{bottom:calc(9.8% + 53px)}}
+@media(max-height:520px) and (max-width:740px){#hud.launch :is(#board,#mount){bottom:27%}}
+@media(pointer:fine) and (max-width:850px){
+ #hud:not(.walking) #touch{display:none}
+ #hud:not(.walking):not(.launch) #help{display:flex;bottom:4%;font-size:14px;gap:11px}
+ #hud:not(.walking):not(.launch) #help>span:not(#mouseHint):not(.level){display:none}
+}
+@media(pointer:fine) and (max-width:530px){#hud:not(.walking):not(.launch) #help{bottom:3.3%}}
+</style>
+</head>
+<body>
+<canvas id="sky" aria-label="遁光，黄枫谷自由御剑"></canvas>
+<div id="shade"></div><div id="rush"></div>
+<div id="loading" role="status">正在进入黄枫谷…</div>
+<div id="hud" class="launch">
+<header><h1>遁光</h1><span class="seal">筑基</span><span class="location" id="location">黄枫谷</span></header>
+<nav>
+<button id="sound" title="开启声音" aria-label="开启声音"><svg viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3z"/><path id="soundIcon" d="m17 10 5 5m0-5-5 5"/></svg></button>
+<button id="pause" title="暂停 (Esc)" aria-label="暂停"><svg viewBox="0 0 24 24"><path stroke-width="3" d="M8 5v14M16 5v14"/></svg></button>
+<button id="full" title="全屏" aria-label="全屏"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5"/></svg></button>
+</nav>
+<div class="place" id="palaceMark"><span>黄枫主殿</span><small>可落地</small></div>
+<div class="place" id="hallMark"><span>议事殿</span><small>可落地</small></div>
+<div class="place" id="fieldMark"><span>迎仙渡</span><small>可落地</small></div>
+<div class="place" id="herbMark"><span>百药园</span><small>可落地</small></div>
+<div id="guide" aria-hidden="true" hidden><i></i></div>
+<div id="prompt"></div>
+<button id="leave"><kbd>W</kbd><span><span class="tap">点击</span>助跑跃崖</span></button>
+<section id="stats">
+<svg id="meter" viewBox="0 0 84 84">
+<circle cx="42" cy="42" r="39" stroke-width=".9" stroke="#f8e3a9b0" fill="#002f3e69"/>
+<circle cx="42" cy="42" r="34" stroke="#ede0a4ad" stroke-dasharray="1 4.34" stroke-width="3"/>
+<circle id="velocity" cx="42" cy="42" r="38" transform="rotate(132 42 42)"/>
+<g transform="rotate(30 42 42)"><path d="m42 13-4 15 1 23h6l1-23z" fill="#bdfff4" stroke="#f6ffef"/><path d="M42 23v28m-11-4 5 5h12l5-5m-11 5v13" stroke="#edd296" stroke-width="2"/><path d="m42 61-3 4 3 4 3-4z" fill="#efce91"/></g>
+</svg>
+<div><strong id="speed">0</strong><small>m/s</small><span id="height"></span></div></section>
+<button id="board" hidden><kbd>G</kbd><span id="passage"></span></button>
+<button id="mount" hidden><kbd>F</kbd><span id="command"></span></button>
+<div id="help">
+<span><kbd>W</kbd><kbd>S</kbd> 前后</span><span class="air"><kbd>A</kbd><kbd>D</kbd> <span id="lateral">转向</span></span><span class="foot"><kbd>A</kbd><kbd>D</kbd> 横移</span>
+<span class="air" id="mouseHint">单击画面 · 鼠标控向</span><span class="air level"><kbd>C</kbd> 平飞</span><span class="foot"><kbd>←</kbd><kbd>→</kbd> 转向</span><span><kbd>Shift</kbd> 加速</span><span><kbd>H</kbd> 隐藏界面</span>
+</div>
+<div id="touch">上下拖动进退　左右拖动转向</div>
+<div id="vertical"><button id="up">升</button><button id="down">降</button></div>
+<section id="ability"><button id="boost">加速</button><div><b id="dashName">冲刺</b><kbd>SPACE</kbd></div>
+<button id="dash" title="御剑冲刺 5 秒 (空格)" aria-label="御剑冲刺"><svg viewBox="0 0 80 80">
+<circle cx="40" cy="40" r="38" stroke="#ffe8a4"/><circle cx="40" cy="40" r="34" stroke-width=".7" stroke-dasharray="40 4 5 4.41"/>
+<circle id="progress" cx="40" cy="40" r="34" transform="rotate(-90 40 40)" pathLength="100" stroke-dasharray="100"/>
+<g transform="rotate(43 40 40)">
+<path d="M40 9 36.5 21 37.5 48 40 50 42.5 48 43.5 21Z" fill="#e9ffff" stroke="#ecfffa"/>
+<path d="M40 20V45" stroke="#4a9086" stroke-width="1.15"/>
+<path d="M29 45Q40 55 51 45M40 51V62M40 61 37 65 40 68 43 65Z" stroke="#ffdfa1" stroke-width="2"/>
+<path d="M32 22Q23 38 26 55M49 27Q56 40 53 60M56 34Q61 43 60 51" stroke="#93fbec"/>
+</g>
+</svg><span id="timer"></span></button></section>
+<div id="stick" hidden><i></i></div>
+</div>
+<section id="screen" hidden><h2 id="title">暂歇片刻</h2><p id="summary">黄枫谷　·　自由御剑</p><div><button id="play">继续飞行</button><button id="reset">返回起点</button></div></section>
+<!--code-->
+</body>
+</html>
