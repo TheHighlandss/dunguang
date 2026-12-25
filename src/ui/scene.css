@@ -34,8 +34,7 @@
 
 
 #opening {
-  --column: clamp(260px, min(30vw, 46vh), 520px);
-  --row: clamp(50px, min(5.3vw, 8.45vh), 98px);
+  container: entry / size;
   position: fixed;
   inset: 0;
   z-index: 5;
@@ -44,6 +43,19 @@
   background: #0c232c;
   color: #fff6d9;
   transform-origin: 49% 43%;
+}
+
+/* Keep the rotation independent of the scale animation used when entering
+   the valley. Layout queries below see the same dimensions in either grip. */
+@media (pointer: coarse) and (orientation: portrait) {
+  #opening {
+    inset: 50dvh auto auto 50dvw;
+    width: 100dvh;
+    height: 100dvw;
+    translate: -50% -50%;
+    rotate: 90deg;
+    transform-origin: center;
+  }
 }
 
 .entry-art, .scene-gallery, #opening::before {
@@ -101,6 +113,8 @@
 }
 
 #entryPanel {
+  --column: clamp(260px, min(30cqw, 46cqh), 520px);
+  --row: clamp(50px, min(5.3cqw, 8.45cqh), 98px);
   position: absolute;
   width: var(--column);
   left: 7%;
@@ -155,15 +169,15 @@
 }
 
 #loading {
-  margin: min(9vh, 6vw) auto 0;
+  margin: min(9cqh, 6cqw) auto 0;
   width: 90%;
-  font: clamp(16px, 1.48vw, 25px) var(--kai);
+  font: clamp(16px, 1.48cqw, 25px) var(--kai);
   text-shadow: 0 1px 7px #001821;
   letter-spacing: .08em;
 }
 
 .scene-select {
-  margin-top: min(4.6vh, 3vw);
+  margin-top: min(4.6cqh, 3cqw);
   text-shadow: 0 2px 7px #001721;
 }
 
@@ -173,10 +187,10 @@
   gap: 1.35em;
   color: #efd6a0;
   letter-spacing: .42em;
-  font-size: clamp(14px, min(1.28vw, 2.1vh), 23px);
+  font-size: clamp(14px, min(1.28cqw, 2.1cqh), 23px);
   line-height: 1.5;
   white-space: nowrap;
-  margin: 0 6% min(3.3vh, 2vw);
+  margin: 0 6% min(3.3cqh, 2cqw);
 }
 
 .scene-heading i {
@@ -208,7 +222,7 @@
 }
 
 .scene-inscription {
-  font: clamp(34px, min(5vw, 8vh), 98px)/1.15 "Entry Brush", var(--kai);
+  font: clamp(34px, min(5cqw, 8cqh), 98px)/1.15 "Entry Brush", var(--kai);
   letter-spacing: .08em;
 }
 
@@ -216,7 +230,7 @@
   margin: .72em auto 0;
   width: min(100%, 19em);
   color: #ffe2a3;
-  font: 600 clamp(15px, min(1.6vw, 2.6vh), 30px)/1.4 var(--kai);
+  font: 600 clamp(15px, min(1.6cqw, 2.6cqh), 30px)/1.4 var(--kai);
   letter-spacing: .18em;
 }
 
@@ -243,7 +257,7 @@
   text-align: left;
   padding-inline: 9%;
   color: #ebebdd;
-  font-size: clamp(21px, min(2.05vw, 3.38vh), 40px);
+  font-size: clamp(21px, min(2.05cqw, 3.38cqh), 40px);
   font-weight: 600;
   letter-spacing: .18em;
   text-shadow: inherit;
@@ -251,7 +265,7 @@
   isolation: isolate;
 }
 
-.scene-entry + .scene-entry { margin-top: min(1.3vh, .86vw) }
+.scene-entry + .scene-entry { margin-top: min(1.3cqh, .86cqw) }
 .scene-entry:is(:active, :hover) { filter: none; transform: none }
 .scene-entry > span { white-space: nowrap; transition: transform .32s ease-out }
 .scene-glyph { width: 1.36em; justify-self: start; color: #e9cf97; stroke-width: 1.45 }
@@ -303,8 +317,8 @@
 .scene-entry:focus-visible { outline: 1px solid #ffde98; outline-offset: 3px }
 
 .scene-caption {
-  margin-top: min(3.9vh, 2.6vw);
-  font-size: clamp(14px, 1.14vw, 21px);
+  margin-top: min(3.9cqh, 2.6cqw);
+  font-size: clamp(14px, 1.14cqw, 21px);
   letter-spacing: .1em;
   line-height: 1.7;
 }
@@ -326,9 +340,9 @@
 .scene-keys kbd + kbd { margin-right: .65em }
 .scene-keys kbd:last-child { margin: 0 .65em 0 1.6em; min-width: 2em }
 .maple-drift { position: fixed; inset: 0; pointer-events: none; z-index: -1; overflow: hidden }
-.maple-drift svg { display: none; position: absolute; width: 1.4vw; fill: #b84218; stroke: none; opacity: 0 }
-.maple-drift svg:nth-child(even) { fill: #e18a29; width: .82vw }
-.maple-drift svg:nth-child(3n) { fill: #983619; width: 2vw; filter: blur(1.2px) }
+.maple-drift svg { display: none; position: absolute; width: 1.4cqw; fill: #b84218; stroke: none; opacity: 0 }
+.maple-drift svg:nth-child(even) { fill: #e18a29; width: .82cqw }
+.maple-drift svg:nth-child(3n) { fill: #983619; width: 2cqw; filter: blur(1.2px) }
 
 @media (prefers-reduced-motion: no-preference) {
   .entry-title { animation: scene-rise 1s both }
@@ -362,43 +376,55 @@
   to { opacity: 1; translate: 0 0 }
 }
 @keyframes fall {
-  0% { transform: translate3d(-9vw, -6vh, 0) rotate(40deg); opacity: 0 }
+  0% { transform: translate3d(-9cqw, -6cqh, 0) rotate(40deg); opacity: 0 }
   12% { opacity: .78 }
-  38% { transform: translate3d(7vw, 33vh, 0) rotate(220deg) rotateY(55deg) }
-  63% { transform: translate3d(2vw, 58vh, 0) rotate(310deg) rotateY(150deg) }
+  38% { transform: translate3d(7cqw, 33cqh, 0) rotate(220deg) rotateY(55deg) }
+  63% { transform: translate3d(2cqw, 58cqh, 0) rotate(310deg) rotateY(150deg) }
   82% { opacity: .58 }
-  100% { transform: translate3d(17vw, 102vh, 0) rotate(490deg) rotateY(240deg); opacity: 0 }
+  100% { transform: translate3d(17cqw, 102cqh, 0) rotate(490deg) rotateY(240deg); opacity: 0 }
 }
 
 @media (pointer: coarse) { .scene-keys { display: none } }
-@media (max-aspect-ratio: 6/5) {
+@container entry (max-aspect-ratio: 6/5) {
   #entryPanel { left: 5% }
   .entry-art { background-position-x: 55% }
   #opening::before { background: linear-gradient(90deg, #071c29bf, #021a2891 28%, transparent 68%) }
 }
 
-@media (max-height: 550px) and (orientation: landscape) {
-  #opening { --column: min(38vw, 66vh); --row: max(42px, 11.5vh) }
-  #entryPanel { top: 5%; left: max(6%, env(safe-area-inset-left)) }
-  .entry-title { font-size: 20vh }
-  .scene-select { margin-top: 3vh }
-  .scene-heading { margin-bottom: 2.5vh; font-size: 13px }
-  .scene-entry { font-size: min(5.3vh, 3.3vw) }
-  .scene-caption { margin-top: 2vh }
+@container entry (max-height: 550px) and (orientation: landscape) {
+  #entryPanel {
+    --column: min(38cqw, 66cqh);
+    --row: max(42px, 11.5cqh);
+    top: 5%;
+    left: max(6%, var(--safe-left, env(safe-area-inset-left)));
+  }
+  .entry-title { font-size: 20cqh }
+  .scene-select { margin-top: 3cqh }
+  .scene-heading { margin-bottom: 2.5cqh; font-size: 13px }
+  .scene-entry { font-size: min(5.3cqh, 3.3cqw) }
+  .scene-caption { margin-top: 2cqh }
   .scene-keys { display: none }
 }
 
-@media (max-height: 365px) and (orientation: landscape) {
-  #opening { --column: max(190px, 65vh); --row: min(42px, 13vh) }
-  #entryPanel { top: 3% }
-  .entry-title { font-size: 17vh }
-  .scene-select, .scene-caption { margin-top: 1.25vh }
-  .scene-heading { margin-bottom: 1.5vh }
+@container entry (max-height: 365px) and (orientation: landscape) {
+  #entryPanel {
+    --column: max(190px, 65cqh);
+    --row: min(42px, 13cqh);
+    top: 3%;
+  }
+  .entry-title { font-size: 17cqh }
+  .scene-select, .scene-caption { margin-top: 1.25cqh }
+  .scene-heading { margin-bottom: 1.5cqh }
   .scene-caption { font-size: 13px }
 }
 
-@media (orientation: portrait) {
-  #opening { --column: min(82vw, 47vh); --row: clamp(44px, 7vh, 82px) }
+@container entry (orientation: portrait) {
+  #entryPanel {
+    --column: min(82cqw, 47cqh);
+    --row: clamp(44px, 7cqh, 82px);
+    inset: 0;
+    width: auto;
+  }
   .entry-art { bottom: 35%; background-position: 76% center }
   .scene-gallery { bottom: 35%; overflow: hidden }
   .scene-gallery img { width: 100%; object-position: 50% center }
@@ -410,29 +436,30 @@
   }
   .scene-gallery::after { background: linear-gradient(0deg, #0c232c 2%, #06152888 26%, transparent 50%) }
   .entry-title { transform-origin: top left }
-  #entryPanel:has(.scene-inscription) .entry-title { transform: translateY(-3.5vh) scale(.65) }
-  .scene-preview { position: absolute; width: 100%; left: 0; bottom: calc(100% + 3vh) }
-  .scene-inscription { font-size: min(11.5vw, 5.8vh) }
-  .scene-inscription .scene-heading { margin: .38em auto 0; font-size: clamp(14px, 1.9vh, 22px) }
+  #entryPanel:has(.scene-inscription) .entry-title { transform: translateY(-3.5cqh) scale(.65) }
+  .scene-preview { position: absolute; width: 100%; left: 0; bottom: calc(100% + 3cqh) }
+  .scene-inscription { font-size: min(11.5cqw, 5.8cqh) }
+  .scene-inscription .scene-heading { margin: .38em auto 0; font-size: clamp(14px, 1.9cqh, 22px) }
   #opening::before { background: linear-gradient(180deg, #0a1b2466, transparent 28%, #0c232c22 42%, #0c232c 64%) }
-  #entryPanel { inset: 0; width: auto }
-  .entry-title { position: absolute; top: 7%; left: 6%; font-size: min(21vw, 12vh); filter: drop-shadow(0 2px 9px #071928aa) }
+  .entry-title { position: absolute; top: 7%; left: 6%; font-size: min(21cqw, 12cqh); filter: drop-shadow(0 2px 9px #071928aa) }
   #entryPanel:not(:has(.scene-inscription)) .entry-title {
     top: max(4.8%, env(safe-area-inset-top));
-    font-size: min(19vw, 9.2vh);
+    font-size: min(19cqw, 9.2cqh);
   }
   #loading, .scene-select { position: absolute; width: var(--column); left: calc((100% - var(--column)) / 2); margin: 0 }
   #loading { bottom: 22% }
-  .scene-select { bottom: max(2.6vh, env(safe-area-inset-bottom)) }
-  .scene-entry { font-size: clamp(19px, min(2.8vh, 6.4vw), 31px) }
-  .scene-heading { margin-bottom: 2vh; font-size: clamp(14px, 1.75vh, 19px) }
-  .scene-caption { height: 1.9em; margin-top: 1.6vh }
+  .scene-select { bottom: max(2.6cqh, env(safe-area-inset-bottom)) }
+  .scene-entry { font-size: clamp(19px, min(2.8cqh, 6.4cqw), 31px) }
+  .scene-heading { margin-bottom: 2cqh; font-size: clamp(14px, 1.75cqh, 19px) }
+  .scene-caption { height: 1.9em; margin-top: 1.6cqh }
   .scene-keys { display: none }
-  .maple-drift svg { width: 3vw }
+  .maple-drift svg { width: 3cqw }
 }
 
-@media (orientation: portrait) and (prefers-reduced-motion: no-preference) {
-  .entry-title { transition: transform .4s }
+@media (prefers-reduced-motion: no-preference) {
+  @container entry (orientation: portrait) {
+    .entry-title { transition: transform .4s }
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

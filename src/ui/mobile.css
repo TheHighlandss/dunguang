@@ -1,7 +1,7 @@
 #fullHelp {
   position: absolute;
-  right: max(18px, env(safe-area-inset-right));
-  top: calc(12px + env(safe-area-inset-top));
+  right: max(18px, var(--safe-right, env(safe-area-inset-right)));
+  top: calc(12px + var(--safe-top, env(safe-area-inset-top)));
   padding: 10px 15px;
   color: var(--paper);
   border: 1px solid #ffe3af77;
@@ -33,7 +33,7 @@ body:has(#fullGuide[open]) #screen { visibility: hidden }
   #fullGuide h2 { font-size: 20px }
   #fullGuide button { margin-top: 6px }
 }
-/* Only the game rotates. The scene picker stays upright even with rotation lock enabled. */
+/* Match the opening screen when the browser keeps the viewport in portrait. */
 @media (pointer: coarse) and (orientation: portrait) {
   #sky, #shade, #rush, #hud, #screen, #folio {
     inset: 0 auto auto 100%;
@@ -42,13 +42,13 @@ body:has(#fullGuide[open]) #screen { visibility: hidden }
     transform: rotate(90deg);
     transform-origin: top left;
   }
-  #ui {
+  #opening, #ui {
     --safe-left: env(safe-area-inset-top);
     --safe-right: env(safe-area-inset-bottom);
     --safe-top: env(safe-area-inset-right);
     --safe-bottom: env(safe-area-inset-left);
   }
-  #ui:not([inert]) ~ #fullGuide {
+  #fullGuide {
     inset: 50% auto auto 50%;
     margin: 0;
     transform: translate(-50%, -50%) rotate(90deg);
