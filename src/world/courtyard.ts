@@ -3,7 +3,7 @@ import type { Flight } from '../flight/flight.ts'
 import type { FlightInput } from '../core/input.ts'
 import { MathUtils, Vector3 } from 'three'
 import { bough, boughTop, cave } from './ravine.ts'
-import { aboveLookout, lookout } from './sky-crags.ts'
+import { abode, aboveLookout, cavernWall, isRetreat, lookout, openLedge, retreatAt, summitFloor } from './sky-crags.ts'
 import { bridgeCourt, onPeak, peakClearance, peakCourts, peakSurface, peakWall, spanAt, spanHeight,
   onLane, laneHeight, lecture, quarters, teaHouse, inPavilion } from './peaks.ts'
 import {
@@ -71,6 +71,7 @@ export function aboveCourt(site: Site, p: Vector3) {
   if (site === meadow && atGate(p.x, p.z)) return true
   if (site === glade) return Math.abs(p.x - ancientTree.x) < 236 && gladeRadius(p.x, p.z) < 0.99
   const { x, z } = local(site, p, relative)
+  if (isRetreat(site)) return openLedge(site, x, z)
   if (onPeak(site) || site === bough || site === cave) return Math.abs(x) <= site.width && Math.abs(z) <= site.depth
   return Math.abs(x) <= site.width + 7 && z >= -site.depth * 0.7 && z <= site.depth + 25
 }
@@ -84,6 +85,7 @@ const approaches = courts.map(({ site, name, entry }) => ({
 export type Waypoint = typeof approaches[number]
 export const waypoints = approaches.filter(({ site }) => site !== glade)
 export const gladeWaypoint = approaches.find(({ site }) => site === glade)!
+export const abodeWaypoint = { site: abode, name: abode.name, point: new Vector3(abode.x, abode.y, abode.z + 23) }
 
 export function inGlade(p: Vector3) {
   const y = p.y - glade.y
@@ -92,6 +94,12 @@ export function inGlade(p: Vector3) {
 }
 
 export function landingSite(p: Vector3): Court | null {
+  const summit = retreatAt(p.x, p.z)
+  if (summit && p.y > summit.y && p.y < summit.y + landingHeight) {
+    const overhead = summit !== abode && p.y > summit.y + 18
+    if (overhead || openLedge(summit, p.x - summit.x, p.z - summit.z))
+      return { site: summit, name: summit.name, entry: summit === abode ? 23 : 12 * summit.scale }
+  }
   if (p.y > lookout.y && p.y < lookout.y + landingHeight && aboveLookout(p.x,p.z))
     return { site: lookout, name: '悬峰 · 望峡亭', entry: 8 }
   if (Math.abs(p.x - cave.x) < 8 && p.y >= cave.y && p.y < 11.2 && aboveCourt(cave, p) &&
@@ -170,6 +178,7 @@ function palaceSurface(u: number, z: number) {
 // Heights are relative to the terrace, not to the conservative flight envelope.
 // A null surface is a wall, an obstacle or a drop beyond the playable edge.
 export function surface(site: Site, x: number, z: number) {
+  if (isRetreat(site)) return summitFloor(site, x, z)
   const u = Math.abs(x)
   if (site === lookout) {
     if (u > site.width-.65 || Math.abs(z) > site.depth-.65) return null
@@ -222,6 +231,7 @@ export function surface(site: Site, x: number, z: number) {
 }
 
 function openSkyAt(site: Site, x: number, z: number) {
+  if (isRetreat(site)) return openLedge(site, x, z)
   const u = Math.abs(x)
   if (site === lookout) return aboveLookout(site.x+x,site.z+z)
   if (site === bough || site === cave) return true
@@ -281,7 +291,8 @@ export class Visit {
     this.from = flight.position.clone()
     this.to = new Vector3()
     if (court.entry === undefined) return
-    if (court.onBridge || court.onLane || court.site === lookout || court.site === bough || court.site === cave) inPlace = true
+    if (court.onBridge || court.onLane || court.site === lookout || court.site === bough || court.site === cave ||
+        (isRetreat(court.site) && aboveCourt(court.site, this.from))) inPlace = true
     if (inPlace || court.site === glade ||
         (court.site === meadow && atGate(this.from.x, this.from.z) &&
          !gateObstacle(this.from.x, this.from.z) && !underArch(this.from.x, this.from.z))) {
@@ -343,6 +354,7 @@ export class Visit {
   // crosses the hall facade or the garden gate when the player turns.
   cameraLimit(yaw: number, radius: number) {
     const { site } = this.court
+    const summit = isRetreat(site)
     const { x, y, z } = this.point
     const dx = -Math.sin(yaw + site.angle),
       dz = Math.cos(yaw + site.angle)
@@ -350,6 +362,10 @@ export class Visit {
     for (let d = 0.25; d <= radius; d += 0.2) {
       const u = Math.abs(x + d * dx),
         v = z + d * dz
+      if (summit && cavernWall(site, x + d * dx, v)) {
+        radius = Math.max(.32, d - .18)
+        break
+      }
       if (site === cave && (x + d * dx > 5.5 || Math.abs(v) > 6.3)) {
         radius = Math.max(.4,d-.25)
         break
@@ -405,6 +421,7 @@ export class Visit {
     }
     if (this.court.site === cave) this.to.y = 8
     if (this.court.site === lookout) this.to.y = lookout.y + 18
+    if (isRetreat(this.court.site)) this.to.y = p.y + 20
     if (onPeak(this.court.site) || this.court.site === bough) this.to.y = Math.max(this.to.y, p.y + 10)
     if (this.court.site === glade) {
       // Glide out under the branches before climbing past the crown.

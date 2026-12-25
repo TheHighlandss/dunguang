@@ -5,11 +5,58 @@ import { weatherAt } from '../src/world/environment/almanac.ts'
 import { surface, waypoints } from '../src/world/courtyard.ts'
 import { residentPaths } from '../src/npc/disciples.ts'
 import { Flight } from '../src/flight/flight.ts'
-import { Tales, findSecret } from '../src/story/tales.ts'
+import { Tales, findSecret, summitAction } from '../src/story/tales.ts'
+import { abode, kiln, nursery } from '../src/world/sky-crags.ts'
 import { ancientTree, assembly, falls, glade, herbs, mainHall, terrain } from '../src/world/valley.ts'
 
 terrain(new Scene(), new MeshBasicMaterial())
 const still = { up: 0, forward: 0, turn: 0, boost: false }
+test('walk through the passage, draw water only inside, then revive the herb once across saves', () => {
+  const f = new Flight()
+  const found = new Set()
+  const land = (site, z) => {
+    f.reset()
+    f.position.set(site.x, site.y + 31, site.z + z)
+    assert.ok(f.toggleSword())
+    f.update(6, still)
+    assert.equal(f.visit.court.site, site)
+  }
+  const walk = (x, z) => {
+    const dx = x - f.visit.point.x,
+      dz = z - f.visit.point.z,
+      d = Math.hypot(dx, dz)
+    f.update(d / 5.4, { ...still, forward: -dz / d, strafe: dx / d, boost: true })
+    assert.ok(Math.hypot(f.visit.point.x - x, f.visit.point.z - z) < 0.01)
+  }
+  land(nursery, 6)
+  walk(0, -1)
+  assert.equal(summitAction(f, found), undefined)
+  land(abode, 23)
+  walk(0, 4)
+  assert.ok(f.visit.cameraLimit(Math.PI / 2, 8).radius < 2.5)
+  assert.equal(f.toggleSword(), false)
+  walk(0, -4)
+  walk(-3.6, -7.8)
+  assert.equal(summitAction(f, found), undefined)
+  walk(-3.6, -10.6)
+  assert.equal(summitAction(f, found), 'dew')
+  found.add('dew')
+  assert.equal(summitAction(f, found), undefined)
+  walk(-3.6, -5)
+  walk(0, -2)
+  walk(0, 20)
+  assert.ok(f.toggleSword())
+  land(kiln, 9)
+  walk(0, -2)
+  assert.equal(summitAction(f, found), 'ashes')
+  assert.equal(f.toggleSword(), false)
+  land(nursery, 6)
+  walk(0, -1)
+  assert.equal(summitAction(f, found), 'orchid')
+  const restored = new Tales(residentPaths(), { found: ['dew', 'orchid'] })
+  assert.equal(summitAction(f, restored.found), undefined)
+})
+
 function arrive(flight, site) {
   flight.reset()
   const { point } = waypoints.find((w) => w.site === site)

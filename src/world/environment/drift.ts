@@ -2,6 +2,7 @@ import type { WorldUniforms } from '../scenery.ts'
 import * as T from 'three'
 import { easternSea } from './highlands.ts'
 import { mainHall } from '../valley.ts'
+import { abode, kiln } from '../sky-crags.ts'
 
 // World-anchored particles wrap outside the camera's view as the rider moves.
 // Keep both batches out of the lake reflection.
@@ -33,6 +34,11 @@ export function makeDrift(scene: T.Scene, uniforms: WorldUniforms) {
         vec3 p=cameraPosition+v-vec3(${mainHall.x},${mainHall.y},${mainHall.z});
         vec2 q=mat2(${cos},${sin},${-sin},${cos})*p.xz;
         if(p.y<22.4 && abs(q.x)<24. && abs(q.y+32.5)<22.) opacity=0.;
+        p=cameraPosition+v-vec3(${abode.x},${abode.y},${abode.z});
+        if(p.y<9. && p.y>0. && (length(p.xz-vec2(0.,-7.))<11. ||
+           (abs(p.x)<3. && p.z>0. && p.z<6.))) opacity=0.;
+        p=cameraPosition+v-vec3(${kiln.x},${kiln.y},${kiln.z});
+        if(p.y<6. && p.y>0. && length(p.xz-vec2(0.,-5.6))<8. && p.x>0.) opacity=0.;
         if(p.y<16. && abs(q.x)<40. && (abs(q.y-11.55)<3.45 ||
             (abs(q.x)>32.8 && q.y<10. && q.y>-52.))) opacity=0.;
         v+=speed*.031*end;

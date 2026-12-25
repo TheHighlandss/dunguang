@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { ChunkStream } from '../core/chunks.ts'
-import { cragAt } from './sky-crags.ts'
+import { abode, abodeRoof, cragAt, eastPeakCover, openLedge } from './sky-crags.ts'
 import { sun } from './environment/sun.ts'
 import { onPeak, peakClearance, peakCourts, spanAt, spanHeight, lecture, quarters, workshop,
   laneCenter, laneStart, laneEnd, laneWidth, laneHeight, onLane, teaHouse } from './peaks.ts'
@@ -291,6 +291,13 @@ const needles = [
   [210, 381, 25, 31, 141],
   [-98, 478, 36, 32, 167],
 ]
+const gladeSpurs = [
+  [211, -1602, 114, 116, 376],
+  [272, -1610, 94, 108, 355],
+  [315, -1667, 99, 113, 388],
+  [369, -1698, 84, 91, 359],
+  [411, -1744, 62, 74, 345],
+] as const
 // Beyond the inhabited valley, the silhouette and the low flight paths
 // change together. Water is always at sea level except above the falls.
 function outerRange(x: number, z: number, h: number, u: number, v: number, a: number, b: number, c: number) {
@@ -373,6 +380,16 @@ function outerRange(x: number, z: number, h: number, u: number, v: number, a: nu
       const fold = Math.abs(noise(u * .032, v * .008))
       h = Math.max(h, mix(361 + 38 * b - 49 * fold + 14 * c, -16, smoothstep(ridge, .4, 1)))
     }
+    // Turn the southern ridge up towards the hanging islands. The high
+    // path to the nursery passes behind it, leaving the NE cloud sea open.
+    if (x > 80 && x < 525 && dz > -30 && dz < 440) {
+      const cut = Math.abs(noise(u * .031, v * .014))
+      const rough = 15 * b + 16 * c - 26 * cut
+      for (const [px, pz, w, d, height] of gladeSpurs) {
+        const r = Math.hypot((x - px + 14 * a + 7 * c) / w, (z - pz + 9 * b + 6 * c) / d)
+        if (r < 1) h = Math.max(h, mix(height + rough - 88 * r, -12, smoothstep(r, .26, 1)))
+      }
+    }
     // Sparse pinnacles show through the far side of the cloud bank.
     if (dx > 260 && dx < 801 && dz < 144) {
       const split = Math.abs(noise(u * .014, v * .009))
@@ -431,6 +448,29 @@ function elevation(x: number, z: number) {
         + 0.23 * T.MathUtils.smoothstep(r, 0.87, 1.4)
       h = Math.max(h, mix(top + 11 * c + 6 * f, -12, drop))
     }
+  }
+  // Build the long southern shoulder before carving the stream below it.
+  // Only the room and the walkable lawn are level. Outside them the rock
+  // folds run down past both sides of the door and on into the foothills.
+  const cover = eastPeakCover(x, z)
+  if (cover > 0) {
+    const { smoothstep } = T.MathUtils
+    const dx = x - abode.x, dz = z - abode.z
+    const side = dx + 11 * b + .25 * dz
+    const spine = Math.hypot((side - 12) / 168, (dz + 84 + 9 * a) / 119)
+    const crown = 392 - 101 * spine + 16 * c + 6 * f + 14 * b
+    const bend = smoothstep(Math.abs(dx), 12, 70) * (14 * b + 18 * Math.sin(side * .061))
+    const rise = smoothstep(-dz + .14 * dx + 6 * c + bend, 1, 61)
+    const rib = 29 * Math.cos(.048 * side + a) + 18 * b + 9 * c + 4 * f
+    const shoulder = abode.y + 12 + rib - .0029 * side * side - 164 * smoothstep(dz + 10 * b, 10, 153)
+    const ledge = 16 * Math.sin(.071 * dx + .035 * dz) + 11 * b
+    const slope = mix(shoulder, crown, rise)
+      + smoothstep(Math.abs(dz - 5), 34, 72) * 5.2 * Math.sin(.156 * dz + .074 * ledge)
+    const room = Math.max(Math.abs(dx) - 14, Math.abs(dz + 7) - 14)
+    const lawn = Math.hypot(dx, (dz - 23) * 1.38) - 28
+    const grade = smoothstep(Math.min(room, lawn), 0, 40 + 10 * b + 5 * c)
+    const back = smoothstep(-dz, 21, 43 + 3 * b)
+    h = mix(h, mix(abode.y - .05, slope, Math.max(grade, back)), cover)
   }
   if (x > 0 && x < 1040 && z > -910 && z < 200) h = ravineHeight(x, z, h, a, b, c)
   // Fractured crags under the three eastern courts. Keep the saddle
@@ -593,6 +633,11 @@ export function ground(x: number, z: number, field = heights) {
 
 export function floorAt(x: number, z: number) {
   let floor = ground(x, z) + 2
+  const u = x - abode.x, v = z - abode.z
+  if (Math.abs(u) < 34 && v > -40 && v < 10 && !openLedge(abode, u, v)) {
+    floor = Math.max(floor, abode.y + abodeRoof(u, v) + 2)
+    if (Math.abs(u) < 18 && v > -21) floor = Math.max(floor, abode.y + 18)
+  }
   if (Math.max(Math.abs(x - teaHouse.x), Math.abs(z - teaHouse.z)) < 5.8) floor = Math.max(floor, teaHouse.y + 8.5)
   if (x > 280 && x < 850 && z < -50 && z > -830) floor = Math.max(floor, ravineFloor(x, z))
   if (Math.abs(x - ancientTree.x) < 43) {

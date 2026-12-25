@@ -3,6 +3,7 @@ import { loadValleyAssets } from './core/assets.ts'
 import { makeWorld } from './world/scenery.ts'
 import { lecture, workshop, quarters } from './world/peaks.ts'
 import { wooded } from './world/ravine.ts'
+import { herb, isRetreat, nursery, chess } from './world/sky-crags.ts'
 import {
   assembly,
   ceiling,
@@ -20,7 +21,7 @@ import {
 } from './world/valley.ts'
 import { ferryLanding, ferryStop, legTime, stopTime, ferryPeriod } from './ferry/ferry.ts'
 import { waitTime } from './ferry/voyage.ts'
-import { type Waypoint, aboveCourt, gladeWaypoint, inGlade, landingSite, piers, waypoints } from './world/courtyard.ts'
+import { type Waypoint, abodeWaypoint, aboveCourt, gladeWaypoint, inGlade, landingSite, piers, waypoints } from './world/courtyard.ts'
 import { altitudeHint, bearing, facingPlace } from './flight/navigation.ts'
 import { Flight, cliffWarning, dashDuration, dashCooldown, dashSpeed } from './flight/flight.ts'
 import { MovementInput } from './core/input.ts'
@@ -31,7 +32,7 @@ import { loadTales, saveTales, hasFoundGlade, markGladeFound } from './core/prog
 import { makeMap } from './ui/minimap.ts'
 import { dayLength, makeBulletins } from './world/environment/almanac.ts'
 import { makeSoundscape } from './world/environment/soundscape.ts'
-import { type TalkTarget, type Secret, Tales, chenGift, findSecret, secrets } from './story/tales.ts'
+import { type TalkTarget, type Secret, Tales, chenGift, findSecret, secrets, summitAction, summitActions } from './story/tales.ts'
 import { makeChen } from './npc/chen.ts'
 import { makeOmens } from './story/omens.ts'
 import { type GameEvent, type Weather, createGameChannel, defaultFirstPerson } from './core/channel.ts'
@@ -66,6 +67,7 @@ await valleyLoad.stage(92, '正在构建山谷')
 const world = makeWorld(scene, player, heading, renderer, assets)
 const { person, portraits } = assets
 const tales = new Tales(world.residents, loadTales())
+if (tales.found.has('orchid')) world.flower(-10)
 const omens = makeOmens(scene, tales)
 const rider = makeRider(person, portraits, world.weather, { ...traveler, skirt: assets.skirt, environment: assets.skyMap }),
   trails = makeTrails(scene),
@@ -155,7 +157,14 @@ const channel = createGameChannel({
   dragBoost(dx, dy) {
     if (touch.boost && !lookTouch) steerTouch(dx, dy)
   },
-  interact: () => openFolio(),
+  interact() {
+    const id = !paused && summitAction(flight, tales.found)
+    if (!id) return openFolio()
+    if (id === 'orchid') world.flower(time)
+    if (id === 'dew') places.push(makePlace(abodeWaypoint))
+    discoverSecret(id)
+    giftNoticeUntil = noticeUntil
+  },
   readBook: () => openFolio(true),
   reply: (index) => folio.reply(index),
   closeFolio: () => folio.dismiss(),
@@ -258,19 +267,22 @@ function closeFolio(advanced = false) {
   }
 }
 let lastSecret: Secret | undefined, lastOmen = -100
+function discoverSecret(id: Secret) {
+  omens.trigger(id, flight)
+  lastOmen = time
+  if (!muted) audio?.chimes()
+  if (!tales.found.has(id)) {
+    tales.found.add(id)
+    recordTales('secret')
+    const [title, line] = secrets[id]
+    notify(title, line)
+  }
+}
 function explore() {
   tales.update(flight)
   const id = findSecret(flight, world.weather)
   if (id && lastSecret !== id && (time - lastOmen > 8 || !tales.found.has(id))) {
-    omens.trigger(id, flight)
-    lastOmen = time
-    if (!muted) audio?.chimes()
-    if (!tales.found.has(id)) {
-      tales.found.add(id)
-      recordTales('secret')
-      const [title, line] = secrets[id]
-      notify(title, line)
-    }
+    discoverSecret(id)
   }
   lastSecret = id
 }
@@ -568,6 +580,7 @@ function makePlace({ site, name, point }: Waypoint) {
 const places = waypoints.map(makePlace)
 let foundGlade = hasFoundGlade(), discoveryUntil = 0, discoveryText = ''
 if (foundGlade) places.push(makePlace(gladeWaypoint))
+if (tales.found.has('dew')) places.push(makePlace(abodeWaypoint))
 const map = makeMap(overlay.mapCanvas, places)
 function discoverGlade() {
   foundGlade = true
@@ -724,14 +737,21 @@ function draw(dt: number) {
   if (visit && follow < 1) {
     const limit = visit.cameraLimit(viewYaw, radius)
     const zoom = damp(boom, limit.radius, limit.radius < boom ? 20 : 7, dt)
-    radius = T.MathUtils.lerp(zoom, radius, follow)
+    const reach = isRetreat(visit.court.site) ? Math.min(zoom, limit.radius) : zoom
+    radius = T.MathUtils.lerp(reach, radius, follow)
     rise = limit.rise * (1 - follow)
   }
   if (!action && viewTilt > 0) {
     const clearance = y + 1.59 - floorAt(player.x, player.z)
     viewTilt = Math.min(viewTilt, Math.asin(clamp(clearance / radius, 0, 1)))
   }
-  if (!action) {
+  // Walking uses the carved chamber and the tunnel lintel. The solid
+  // envelope used in flight would push the camera inside the rider.
+  if (walking && isRetreat(visit.court.site)) {
+    const site = visit.court.site
+    const headroom = site === nursery || site === chess ? 12 : (visit.point.z < -5 ? 5.2 : 3.7) * site.scale
+    if (viewTilt < 0) radius = Math.min(radius, (headroom - 1.4) / -Math.sin(viewTilt))
+  } else if (!action) {
     const room = cameraReach(player.x, y + 1.59, player.z, viewYaw, viewTilt, radius)
     radius = Math.min(room, damp(boom, radius, 7, dt))
   }
@@ -866,8 +886,9 @@ function draw(dt: number) {
   const entrance = walking && visit.court.site === meadow && !visit.onDeck && atGate(player.x, player.z)
   const nearChen = tales.nearChen(flight)
   const nearKeeper = tales.nearKeeper(flight)
-  const nearby = nearChen || nearKeeper || tales.nearby(flight)
-  hud.taleLabel = nearChen ? '与陈师姐交谈' : nearKeeper ? '与马师兄交谈' :
+  const summit = summitAction(flight, tales.found)
+  const nearby = summit || nearChen || nearKeeper || tales.nearby(flight)
+  hud.taleLabel = summit ? summitActions[summit] : nearChen ? '与陈师姐交谈' : nearKeeper ? '与马师兄交谈' :
     nearby ? tales.chapter.action || '与' + tales.chapter.speaker + '交谈' : '游历手记'
   hud.showTale = !transitioning && !launch
   hud.nearTale = !!nearby
@@ -875,7 +896,7 @@ function draw(dt: number) {
   hud.walking = walking
   hud.showRobe = walking && time < showRobeUntil
   hud.aboard = !!visit?.onDeck
-  hud.showMount = !!(destination || walking)
+  hud.showMount = !!(destination || (walking && (!isRetreat(visit.court.site) || visit.openSky)))
   const shore = flight.boardingSite
   const aboard = walking && visit.onDeck
   const stop = ferryStop(time)
@@ -928,6 +949,8 @@ function draw(dt: number) {
       : (toHall ? '前往黄枫主殿' : '返回迎仙渡') + '　·　' + left + ' 秒后靠岸'
   }
   if (time < discoveryUntil) hint = discoveryText
+  if (walking && visit.court.site===nursery && !tales.found.has('dew') &&
+      Math.hypot(visit.point.x,visit.point.z-herb.z)<4.3) hint='叶尖尚有一丝青意。古木涧东北，那座青山的半山腰有口灵泉。'
   if (walking && visit.court.site === glade && !tales.robe) {
     const angle = bearing(player, flight.yaw, tales.chen)
     const side = Math.abs(angle) < 0.32 ? '前方' : Math.abs(angle) > 2.62 ? '身后' : angle < 0 ? '左侧' : '右侧'

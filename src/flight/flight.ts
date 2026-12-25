@@ -1,7 +1,7 @@
 import type { FlightInput } from '../core/input.ts'
 import * as T from 'three'
 import { bough, cave } from '../world/ravine.ts'
-import { aboveLookout, cragAt, lookout } from '../world/sky-crags.ts'
+import { aboveLookout, cragAt, lookout, openLedge, retreatAt } from '../world/sky-crags.ts'
 import { Visit, canTouchDown, landingSite, piers } from '../world/courtyard.ts'
 import { ferryLanding, ferryStop, gateDepth } from '../ferry/ferry.ts'
 import { atPier, Voyage, waitTime } from '../ferry/voyage.ts'
@@ -248,6 +248,8 @@ export class Flight {
     if (y > ceiling) this.limit = '已至御剑高度上限'
     let floor = riderFloor(x, z)
     if (p.y >= lookout.y && aboveLookout(x,z)) floor = Math.max(floor, lookout.y+2)
+    const summit = retreatAt(x,z)
+    if (summit && p.y>=summit.y && openLedge(summit,x-summit.x,z-summit.z)) floor=Math.max(floor,summit.y+2)
     // Unlike a terrain height, a suspended rock can be passed on either
     // side vertically. Slide along it instead of snapping up to its crown.
     if (cragAt(x, Math.max(floor,y), z)) {

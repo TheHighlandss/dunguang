@@ -1,5 +1,6 @@
 import { type Vector3, type Vector4, MathUtils } from 'three'
 import { ground, mainHall } from '../valley.ts'
+import { abode, pool } from '../sky-crags.ts'
 
 // All loops and notes are local Web Audio sources. The game clock triggers
 // phrases, so pausing or waiting at a pier never queues a burst of notes.
@@ -59,11 +60,12 @@ export function makeSoundscape() {
     if (t < nextMix) return
     nextMix = t + 0.09
     const fast = Math.min(speed / 115, 1)
-    const wet = sky.w
+    const spring = 1 - MathUtils.smoothstep(Math.hypot(p.x-abode.x-pool.x,p.y-abode.y,p.z-abode.z-pool.z),4,31)
+    const wet = sky.w * (1-spring)
     const low = 1 - MathUtils.smoothstep(p.y - ground(p.x, p.z), 8, 67)
     const lake = (1 - MathUtils.smoothstep(p.y, 2, 32)) * (1 - MathUtils.smoothstep(ground(p.x, p.z), 0, 6))
-    wind(0.21 + fast * 0.18 + 0.035 * Math.sin(t * 0.81), 175 + 1320 * fast + wet * 120 + 42 * Math.sin(t * 0.37))
-    stream(lake * (0.15 + 0.08 * fast), 950 + 220 * Math.sin(t * 3.1))
+    wind(0.21 - .15*spring + fast * 0.18 + 0.035 * Math.sin(t * 0.81), 175 + 1320 * fast + wet * 120 + 42 * Math.sin(t * 0.37))
+    stream(lake * (0.15 + 0.08 * fast) + spring*(.17+.03*Math.sin(t*4)), 950 + 220 * Math.sin(t * 3.1))
     rain(wet * 0.047)
     if (t >= nextNote) {
       const f = melody[note]

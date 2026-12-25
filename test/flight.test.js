@@ -50,7 +50,7 @@ import { visitorPaths } from '../src/npc/visitors.ts'
 import { makeLandmarks } from '../src/world/landmarks.ts'
 import { makeHalls } from '../src/world/halls.ts'
 import { workshop, lecture, quarters, spans, spanHeight, laneCenter, laneHeight, laneStart, laneEnd, teaHouse } from '../src/world/peaks.ts'
-import { makeSkyCrags, cragAt, lookout, skyCrags } from '../src/world/sky-crags.ts'
+import { abode, abodeRoof, makeSkyCrags, cragAt, lookout, openLedge, retreats, skyCrags } from '../src/world/sky-crags.ts'
 import { bankX, bankZ, bough, cave, ravine, spring, stream, upstream } from '../src/world/ravine.ts'
 
 terrain(new T.Scene(), new T.MeshBasicMaterial())
@@ -484,8 +484,8 @@ test('travellers follow smooth routes above the terrain and away from the player
 
 const still = { forward: 0, turn: 0, up: 0, boost: false }
 
-test('the flower meadow is screened from all three courts and the way out over the NE clouds is open', () => {
-  for (const site of [lecture, quarters, workshop, herbs]) {
+test('the flower meadow is screened from the courts and the way out over the NE clouds is open', () => {
+  for (const site of [lecture, quarters, workshop, herbs, abode]) {
     assert.ok(Math.hypot(site.x-glade.x, site.z-glade.z) > 620)
     let ridge = 0
     for (let i=1; i<100; i++) {
@@ -567,6 +567,95 @@ test('suspended rock vertices clear the terrain and remain solid, with a dash co
     if (low) assert.ok(f.position.z<z-40)
     else assert.ok(f.position.z>z)
   }
+})
+
+test('every open ledge has a walkable floor, supports landing and gives a clear takeoff', () => {
+  for (const site of [abode, ...retreats]) {
+    const { x, y, z } = site
+    for (let i = -site.width; i < site.width; i += 0.5) {
+      for (let j = -site.depth; j < site.depth; j += 0.5) {
+        if (!openLedge(site, i, j)) continue
+        assert.equal(surface(site, i, j), 0, site.name + ' ' + [i, j])
+        assert.equal(landingSite(new T.Vector3(x + i, y + 2, z + j))?.site, site)
+        assert.equal(cragAt(x + i, y + 2, z + j), undefined)
+        assert.ok(riderFloor(x + i, z + j) <= y + 2.01)
+      }
+    }
+    for (const manual of [true, false]) {
+      const f = new Flight()
+      f.position.set(x, y + 34, z + (site === abode ? 23 : manual ? 0 : 12 * site.scale))
+      if (manual) assert.ok(f.toggleSword())
+      f.update(6, { ...still, up: -1 })
+      assert.equal(f.visit?.phase, 'walking')
+      assert.equal(f.visit.court.site, site)
+      assert.equal(f.position.y, y)
+      assert.ok(f.toggleSword())
+      f.update(4, still)
+      assert.ok(f.airborne && f.position.y > y + 15)
+      assert.ok(!cragAt(f.position.x, f.position.y, f.position.z))
+    }
+  }
+})
+
+test('the home and hanging peaks cannot look directly into the hidden meadow', () => {
+  assert.ok(Math.hypot(abode.x - glade.x, abode.z - glade.z) > 1200)
+  const views = [
+    { x: abode.x, z: abode.z + 23, y: abode.y + landingHeight },
+    ...retreats.map(({ x, y, z }) => ({ x, z, y: y + 30 })),
+  ]
+  // Sample actual terrain between the approaches and the flower field,
+  // independently of fog, forest density and draw distance.
+  for (const view of views) {
+    for (let dx = -150; dx <= 150; dx += 15) {
+      for (let dz = -135; dz <= 135; dz += 15) {
+        const x = ancientTree.x + dx, z = ancientTree.z + dz
+        if (gladeRadius(x, z) >= 1) continue
+        const targetY = ground(x, z) + 2
+        let screened = false
+        for (let i = 1; i < 240; i++) {
+          const t = i / 240
+          if (ground(T.MathUtils.lerp(view.x, x, t), T.MathUtils.lerp(view.z, z, t)) >
+              T.MathUtils.lerp(view.y, targetY, t)) {
+            screened = true
+            break
+          }
+        }
+        assert.ok(screened, `exposed sightline from ${view.x},${view.z} to ${x},${z}`)
+      }
+    }
+  }
+})
+
+test('the eastern retreat opens onto a continuous shoulder above the ravine', () => {
+  const { x, y, z } = abode
+  assert.ok(x > quarters.x && x > ravine.x && z > quarters.z && z < ravine.z)
+  // A level lawn ending abruptly in a pit or a rim would still allow landing.
+  for (const side of [-1, 1]) {
+    for (let offset = 21; offset <= 40; offset++) {
+      assert.ok(Math.abs(ground(x + side * offset, z + 23) - y) < 13)
+    }
+  }
+  for (let offset = 38; offset <= 60; offset++) {
+    const height = ground(x, z + offset)
+    assert.ok(height <= y + 1 && height >= y - 12)
+  }
+  for (let u = -16; u <= 16; u++) {
+    for (let v = -34; v <= 4; v++) {
+      assert.ok(floorAt(x + u, z + v) >= y + abodeRoof(u, v) + 1)
+    }
+  }
+})
+
+test('the retreat shelf is part of a high mountainside with an impassable overhang', () => {
+  const { x, y, z } = abode
+  assert.ok(ground(x, z - 40) > y + 65)
+  for (let i = -18; i <= 18; i += 2) assert.ok(Math.abs(ground(x + i, z + 20) - y) < 0.15)
+  assert.ok(ground(x, z + 110) < y - 50)
+  assert.ok(!landingSite(new T.Vector3(x, y + 26, z)))
+  const f = new Flight()
+  f.position.set(x, y + 40, z + 7)
+  f.update(4, { ...still, up: -1 })
+  assert.ok(f.airborne && f.position.y >= y + 15)
 })
 
 test('the western lookout accepts a landing only on the open side, then lifts clear of its roof', () => {

@@ -4,6 +4,7 @@ import { type Site, ground, noise, boundary, basinZ, glade, meadow, mainHall, as
 import { ferryPose, legTime } from '../ferry/ferry.ts'
 import { lecture, quarters, spans, workshop, laneStart, laneEnd, laneCenter } from '../world/peaks.ts'
 import { ravine, woodland } from '../world/ravine.ts'
+import { abode, eastPeakCover } from '../world/sky-crags.ts'
 
 // Sample the collision terrain once. North is -Z, as in the flight controller.
 function relief() {
@@ -25,17 +26,18 @@ function relief() {
     data.data[4 * i] = h > 0 ? 44 + 127 * land + shade : 28
     data.data[4 * i + 1] = h > 0 ? 86 + 63 * land + shade : 107
     data.data[4 * i + 2] = h > 0 ? 73 + 30 * land + shade : 122
-    const cover = woodland(x, z + basinZ)
+    const cover = Math.max(woodland(x, z + basinZ), .83 * eastPeakCover(x, z + basinZ))
     if (h > 0 && cover > 0) {
       const tint = cover * (.72 + .24 * noise(x * .041, z * .041))
       data.data[4 * i] -= (16 + 127 * land) * tint
       data.data[4 * i + 1] += (18 - 45 * land) * tint
       data.data[4 * i + 2] -= (12 + 30 * land) * tint
     }
-    if (z + basinZ < -680 && z + basinZ > -1190 && h > 238) {
-      data.data[4 * i] = 174 + shade
-      data.data[4 * i + 1] = 191 + shade
-      data.data[4 * i + 2] = 201 + shade
+    if (z + basinZ < -680 && z + basinZ > -1190 && cover < .1 && h > 332) {
+      const frost = Math.min(1, (h - 332) / 43)
+      data.data[4 * i] += 29 * frost
+      data.data[4 * i + 1] += 53 * frost
+      data.data[4 * i + 2] += 96 * frost
     }
     data.data[4 * i + 3] = 255
   }
@@ -122,7 +124,7 @@ export function makeMap(canvas: HTMLCanvasElement, places: Waypoint[]) {
       const x = (point.x - ox) * scale, z = (point.z - oz) * scale
       const dist = Math.hypot(x, z)
       const k = Math.min(1, (r - 12) / Math.max(1, dist))
-      const secret = site === glade
+      const secret = site === glade || site === abode
       if (site === errand) {
         ctx.beginPath()
         ctx.arc(x * k, z * k, expanded ? 10 : 7, 0, Math.PI * 2)

@@ -2,7 +2,7 @@ import type { WorldUniforms } from '../scenery.ts'
 import type { ChunkStream, Tile } from '../../core/chunks.ts'
 import * as T from 'three'
 import { cragPine } from './crag-pine.ts'
-import { cragTrees } from '../sky-crags.ts'
+import { abode, abodeRoof, cragTrees, eastPeak, eastPeakCover } from '../sky-crags.ts'
 import { world } from '../courtyard.ts'
 import { maple as gardenMaple, terrace } from '../garden.ts'
 import { spanAt, peakTrees, laneCenter, laneWidth, laneStart, laneEnd, teaHouse } from '../peaks.ts'
@@ -367,10 +367,14 @@ export function plantForest(
     if (!inner && Math.abs(x) < 785 && Math.abs(z) < 785) continue
     const y = ground(x, z)
     const highRidge = x > -435 && x < 93 && z > -710 && z < -363
+    const pass = z < -640 && z > -1230
     const wild = wooded(x, z)
+    const treeLine = wild || (z < -1340 && (x > 90 || Math.abs(x - ancientTree.x) < 360)) ? 324
+      : pass ? 272 + 43 * noise(x * .013, z * .016) : 221
     if (
+      (Math.abs(x-abode.x)<37 && z>abode.z-27 && z<abode.z+55) ||
       y < 0.28 ||
-      (!highRidge && y > (wild || (z < -1340 && (x > 90 || Math.abs(x - ancientTree.x) < 360)) ? 324 : 221)) ||
+      (!highRidge && y > treeLine) ||
       onRunway(x, z) ||
       courtyard(x, z, 2.3) ||
       nearBridge(x, z) || spanAt(x, z, 5) ||
@@ -385,7 +389,8 @@ export function plantForest(
     const patch = noise(x * 0.022, z * 0.022) + 0.52 * noise(x * 0.061, z * 0.061)
     const nearTemple = courtyard(x, z, 18)
     const autumn = x < -480 ? -0.38 : 0.06
-    const maple = !wild && y < (highRidge ? 294 : 151) && (nearTemple || (z > -695 && patch + random() * 0.41 > autumn))
+    const russet = pass && y < 262 && patch > .04 && eastPeakCover(x, z) < .25
+    const maple = !wild && (russet || (y < (highRidge ? 294 : 151) && (nearTemple || (z > -695 && patch + random() * .41 > autumn))))
     const n = maple ? Math.floor(3.9 + random() * 2.9 + patch * 1.6) : Math.floor(random() * 2.9)
     const color = new T.Color(palette[Math.min(7, Math.max(0, n))]).convertLinearToSRGB()
     const shade = land.lightAt(x, z)
@@ -433,6 +438,57 @@ export function plantForest(
   }
   for (const [i, [x, back, h, tint]] of gateTrees.entries()) plant(x, cliff.z + back, h, tint, i % 2)
   cragTrees(plant, models.length - 1)
+  // The mountain has its own evergreen treeline. Leave gaps in the canopy
+  // along the exposed ribs, and an open approach to the stone path.
+  const green = [0x33583b, 0x4b6d39, 0x647934, 0x305440, 0x638243, 0x376744]
+  for (let i = 0; i < 4600; i++) {
+    const a = i * 2.4, r = Math.sqrt(i / 4600)
+    const x = eastPeak.x + eastPeak.rx * r * Math.cos(a) + 4 * noise(i, 36)
+    const z = eastPeak.z + eastPeak.rz * r * Math.sin(a) + 4 * noise(24, i)
+    const dx = x - abode.x, dz = z - abode.z
+    if (Math.abs(dx) < 29 && dz > -30 && dz < 46) continue
+    if (dz > 0 && dz < 83 && Math.abs(dx) < 12 + .08 * dz) continue
+    const y = ground(x, z)
+    const patch = noise(.032 * x, .035 * z)
+    if (y < 172 || patch + .62 * noise(i, 64) > eastPeakCover(x, z) - .29) continue
+    const grade = Math.hypot(ground(x + 1, z) - ground(x - 1, z), ground(x, z + 1) - ground(x, z - 1)) / 2
+    if (grade > 2.6) {
+      if (grade < 5 && patch < -.16 && i % 3 === 0)
+        plant(x, z, 8 + 3 * noise(47, i), green[i % green.length], models.length - 1, y - 1.3)
+      continue
+    }
+    const height = (15 + 6 * noise(58, i) - 2.1 * grade) * (y > 350 ? .72 : 1)
+    const maple = y < 294 && noise(x * .024, z * .02) > .46
+    const species = maple || i % 4 !== 0 ? i % 2 : models.length - 1
+    plant(x, z, height, maple ? palette[3 + i % 4] : green[i % green.length], species, y)
+  }
+  for (let i = 0; i < 116; i++) {
+    const u = 18 * noise(i, 4), v = -11 + 15 * noise(13, i)
+    const x = abode.x + u, z = abode.z + v
+    const base = abode.y + abodeRoof(u, v)
+    if (base < ground(x, z) || base < abode.y + 6) continue
+    const pine = i % 11 === 0
+    plant(x, z, pine ? 9 + 3 * noise(i, 8) : 3 + 2 * noise(7, i), green[i % green.length],
+      pine ? models.length - 1 : i % 2, base - .35)
+  }
+  for (let i = 0; i < 76; i++) {
+    const dx = (i % 2 ? -1 : 1) * (14 + 6 * noise(23, i)), dz = 7.4 + 2.53 * noise(i, 41)
+    plant(abode.x + dx, abode.z + dz, 2.8 + 1.8 * noise(9, i), green[i % green.length], i % 2)
+  }
+  for (const [dx, dz, h, tint, species] of [
+    [-23, 7, 15, 0x385d40, 2], [-28, 22, 12, 0x6a8437, 0], [-24, 33, 11, 0xcc5219, 1],
+    [22, 10, 16, 0x305739, 2], [27, 17, 11, 0xde7b22, 0], [29, 31, 14, 0x466433, 1],
+    [-18, 39, 8, 0x566e39, 0], [19, 39, 9, 0x344f35, 2],
+  ]) {
+    const x = abode.x + dx, z = abode.z + dz
+    plant(x, z, h, tint, species === 2 ? models.length - 1 : species)
+    if (tint > 0xbb0000) leaves.push(x, ground(x, z) + h * .8, z, .6)
+  }
+  for (let i = 0; i < 310; i++) {
+    const x = abode.x + (i % 2 ? 1 : -1) * (2.85 + 2.3 * noise(11, i))
+    const z = abode.z + 21 + 13 * noise(i, 39)
+    leaves.push(x, abode.y + .032, z, -1.2 - noise(i, 37))
+  }
   for (let i=0; i<310; i++) {
     const z = laneStart + 3 + (laneEnd-laneStart-6) * i/310
     const x = laneCenter(z) + (i%3 ? -1 : 1) * (laneWidth(z)+1.15+2*(1+noise(i,8)))
@@ -567,7 +623,8 @@ export function plantForest(
     }
     candidates.sort((a, b) => a.rank - b.rank)
     for (const group of near) group.count = 0
-    for (const item of candidates.slice(0, wooded(eye.x, eye.z) ? 23 : maxTrees)) {
+    const dense = wooded(eye.x, eye.z) || eastPeakCover(eye.x, eye.z) > .25
+    for (const item of candidates.slice(0, dense ? 23 : maxTrees)) {
       const { anchor, tint, flags, index } = item
       const group = near[anchor.getW(index)]
       group.anchor.copyAt(group.count, anchor, index)

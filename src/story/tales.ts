@@ -3,6 +3,7 @@ import { type Vector4, Vector3 } from 'three'
 import { ancientTree, assembly, cliff, deckHeight, falls, flowerPatch, glade, ground, herbs, mainHall, meadow, nearBridge } from '../world/valley.ts'
 import { type Resident, type Topic, apprenticePost } from '../npc/disciples.ts'
 import { ferryStop } from '../ferry/ferry.ts'
+import { abode, furnace, herb, kiln, nursery, pool } from '../world/sky-crags.ts'
 
 type ChapterId = 'letter' | 'record' | 'exam' | 'choice' | 'garden' | 'lecture'
 export interface Conversation {
@@ -97,9 +98,25 @@ export const secrets = {
   spring: ['金鳞逆水', '潭里那尾金鱼跃了三回。最后一回，差点衔走我的剑穗。', '西山飞瀑下，贴近深潭，瞧瞧水里。'],
   moon: ['叶背藏月', '药畦里先亮起一线银白，过了半晌，月亮才从墙头露出来。', '入夜后，到百药园的田埂间走走。'],
   tree: ['花间旧痕', '树根下有一小圈浅痕，恰好放得下一只玉瓶。旁边的草叶上，还凝着几滴花露。', '北岭的风里，偶尔有一缕极淡的菊香。'],
+  dew: ['灵眼之泉', '泉边一串湿爪印。那只双瞳鼠又溜回来了？带瓶泉水，去传功堂东北那座最高的悬峰试试。', '从古木涧往东北飞。青山半腰有片林间空地，几面小旗掩在松枝后头。'],
+  ashes: ['炉底残笺', '炉盖下压着半张丹方。药名早叫火燎没了，只剩一行小字，山巅紫萼，得泉而开。', '传功堂东北有几座悬峰。最东边那座的断垣里，似乎还有一点炉火。'],
+  orchid: ['隔年花', '一滴水落下去，花竟开了。拨开去年枯掉的叶子，根旁还藏着一株小的。', '最高处的石圃里，一株灵草枯了许久。寻些灵泉来试试。'],
 }
 
 export type Secret = keyof typeof secrets
+
+export const summitActions = { dew: '取一瓶灵泉', ashes: '查看丹炉', orchid: '浇灌灵草' }
+
+export function summitAction(flight: Flight, found: ReadonlySet<Secret>) {
+  const visit = flight.visit
+  if (visit?.phase !== 'walking') return
+  const { x, z } = visit.point
+  const site = visit.court.site
+  if (site === abode && !found.has('dew') && Math.hypot((x - pool.x) / pool.rx, (z - pool.z) / pool.rz) < 3.35)
+    return 'dew'
+  if (site === kiln && !found.has('ashes') && Math.hypot(x, z - furnace.z) < 4) return 'ashes'
+  if (site === nursery && found.has('dew') && !found.has('orchid') && Math.hypot(x, z - herb.z) < 4.3) return 'orchid'
+}
 
 export function findSecret(flight: Flight, sky: Vector4): Secret | undefined {
   const { visit, position: p } = flight

@@ -9,7 +9,8 @@ import { paintedSilk } from '../ferry/airship.ts'
 import { makeMeadow } from './vegetation/meadow.ts'
 import { makeAncientTree } from './vegetation/ancient-tree.ts'
 import { makeHighlands } from './environment/highlands.ts'
-import { makeSkyCrags } from './sky-crags.ts'
+import { abode, eastPeak, makeSkyCrags } from './sky-crags.ts'
+import { makeRetreats } from './retreats.ts'
 import { gardenSpring } from './environment/garden-spring.ts'
 import { makeBlossoms } from './vegetation/blossom.ts'
 import { gardenEdge } from './vegetation/garden-edge.ts'
@@ -347,15 +348,25 @@ void main(){
   direct+=granite*side*(.17+.46*shadow)*joint.x;
   float bands=.5+.5*sin(p.y*.32+strata*5.+p.x*.024);
   albedo*=mix(vec3(1.),vec3(1.04+.24*bands,.82+.19*bands,.64+.17*bands),west*cliff);
-  float ice=smoothstep(606.,798.,-p.z)*(1.-smoothstep(1020.,1270.,-p.z));
+  vec2 slopeUV=(p.xz-vec2(${eastPeak.x},${eastPeak.z}))/vec2(${eastPeak.rx},${eastPeak.rz});
+  float grove=1.-smoothstep(.34,1.,dot(slopeUV,slopeUV));
+  float ridge=smoothstep(548.,791.,-p.z)*(1.-smoothstep(1040.,1290.,-p.z));
+  // A broken treeline leaves bare rock in the gullies. The south face
+  // above the ravine stays green even at the crown.
+  float leaf=smoothstep(.22,.76,n.y+.34*(mottling-.5)+.23*seep);
+  vec3 canopyFall=mix(vec3(.112,.152,.062),vec3(.43,.208,.046),smoothstep(.43,.73,strata));
+  vec3 canopyGreen=mix(vec3(.054,.134,.068),vec3(.223,.326,.094),smoothstep(.23,.76,mottling));
+  float autumn=ridge*(1.-smoothstep(231.,337.,p.y))*smoothstep(65.,145.,p.y);
+  albedo=mix(albedo,mix(canopyFall,canopyGreen,grove)*(.39+1.31*detail.g+.31*joint.y),
+    leaf*max(.54*autumn,.87*grove));
   vec2 brook=(p.xz-vec2(555.,-321.))/vec2(284.,302.);
   float bank=(1.-smoothstep(.61,1.11,dot(brook,brook)))*(1.-smoothstep(7.,19.,p.y));
   albedo=mix(albedo,(vec3(.245,.352,.105)+vec3(.133,.096,.056)*mottling)*(.39+1.29*detail.g),bank*gravel);
   direct+=bank*.36*smoothstep(.26,.69,detail.g+.28*mottling);
-  albedo*=mix(vec3(1.),vec3(.61,.81,1.03),ice);
-  float snow=ice*smoothstep(179.,242.,p.y+44.*(strata-.51)+36.*(n.y-.54));
-  albedo=mix(albedo,vec3(.77,.85,.96)*(.84+.28*mottling),snow*smoothstep(.0,.52,n.y+.23*cracks.y));
-  direct*=1.-snow*.42;
+  float frost=ridge*(1.-grove)*smoothstep(332.,375.,p.y+55.*(strata-.51)+21.*(n.y-.54));
+  float snow=.78*frost*smoothstep(.28,.79,n.y+.29*cracks.y);
+  albedo=mix(albedo,vec3(.81,.84,.84)*(.84+.28*mottling),snow);
+  direct*=1.-snow*.32;
   vec3 herbs=mix(vec3(.22,.307,.087),vec3(.46,.45,.193),mottling);
   albedo=mix(albedo,herbs*(.5+1.06*detail.g+.27*mottling),max(0.,hollow));
   float shade=texture2D(canopy,vec2(p.x,basinZ-p.z)/width+.5).r;
@@ -363,6 +374,12 @@ void main(){
   albedo*=1.-shade*.47;
   float ao=mix(.65,1.,n.y)*(.74+.26*shadow);
   vec3 col=albedo*(vec3(.48,.679,.79)*ao+vec3(1.45,1.17,.833)*direct);
+  vec3 yard=p-vec3(${abode.x},${abode.y},${abode.z+23});
+  if(dot(yard,yard)<2304.){
+    float lawn=1.-smoothstep(.48,1.,length(yard*vec3(.026,.1,.034))+.2*cracks.x);
+    vec3 turf=mix(vec3(.10,.18,.046),vec3(.37,.32,.102),smoothstep(.3,.77,detail.g+.38*(mottling-.5)));
+    col=mix(col,turf*(.53+.62*detail.g+.26*direct)*(1.-.51*shade),.73*lawn);
+  }
   if(hollow>.01){
     // Resolve distant flowers as windrows finer than the individual cards.
     float gust=sin(.17*p.x+.065*p.z-1.56*time+sin(.28*p.z+.6*time));
@@ -638,6 +655,7 @@ export function makeWorld(
   const chunks = new ChunkStream(scene)
   const land = terrain(scene, rock, chunks)
   makeSkyCrags(scene, rock)
+  const retreats = makeRetreats(scene, uniforms, common, rock)
   uniforms.width = { value: land.width }
   uniforms.shadowMap = { value: land.map }
   const sky = new T.Mesh(new T.SphereGeometry(2300, 36, 24), shader(skyShader, T.BackSide))
@@ -781,6 +799,7 @@ export function makeWorld(
     showTree(camera.position)
     showBanyan(camera.position)
     showHighlands(camera.position)
+    retreats.update(camera.position,time)
     // Beyond the fog, even small roof tiles were reaching both render passes.
     for (const tower of towers) tower.visible = camera.position.distanceToSquared(tower.position) < 740 ** 2
     peaks.armillary.rotation.y = time * .34
@@ -872,7 +891,7 @@ export function makeWorld(
     mirror.dispose()
     forest.dispose()
   }
-  return { prepare, render, bloom, residents, weather, visitors, stats: chunks.stats, dispose, get startled() { return startled } }
+  return { prepare, render, bloom, flower:retreats.flower, residents, weather, visitors, stats: chunks.stats, dispose, get startled() { return startled } }
 }
 
 // Reserve the denser, smoothly joined rock surface for the large stones at
