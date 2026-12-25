@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import * as T from 'three'
 import { fractureMap } from '../src/world/environment/rock.ts'
 import { cloudField } from '../src/world/environment/clouds.ts'
-import { easternSea } from '../src/world/environment/highlands.ts'
+import { easternSea, makeHighlands } from '../src/world/environment/highlands.ts'
+import { falls } from '../src/world/valley.ts'
 import { makeDrift } from '../src/world/environment/drift.ts'
 import { disposeScene } from '../src/core/dispose.ts'
 import { sun } from '../src/world/environment/sun.ts'
@@ -30,6 +31,28 @@ test('the cloud volume wraps in three dimensions and has darker lee sides', () =
       }
   assert.ok(front > back && back > 0)
   map.dispose()
+})
+
+test('the falling water stays in view from the carp pool even with the lip off screen', () => {
+  const scene = new T.Scene()
+  const show = makeHighlands(scene, {}, '')
+  const camera = new T.PerspectiveCamera(56, 16 / 9, .08, 2800)
+  camera.position.set(falls.x + 94, 1.6, falls.z - 11.5)
+  camera.lookAt(falls.x + 73, 1.6, falls.z - 3.8)
+  camera.updateMatrixWorld()
+  const frustum = new T.Frustum().setFromProjectionMatrix(
+    new T.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+  )
+  show(camera.position)
+  scene.updateMatrixWorld()
+  const cascade = scene.children.find(group => group.position.x === falls.x)
+  const sheet = cascade.children.find(mesh => !mesh.material.uniforms.source)
+  assert.ok(cascade.visible)
+  assert.ok(!frustum.containsPoint(cascade.position))
+  assert.ok(frustum.intersectsObject(sheet))
+  show(new T.Vector3(600, 100, 0))
+  assert.equal(cascade.visible, false)
+  disposeScene(scene)
 })
 
 test('the mist wake follows the upper sea only within its footprint', () => {

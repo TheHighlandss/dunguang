@@ -1,0 +1,209 @@
+/* Keep the scene picker usable vertically. Only gameplay needs two thumbs. */
+@media (pointer: coarse) and (orientation: portrait) {
+  #ui > :not(#rotateDevice) { visibility: hidden }
+  #rotateDevice {
+    display: flex;
+    position: fixed;
+    inset: 0;
+    z-index: 6;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    isolation: isolate;
+    background: #102a32;
+    text-shadow: 0 2px 8px #061721;
+    font-family: var(--kai);
+  }
+  #rotateDevice::before { content: ""; position: absolute; inset: 0; opacity: .35 }
+  #rotateDevice svg { width: 88px; color: var(--gold); stroke-width: 2 }
+  #rotateDevice h2 { margin: 12px 0; font-size: 28px; font-weight: 400; letter-spacing: .12em }
+  #rotateDevice p { margin: 0; color: var(--paper); font-size: 16px }
+  #rotateDevice button {
+    margin-top: 34px;
+    padding: 12px 30px;
+    border: 1px solid #f4daa8ba;
+    border-radius: 4px;
+    background: #143438c9;
+    color: var(--gold);
+    letter-spacing: .1em;
+  }
+}
+
+@media (pointer: coarse) and (orientation: landscape) {
+  body { overscroll-behavior: none; -webkit-user-select: none; -webkit-touch-callout: none }
+  #hud {
+    --left: max(2.8vw, env(safe-area-inset-left) + 8px);
+    --right: max(2.8vw, env(safe-area-inset-right) + 8px);
+    --top: max(2.6vh, env(safe-area-inset-top) + 4px);
+    --base: max(5.8vh, env(safe-area-inset-bottom) + 5px);
+    --key: clamp(46px, 14.5vh, 68px);
+    --primary: calc(1.36 * var(--key));
+    --hand: calc(var(--right) + 1.6vw);
+  }
+  #hud button { touch-action: none; text-shadow: 0 1px 4px #051e23 }
+  #hud button:hover { filter: none; transform: none }
+  #hud button:is(:active, [data-held]) { filter: brightness(1.28); transform: scale(.93) }
+  #hud header { top: var(--top); left: var(--left); height: 39px; gap: 9px }
+  #hud h1 { font-size: clamp(26px, 7.6vh, 38px) }
+  #hud .seal { font-size: 11px }
+  #hud .location { font-size: 16px; letter-spacing: .1em; padding-left: 10px }
+  #hud nav { top: var(--top); right: var(--right); gap: 6px }
+  #hud nav button { width: 40px; height: 40px; background: #08263184 }
+  #hud #scout { width: auto; font-size: 14px; padding: 0 10px }
+  #cameraView { display: grid }
+  #cameraView[aria-pressed="true"] { color: var(--jade); box-shadow: inset 0 0 0 1px }
+  #hud #map:not([aria-expanded=true]) {
+    top: calc(var(--top) + 52px);
+    right: var(--right);
+    width: clamp(64px, 23vh, 114px);
+  }
+  #map[aria-expanded=true] { top: 50%; right: 50%; translate: 50% -50%; width: min(76vh, 480px) }
+  #hud #map span { font-size: 0 }
+  #map:not([aria-expanded=true]) span { display: none }
+  #map[aria-expanded=true] ~ #bulletin { visibility: hidden }
+  #hud #taleAction {
+    left: var(--left);
+    top: calc(var(--top) + 46px);
+    bottom: auto;
+    min-height: 40px;
+    font-size: 15px;
+    padding: 6px 18px 6px 10px;
+  }
+  #hud #stats {
+    top: calc(var(--top) + 90px);
+    left: var(--left);
+    bottom: auto;
+    text-shadow: 0 1px 4px #051a1e, 0 0 10px #051a1e;
+  }
+  #stats strong { font-size: 23px }
+  #stats small { font-size: 12px; margin-left: 3px }
+  #height { display: inline; margin-left: 8px; font-size: 13px }
+  #hud #arrival { bottom: var(--base); font-size: clamp(13px, 3.8vh, 17px); padding: 5px 24px }
+  #hud #scoutInfo { top: var(--top); left: 50%; padding: 2px 14px }
+  #hud #bulletin, #hud.aboard #bulletin, #hud #scoutInfo:not([hidden]) ~ #bulletin {
+    top: calc(var(--top) + 46px);
+    left: 50%;
+    max-width: min(52vw, 570px);
+    font-size: clamp(13px, 3.3vh, 16px);
+  }
+  #hud #prompt, #hud.aboard #prompt, #hud #scoutInfo:not([hidden]) ~ #prompt {
+    top: auto;
+    bottom: calc(var(--base) + 3px);
+    width: max-content;
+    max-width: min(44vw, 540px);
+    font-size: clamp(14px, 3.8vh, 18px);
+    white-space: normal;
+    text-align: center;
+    padding: 4px 16px;
+    background: linear-gradient(90deg, transparent, #0823289c 15% 85%, transparent);
+  }
+  #hud:has(#arrival) #prompt { bottom: calc(var(--base) + 66px) }
+  #hud:not(.walking):has(#mount:not([hidden])) #prompt {
+    left: calc(var(--left) + 2vw + var(--key) * 2.18);
+    right: calc(var(--hand) + var(--key) * 2.8 + 144px);
+    width: auto;
+    max-width: none;
+    transform: none;
+  }
+
+  #stick {
+    position: absolute;
+    left: calc(var(--left) + 2vw);
+    bottom: var(--base);
+    display: grid;
+    place-items: center;
+    width: calc(2.18 * var(--key));
+    aspect-ratio: 1;
+    border-radius: 50%;
+    color: #ffeabd;
+    background: radial-gradient(#0d282f47 31%, #0b242e84 68%, transparent 69%);
+  }
+  #stick svg { position: absolute; width: 100%; stroke-width: 1 }
+  #stick i {
+    width: 40%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    border: 1px solid #ffedbe;
+    background: radial-gradient(circle at 42% 27%, #cfefe4dd, #619590dc 45%, #1b494bbd 80%);
+    box-shadow: 0 3px 9px #031c27b3, inset 0 0 0 3px #235054a3, inset 0 0 0 4px #ffeac7a8;
+    transition: transform .12s ease-out;
+  }
+  #stick.moving i { transition: none; box-shadow: 0 0 14px #92f9eb, inset 0 0 0 3px #235054a3 }
+  #hud.launch #stick { opacity: .45 }
+
+  /* The sword stays under the right thumb as summoning changes to dashing. */
+  #ability, #vertical { display: contents }
+  #hud.walking #mount, #dash {
+    position: absolute;
+    bottom: var(--base);
+    right: var(--hand);
+    width: var(--primary);
+    height: var(--primary);
+    border-radius: 50%;
+    border: none;
+    padding: 0;
+    background: radial-gradient(ellipse at 50% 30%, #47af9fd4, #094352eb 62%, #072933);
+    box-shadow: inset 0 0 14px #aff3e1ab, 0 2px 10px #031e2985;
+  }
+  #hud.walking #mount {
+    justify-content: center;
+    box-shadow: inset 0 0 0 2px #ffdf9d, inset 0 0 0 5px #1b5253, inset 0 0 0 6px #f3dc9d9e,
+      inset 0 0 20px #a2ffed99, 0 2px 10px #031e2985;
+  }
+  #hud.walking #mount svg { display: block; width: 57%; margin-bottom: 19%; filter: drop-shadow(0 0 4px #9bfff0) }
+  #hud.walking #command { display: none }
+  #dash svg > g { transform: translateY(-7px) scale(.76) rotate(43deg); transform-origin: 40px 40px }
+  #hud.walking #mount::after, #dash:not(.active):not(.wait)::after {
+    position: absolute;
+    bottom: 11%;
+    color: var(--paper);
+    font: clamp(13px, 3.55vh, 17px) var(--kai);
+    letter-spacing: .1em;
+    left: 0;
+    right: 0;
+    content: "召剑";
+  }
+  #dash:not(.active):not(.wait)::after { content: "冲刺" }
+  #hud :is(#up, #down, #boost) {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: var(--key);
+    height: var(--key);
+    font-size: clamp(14px, 4vh, 18px);
+    background: radial-gradient(ellipse at top, #31726fb0, #0a303ce3 80%);
+    border: 1px solid #ffe5aece;
+    box-shadow: inset 0 0 0 3px #0d31377a, inset 0 0 0 4px #b4eddf59, 0 2px 6px #03192888;
+  }
+  #hud :is(#up, #down, #boost) svg { display: block; width: 45%; color: var(--jade); stroke-width: 1 }
+  #boost { right: calc(var(--hand) + var(--key) * 1.6); bottom: var(--base) }
+  #down { right: calc(var(--hand) + var(--key) * 1.54); bottom: calc(var(--base) + var(--key) * 1.2) }
+  #up { right: calc(var(--hand) + var(--key) * .34); bottom: calc(var(--base) + var(--key) * 1.56) }
+  #hud #board, #hud:not(.walking) #mount {
+    bottom: calc(var(--base) + var(--key) * 1.54);
+    right: var(--hand);
+    min-height: 44px;
+    font-size: 15px;
+    padding: 6px 12px;
+    border-radius: 22px;
+  }
+  #hud:not(.walking) #mount {
+    right: calc(var(--hand) + var(--key) * 2.8);
+    bottom: var(--base);
+  }
+}
+
+@media (pointer: coarse) and (orientation: landscape) and (max-width: 760px) {
+  #hud:has(#scoutInfo:not([hidden])) header { display: none }
+  #hud #scoutInfo { left: var(--left); transform: none; padding-left: 0 }
+  #hud #prompt { max-width: 38vw }
+  #hud #arrival { padding: 4px 10px; letter-spacing: 0 }
+  #hud:not(.walking) #mount span { display: none }
+  #hud:not(.walking) #mount::after { content: "收剑" }
+  #hud:not(.walking):has(#mount:not([hidden])) #prompt {
+    right: calc(var(--hand) + var(--key) * 2.8 + 68px);
+    padding: 4px;
+  }
+}

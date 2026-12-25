@@ -5,29 +5,58 @@ import { useGameUI } from './store.ts'
 const { commands } = defineProps<{ commands: GameCommands }>()
 const ui = useGameUI()
 const hud = ui.hud
+let boostX = 0, boostY = 0
 
 function hold(event: PointerEvent, button: TouchButton) {
-  if (event.currentTarget instanceof HTMLElement) event.currentTarget.setPointerCapture(event.pointerId)
+  const key = event.currentTarget
+  if (!(key instanceof HTMLElement) || key.dataset.held) return
+  key.setPointerCapture(event.pointerId)
+  key.dataset.held = String(event.pointerId)
+  if (button === 'boost') {
+    boostX = event.clientX
+    boostY = event.clientY
+  }
   commands.hold(button, true)
+}
+
+function dragBoost(event: PointerEvent) {
+  const key = event.currentTarget
+  if (!(key instanceof HTMLElement) || key.dataset.held !== String(event.pointerId) || event.pointerType === 'mouse') return
+  commands.dragBoost(event.clientX - boostX, event.clientY - boostY)
+  boostX = event.clientX
+  boostY = event.clientY
+}
+
+function release(event: PointerEvent, button: TouchButton) {
+  const key = event.currentTarget
+  if (!(key instanceof HTMLElement) || key.dataset.held !== String(event.pointerId)) return
+  delete key.dataset.held
+  commands.hold(button, false)
 }
 </script>
 
 <template>
   <div id="vertical">
-    <button id="up" @pointerdown="hold($event, 'up')" @lostpointercapture="commands.hold('up', false)">
+    <button id="up" aria-label="上升" @pointerdown="hold($event, 'up')" @lostpointercapture="release($event, 'up')">
+      <svg viewBox="0 0 32 16" aria-hidden="true"><path d="M3 13 16 3 29 13 16 8Z" fill="currentColor" /></svg>
       升
     </button>
-    <button id="down" @pointerdown="hold($event, 'down')" @lostpointercapture="commands.hold('down', false)">
+    <button id="down" aria-label="下降" @pointerdown="hold($event, 'down')" @lostpointercapture="release($event, 'down')">
       降
+      <svg viewBox="0 0 32 16" aria-hidden="true"><path d="M3 3 16 13 29 3 16 8Z" fill="currentColor" /></svg>
     </button>
   </div>
   <section id="ability">
     <button
       id="boost"
       @pointerdown="hold($event, 'boost')"
-      @lostpointercapture="commands.hold('boost', false)"
+      @pointermove="dragBoost"
+      @lostpointercapture="release($event, 'boost')"
     >
-      加速
+      <svg viewBox="0 0 32 18" aria-hidden="true">
+        <path d="M1 8 15 2 8 15 9 8Z M13 8 28 2 20 16 22 8Z" fill="currentColor" />
+      </svg>
+      {{ hud.walking ? '疾行' : '加速' }}
     </button>
     <div>
       <b id="dashName">{{ hud.dashing ? '收势' : hud.cooling ? '冷却' : '冲刺' }}</b>

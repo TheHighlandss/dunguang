@@ -120,7 +120,12 @@ function waterfall(scene: T.Scene, uniforms: WorldUniforms, common: string) {
         gl_FragColor=vec4(haze(c,p),density*(.55+.41*b));
       }`,
   })
-  group.add(new T.Mesh(new T.PlaneGeometry(28, 1, 68, 32), material))
+  const sheet = new T.PlaneGeometry(28, 1, 68, 32)
+  // The shader stretches the strip from the lip to the pool. Include the
+  // forward arc and rippling edges in both camera and reflection culling.
+  sheet.boundingBox = new T.Box3(new T.Vector3(0, -falls.y - 1, -19), new T.Vector3(25, 0, 19))
+  sheet.boundingSphere = sheet.boundingBox.getBoundingSphere(new T.Sphere())
+  group.add(new T.Mesh(sheet, material))
   // A narrow headwater ends at the lip. Spread the falling sheet into
   // broken foam rings at the foot instead of stopping it at the lake plane.
   for (const top of [true, false]) {

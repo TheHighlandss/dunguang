@@ -4,6 +4,7 @@ import type { FrameSample } from './performance.ts'
 // in the originating click/key event so browsers can grant pointer lock or audio.
 export type Weather = 'auto' | 'dawn' | 'day' | 'sunset' | 'night' | 'rain'
 export type TouchButton = 'boost' | 'up' | 'down'
+export const defaultFirstPerson = false
 
 export interface GameCommands {
   enterValley(): void
@@ -18,6 +19,7 @@ export interface GameCommands {
   ferry(): void
   dash(): void
   hold(button: TouchButton, down: boolean): void
+  dragBoost(dx: number, dy: number): void
   interact(): void
   readBook(): void
   reply(index: number): void

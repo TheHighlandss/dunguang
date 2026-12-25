@@ -1,12 +1,12 @@
 import { defineStore } from 'pinia'
 import { ref, shallowReactive, shallowRef, toRaw } from 'vue'
 import type { FrameSample } from '../core/performance.ts'
-import { createHud, type FolioPage, type GameEvent, type Hud, type Weather } from '../core/channel.ts'
+import { createHud, defaultFirstPerson, type FolioPage, type GameEvent, type Hud, type Weather } from '../core/channel.ts'
 
 export const useGameUI = defineStore('game-ui', () => {
   const hud = shallowReactive(createHud())
   const selecting = ref(false)
-  const settings = shallowRef({ firstPerson: true, muted: true, weather: 'auto' as Weather })
+  const settings = shallowRef({ firstPerson: defaultFirstPerson, muted: true, weather: 'auto' as Weather })
   const pause = shallowRef<{ paused: boolean, day: number, court?: string }>({ paused: false, day: 1 })
   const history = shallowRef<{ source: string, text: string }[]>([])
   const folio = shallowRef<FolioPage | null>(null)

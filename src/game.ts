@@ -33,7 +33,7 @@ import { makeSoundscape } from './world/environment/soundscape.ts'
 import { type TalkTarget, type Secret, Tales, chenGift, findSecret, secrets } from './story/tales.ts'
 import { makeChen } from './npc/chen.ts'
 import { makeOmens } from './story/omens.ts'
-import { type GameEvent, type Weather, createGameChannel } from './core/channel.ts'
+import { type GameEvent, type Weather, createGameChannel, defaultFirstPerson } from './core/channel.ts'
 import { mountInterface } from './ui/mount.ts'
 import { makeFolio } from './story/folio.ts'
 import { makeTrails } from './character/sword.ts'
@@ -75,8 +75,10 @@ const chen = tales.robe ? null : makeChen(scene, portraits, tales.chen.point, wo
 const news = makeBulletins()
 const movement = new MovementInput()
 const { keys, touch, cruise } = movement
+const touchDevice = matchMedia('(pointer: coarse)')
+const portrait = matchMedia('(pointer: coarse) and (orientation: portrait)')
 let lookTouch: { id: number, x: number, y: number } | null = null
-let firstPerson = true, freeLook = false, weather: Weather = 'auto'
+let firstPerson = defaultFirstPerson, freeLook = false, weather: Weather = 'auto'
 let arrivalUntil = 0
 let noticeUntil = 0, showRobeUntil = 0, giftNoticeUntil = 0
 const mouseLocked = () => document.pointerLockElement === sky
@@ -149,6 +151,9 @@ const channel = createGameChannel({
     touch[button] = down
     if (down) active = true
   },
+  dragBoost(dx, dy) {
+    if (touch.boost && !lookTouch) steerTouch(dx, dy)
+  },
   interact: () => openFolio(),
   readBook: () => openFolio(true),
   reply: (index) => folio.reply(index),
@@ -159,11 +164,19 @@ const { frame: hud, flush, overlay, unmount } = mountInterface(channel)
 const unsubscribe = channel.subscribe((event) => {
   if (event.type === 'progress' && event.change === 'robe') rider.setRobe(true)
 })
-const folio = makeFolio(tales, closeFolio, recordTales, emit, matchMedia('(pointer:coarse)').matches)
+const folio = makeFolio(tales, closeFolio, recordTales, emit, touchDevice.matches)
 const clock = new FrameClock()
 let monitor: FrameMonitor | null = null
 const events = new AbortController()
 const { signal } = events
+// Rotation suspends the simulation independently of the pause menu and story pages.
+portrait.addEventListener('change', () => {
+  if (phase !== 'playing') return
+  release()
+  monitor?.reset()
+  clock.start(performance.now())
+  syncVolume()
+}, { signal })
 function resize() {
   camera.aspect = innerWidth / innerHeight
   renderer.setPixelRatio(clock.pixelRatio(innerWidth, innerHeight, devicePixelRatio))
@@ -188,7 +201,7 @@ function toggleSound() {
   sound(622)
 }
 function syncVolume() {
-  audio?.volume(!muted && !paused)
+  audio?.volume(!muted && !paused && !portrait.matches)
 }
 function sound(f: number, rushing = false) {
   if (!muted) audio?.sword(f, rushing)
@@ -302,7 +315,7 @@ function release(keepMouse = false) {
     freeLook = false
     if (mouseLocked()) document.exitPointerLock()
   }
-  overlay.hideStick()
+  overlay.resetStick()
 }
 function dash() {
   if (paused) return
@@ -320,7 +333,11 @@ function beginSwordChange() {
   setScouting(false)
   active = true
   messageEnd = 0
-  release(true)
+  // A thumb still on the stick should carry the player forward after takeoff.
+  if (flight.visit?.phase === 'rising' && touch.id !== null) {
+    keys.clear()
+    cruise.stop()
+  } else release(true)
   lookPitch = -0.082
 }
 function toggleSword() {
@@ -335,7 +352,9 @@ function toggleSword() {
     else if (flight.dashRemaining) hint = '请先收势，再落地'
     else if (nearby) {
       const advice = altitudeHint(player, nearby)
-      hint = hud.scouting && advice.overhead ? '松开方向键，按 Q 下降' : nearby.name + ' · ' + advice.text
+      hint = hud.scouting && advice.overhead
+        ? touchDevice.matches ? '松开摇杆，按住「降」' : '松开方向键，按 Q 下降'
+        : nearby.name + ' · ' + advice.text
     }
     hud.prompt = hint
     messageEnd = time + 1.9
@@ -381,7 +400,7 @@ const controls = [
   'F3',
 ]
 addEventListener('keydown', (e) => {
-  if (phase !== 'playing') return
+  if (phase !== 'playing' || portrait.matches) return
   if (folio.isOpen) {
     if (e.ctrlKey || e.metaKey || e.altKey || e.code === 'Tab') return
     if ((e.code === 'Enter' || e.code === 'Space') && e.target instanceof HTMLElement && e.target.tagName === 'BUTTON') return
@@ -428,7 +447,7 @@ addEventListener('blur', () => {
 // Request lock in the scene selection gesture. A denied request still
 // leaves ordinary mouse motion over the canvas available for looking around.
 function captureMouse() {
-  if (paused || !matchMedia('(any-pointer:fine)').matches || touch.id !== null) return
+  if (paused || touchDevice.matches || !matchMedia('(any-pointer:fine)').matches || touch.id !== null) return
   freeLook = true
   if (mouseLocked() || !sky.requestPointerLock) return
   try {
@@ -451,7 +470,7 @@ document.addEventListener('pointerlockchange', () => {
     cruise.stop()
   }
 }, { signal })
-function steerMouse(dx: number, dy: number) {
+function steerView(dx: number, dy: number) {
   if (Math.abs(dx) + Math.abs(dy) > 1) showRobeUntil = 0
   if (flight.airborne) flight.aim(dx * 0.0038, -dy * 0.0031)
   else if (flight.visit?.phase === 'walking') {
@@ -459,45 +478,48 @@ function steerMouse(dx: number, dy: number) {
     lookPitch = clamp(lookPitch - dy * 0.003, -1.36, 1.36)
   }
 }
+function steerTouch(dx: number, dy: number) {
+  steerView(dx * 1.65, dy * 1.8)
+}
 document.addEventListener('mousemove', (e) => {
-  if (freeLook && !paused && (mouseLocked() || e.target === sky)) steerMouse(e.movementX, e.movementY)
+  if (freeLook && !paused && (mouseLocked() || e.target === sky)) steerView(e.movementX, e.movementY)
 }, { signal })
 sky.onpointerdown = (e) => {
-  if (phase !== 'playing' || paused || mouseLocked()) return
+  if (phase !== 'playing' || paused || portrait.matches || mouseLocked()) return
   if (e.pointerType === 'mouse') return captureMouse()
-  if (flight.visit?.phase === 'walking' && e.clientX > innerWidth / 2 && !lookTouch) {
+  if (e.clientX >= innerWidth / 2) {
+    if (lookTouch) return
     lookTouch = { id: e.pointerId, x: e.clientX, y: e.clientY }
     sky.setPointerCapture(e.pointerId)
     return
   }
   if (touch.id !== null) return
-  touch.id = e.pointerId
-  touch.ox = e.clientX
-  touch.oy = e.clientY
+  const pad = overlay.stickBounds()
+  const x = pad.left + pad.width / 2, y = pad.top + pad.height / 2
+  // A press on the rim moves immediately. Elsewhere on the left, drag from the contact point.
+  const onPad = pad.width > 0 && Math.hypot(e.clientX - x, e.clientY - y) <= pad.width / 2 + 12
+  movement.startStick(e.pointerId, onPad ? x : e.clientX, onPad ? y : e.clientY, pad.width * 0.3 || 48)
   sky.setPointerCapture(e.pointerId)
-  overlay.showStick(touch.ox, touch.oy)
+  moveStick(e)
+}
+function moveStick(e: PointerEvent) {
+  movement.moveStick(e.clientX, e.clientY)
+  overlay.moveStick(touch.x, touch.y)
 }
 sky.onpointermove = (e) => {
   if (e.pointerId === lookTouch?.id) {
-    steerMouse((e.clientX - lookTouch.x) * 1.65, (e.clientY - lookTouch.y) * 1.8)
+    steerTouch(e.clientX - lookTouch.x, e.clientY - lookTouch.y)
     lookTouch.x = e.clientX
     lookTouch.y = e.clientY
     return
   }
-  if (e.pointerId !== touch.id) return
-  active = true
-  const x = e.clientX - touch.ox,
-    y = touch.oy - e.clientY
-  touch.x = clamp(x / 60, -1, 1)
-  touch.y = clamp(y / 60, -1, 1)
-  overlay.moveStick(touch.x, touch.y)
+  if (e.pointerId === touch.id) moveStick(e)
 }
-sky.onlostpointercapture = (e) => {
+sky.onpointerup = sky.onpointercancel = sky.onlostpointercapture = (e) => {
   if (e.pointerId === lookTouch?.id) lookTouch = null
   if (e.pointerId === touch.id) {
-    touch.id = null
-    touch.x = touch.y = 0
-    overlay.hideStick()
+    movement.endStick()
+    overlay.resetStick()
   }
 }
 function update(dt: number) {
@@ -527,7 +549,9 @@ function update(dt: number) {
   announce()
   explore()
   if (flight.warning && !flight.destination) {
-    hud.prompt = flight.warning + (flight.pitch > 0.12 && player.y >= ceiling ? ' · 按 C 平飞' : '')
+    hud.prompt = flight.warning
+    if (flight.pitch > 0.12 && player.y >= ceiling)
+      hud.prompt += touchDevice.matches ? ' · 右侧下滑压低剑尖' : ' · 按 C 平飞'
     messageEnd = time + (flight.warning === cliffWarning ? 1.2 : 1.4)
   } else if (!flight.blockedTime && hud.prompt === cliffWarning) {
     messageEnd = 0
@@ -582,11 +606,10 @@ function scout(destination: Flight['destination']) {
 }
 // Predict a landing opportunity without changing the player's heading or speed.
 function approachHint(available: Flight['destination']) {
-  if (available?.onDeck) return touch.id !== null ? '贴近甲板自动收剑 · 也可点击落上飞舟' : '贴近甲板自动收剑 · 按 F 提前落舟'
+  if (available?.onDeck) return touchDevice.matches ? '贴近甲板自动收剑 · 也可点击落上飞舟' : '贴近甲板自动收剑 · 按 F 提前落舟'
   if (flight.launch || flight.visit || flight.dashRemaining || flight.drive < 8 || Math.abs(flight.turn) > 0.24)
     return ''
-  const touchMode = touch.id !== null
-  if (available) return touchMode ? '贴地自动收剑 · 也可点击落地' : '贴地自动收剑 · 按 F 提前落地'
+  if (available) return touchDevice.matches ? '贴地自动收剑 · 也可点击落地' : '贴地自动收剑 · 按 F 提前落地'
   for (const seconds of [0.5, 1, 1.5]) {
     point.copy(player).addScaledVector(heading, flight.drive * seconds)
     point.y += flight.lift * seconds
@@ -923,9 +946,10 @@ emit({ type: 'sceneSelect', open: true })
 
 function loop(now: number) {
   const previousQuality = clock.quality
-  const dt = clock.tick(now, time, paused)
+  const suspended = paused || portrait.matches
+  const dt = clock.tick(now, time, suspended)
   if (clock.quality !== previousQuality) resize()
-  if (!paused) {
+  if (!suspended) {
     const start = monitor ? performance.now() : 0
     update(dt)
     draw(dt)
@@ -933,7 +957,7 @@ function loop(now: number) {
       const sample = monitor.sample(now, performance.now() - start, renderer.info, clock.quality, world.stats, world.visitors)
       if (sample) emit({ type: 'performance', sample })
     }
-  } else if (chen && talking === tales.chen) {
+  } else if (!portrait.matches && chen && talking === tales.chen) {
     draw(0)
   }
   animation = requestAnimationFrame(loop)
@@ -943,7 +967,7 @@ addEventListener('pagehide', (event) => {
   if (event.persisted) return
   cancelAnimationFrame(animation)
   events.abort()
-  sky.onpointerdown = sky.onpointermove = sky.onlostpointercapture = null
+  sky.onpointerdown = sky.onpointermove = sky.onpointerup = sky.onpointercancel = sky.onlostpointercapture = null
   unsubscribe()
   unmount()
   audio?.dispose()

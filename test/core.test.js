@@ -19,6 +19,21 @@ test('side keys turn or strafe and trim keys only adjust a stationary sword', ()
   assert.deepEqual(input.read(true, false), { forward: 1, turn: 0, strafe: 1, up: 0, boost: true })
 })
 
+test('the stick moves relative to the view without turning, on foot or in flight', () => {
+  const input = new MovementInput()
+  input.startStick(4, 100, 170, 40)
+  input.moveStick(108, 154)
+  for (const mouseSteering of [false, true]) {
+    assert.deepEqual(input.read(mouseSteering, false), { forward: 0.4, turn: 0, strafe: 0.2, up: 0, boost: false })
+  }
+  input.moveStick(40, 90)
+  Object.assign(input.touch, { up: true, boost: true })
+  assert.deepEqual(input.read(false, false), { forward: 0.8, turn: 0, strafe: -0.6, up: 1, boost: true })
+  input.endStick()
+  assert.equal(input.touch.id, null)
+  assert.deepEqual(input.read(false, false), { forward: 0, turn: 0, strafe: 0, up: 1, boost: true })
+})
+
 test('releasing input clears touch, keyboard and double-tap cruise together', () => {
   const input = new MovementInput()
   input.cruise.press('KeyW', 0)

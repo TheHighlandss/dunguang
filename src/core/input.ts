@@ -8,14 +8,32 @@ export class MovementInput {
   readonly keys = new Set<string>()
   readonly cruise = new Cruise()
   readonly touch = {
-    id: null as number | null, ox: 0, oy: 0,
+    id: null as number | null, ox: 0, oy: 0, radius: 1,
     x: 0, y: 0, boost: false, up: false, down: false,
+  }
+
+  startStick(id: number, ox: number, oy: number, radius: number) {
+    Object.assign(this.touch, { id, ox, oy, radius, x: 0, y: 0 })
+  }
+
+  moveStick(x: number, y: number) {
+    const { ox, oy, radius } = this.touch
+    const dx = x - ox, dy = oy - y
+    const scale = Math.max(radius, Math.hypot(dx, dy))
+    this.touch.x = dx / scale
+    this.touch.y = dy / scale
+  }
+
+  endStick() {
+    this.touch.id = null
+    this.touch.x = this.touch.y = 0
   }
 
   clear() {
     this.keys.clear()
     this.cruise.stop()
-    Object.assign(this.touch, { id: null, x: 0, y: 0, boost: false, up: false, down: false })
+    this.endStick()
+    this.touch.boost = this.touch.up = this.touch.down = false
   }
 
   read(canStrafe: boolean, dashing: boolean) {
@@ -25,13 +43,13 @@ export class MovementInput {
       Number(cruise.active || keys.has('KeyW') || keys.has('ArrowUp')) -
       Number(keys.has('KeyS') || keys.has('ArrowDown')) + axis(touch.y)
     )
-    const strafe = canStrafe ? side : 0
+    const strafe = clamp((canStrafe ? side : 0) + axis(touch.x))
     const trim = !forward && !strafe && !dashing
     return {
       forward,
       turn: clamp(
         Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft')) +
-        (canStrafe ? 0 : side) + axis(touch.x)
+        (canStrafe ? 0 : side)
       ),
       strafe,
       up: Number((trim && keys.has('KeyE')) || touch.up) - Number((trim && keys.has('KeyQ')) || touch.down),

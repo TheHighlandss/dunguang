@@ -18,9 +18,22 @@ const mouseHint = computed(() =>
   hud.freeLook ? (hud.walking ? '移鼠环顾 · Esc 释放' : '移鼠控向 · Esc 释放') : '单击画面 · 鼠标控向'
 )
 const canFullscreen = document.fullscreenEnabled
-function fullscreen() {
-  if (document.fullscreenElement) document.exitFullscreen()
-  else document.documentElement.requestFullscreen()
+// Browsers omit click for a second finger while the first is steering.
+function secondaryTap(event: PointerEvent) {
+  if (event.isPrimary || event.pointerType !== 'touch' || !(event.target instanceof Element)) return
+  const button = event.target.closest('button')
+  if (button?.contains(document.elementFromPoint(event.clientX, event.clientY))) button.click()
+}
+
+const orientation = screen.orientation as ScreenOrientation & { lock?(mode: 'landscape'): Promise<void> }
+async function fullscreen(landscape = false) {
+  try {
+    if (document.fullscreenElement && !landscape) return await document.exitFullscreen()
+    if (!document.fullscreenElement) await document.documentElement.requestFullscreen()
+    if (landscape) await orientation.lock?.('landscape')
+  } catch {
+    // Some mobile browsers grant fullscreen but still require a physical rotation.
+  }
 }
 </script>
 
@@ -30,6 +43,7 @@ function fullscreen() {
   </Teleport>
   <div
     id="hud"
+    @pointerup="secondaryTap"
     :hidden="hud.hidden || !!ui.folio"
     :class="{ launch: hud.launch, walking: hud.walking, showRobe: hud.showRobe, aboard: hud.aboard }"
   >
@@ -48,6 +62,16 @@ function fullscreen() {
       >
         <kbd>V</kbd>探路
       </button>
+      <button
+        id="cameraView"
+        :aria-label="ui.settings.firstPerson ? '切换第三人称' : '切换第一人称'"
+        :aria-pressed="ui.settings.firstPerson"
+        @click="commands.switchView()"
+      >
+        <svg viewBox="0 0 24 24">
+          <path d="M2 12Q12 -1 22 12Q12 25 2 12Z" /><circle cx="12" cy="12" r="3.4" />
+        </svg>
+      </button>
       <button id="sound" :title="soundLabel" :aria-label="soundLabel" @click="commands.toggleSound()">
         <svg viewBox="0 0 24 24">
           <path d="M3 9h4l6-5v16l-6-5H3z" />
@@ -60,7 +84,7 @@ function fullscreen() {
       <button id="pause" @click="commands.pause(true)" title="暂停 (P)" aria-label="暂停">
         <svg viewBox="0 0 24 24"><path stroke-width="3" d="M8 5v14M16 5v14" /></svg>
       </button>
-      <button id="full" :hidden="!canFullscreen" @click="fullscreen" title="全屏" aria-label="全屏">
+      <button id="full" :hidden="!canFullscreen" @click="fullscreen()" title="全屏" aria-label="全屏">
         <svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5" /></svg>
       </button>
     </nav>
@@ -110,7 +134,7 @@ function fullscreen() {
     </button>
     <div v-if="hud.arriving" id="arrival">
       <span class="keys"><kbd>W A S D</kbd> 走动　{{ hud.freeLook ? '移鼠环顾' : '点击画面环顾' }}　<kbd>B</kbd> 切换视角</span>
-      <span class="swipe">左侧滑动行走　右侧滑动环顾</span>
+      <span class="swipe">左摇杆移动　右侧滑动转向</span>
       <small>沿石径走出崖口，可跃崖御剑</small>
     </div>
     <FlightStats />
@@ -119,8 +143,14 @@ function fullscreen() {
       <kbd>G</kbd>
       <span id="passage">{{ hud.passage }}</span>
     </button>
-    <button id="mount" :hidden="!hud.showMount" @click="commands.toggleSword()">
+    <button id="mount" :hidden="!hud.showMount" :aria-label="hud.command" @click="commands.toggleSword()">
       <kbd>F</kbd>
+      <svg v-if="hud.walking" viewBox="0 0 48 48" aria-hidden="true">
+        <path d="M24 2 21 10 22 30 24 32 26 30 27 10Z" fill="#faffec" />
+        <path d="M24 10V29" stroke="#287878" stroke-width="1" />
+        <path d="M15 29Q24 35 33 29M24 32V43M21 41H27" stroke="#ffe1a0" stroke-width="2" />
+        <path d="M18 13Q11 20 10 31M30 13Q37 20 38 31M11 20 6 29M37 20 42 29" stroke="#a5fff0" />
+      </svg>
       <span id="command">{{ hud.command }}</span>
     </button>
     <div id="help" :class="{ dim: hud.dimHelp }">
@@ -134,11 +164,27 @@ function fullscreen() {
       <span class="air">双击 W 巡航</span>
       <span><kbd>P</kbd> 设置</span>
     </div>
-    <div id="touch">{{ hud.walking ? '左侧滑动行走　右侧滑动环顾' : '上下拖动进退　左右拖动转向' }}</div>
     <Ability :commands="commands" />
-    <div id="stick" hidden><i></i></div>
+    <div id="stick" aria-hidden="true">
+      <svg viewBox="0 0 120 120">
+        <circle cx="60" cy="60" r="58" stroke-opacity=".62" />
+        <circle cx="60" cy="60" r="51" stroke-dasharray="1 4.007" stroke-opacity=".59" />
+        <circle cx="60" cy="60" r="37" stroke-opacity=".28" />
+        <path d="M53 13 60 6 67 13 60 11Z M53 107 60 114 67 107 60 109Z M13 53 6 60 13 67 11 60Z M107 53 114 60 107 67 109 60Z" fill="currentColor" />
+      </svg>
+      <i></i>
+    </div>
     <div id="markers"></div>
   </div>
   <PauseMenu :commands="commands" />
   <Folio :commands="commands" />
+  <section id="rotateDevice" role="status">
+    <svg viewBox="0 0 80 80" aria-hidden="true">
+      <rect x="11" y="24" width="58" height="32" rx="5" />
+      <path d="M17 36v8M31 15Q54 6 68 19L65 10M68 19 58 20M49 65Q26 74 12 61L15 70M12 61 22 60" />
+    </svg>
+    <h2>请横屏游玩</h2>
+    <p>将手机横过来，继续游历黄枫谷</p>
+    <button v-if="canFullscreen && orientation?.lock" @click="fullscreen(true)">全屏横玩</button>
+  </section>
 </template>

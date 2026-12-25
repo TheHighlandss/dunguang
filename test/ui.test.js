@@ -15,7 +15,7 @@ test('scene selection is separate from the pause menu, HUD and saved progression
   })
   channel.subscribe(ui.receive)
   assert.equal(ui.selecting, false)
-  assert.equal(ui.settings.firstPerson, true)
+  assert.equal(ui.settings.firstPerson, false)
   channel.emit({ type: 'sceneSelect', open: true })
   assert.equal(ui.selecting, true)
   assert.equal(ui.pause.paused, false)
@@ -42,6 +42,7 @@ test('steady frames produce no reactive work and gauges do not invalidate menus'
     flush()
   }
   ui.receive({ type: 'settings', weather: 'night', firstPerson: true, muted: false })
+  assert.equal(ui.settings.firstPerson, true)
   assert.deepEqual(speeds, [0, 47])
   assert.deepEqual(settings, ['auto', 'night'])
   stop(speed)

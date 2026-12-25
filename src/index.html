@@ -84,7 +84,7 @@ kbd{display:inline-block;border:1px solid #ffedc28c;color:#fff8de;background:#00
 #help{bottom:5.5%;gap:23px;font:16px var(--kai);color:#fff6e3;transition:opacity .6s}
 #help span{display:flex;gap:5px;align-items:center}
 
-#hud.launch :is(#stats,#help,#touch,#vertical,#ability){display:none}
+#hud.launch :is(#stats,#help,#vertical,#ability){display:none}
 :is(#mount,#board){position:absolute;right:var(--edge);bottom:calc(5% + 91px);display:flex;align-items:center;gap:10px;padding:9px 16px;border-radius:4px;border:1px solid #f4dda8b3;background:linear-gradient(110deg,#08232bea,#173d40e0);box-shadow:0 2px 10px #06252c66,inset 0 0 10px #a3f5e31c;font:18px var(--kai);letter-spacing:.08em;color:var(--gold)}
 :is(#mount,#board) kbd{color:var(--paper);font-size:15px;line-height:23px}
 #hud.walking :is(#meter,#vertical,#dash,#ability div,.air),#hud:not(.walking) .foot{display:none}
@@ -92,7 +92,7 @@ kbd{display:inline-block;border:1px solid #ffedc28c;color:#fff8de;background:#00
 #arrival{position:absolute;bottom:5.4%;left:50%;transform:translateX(-50%);width:max-content;padding:9px 54px;text-align:center;letter-spacing:.085em;font:17px/1.65 var(--kai);color:var(--paper);text-shadow:0 1px 6px #111;background:linear-gradient(90deg,transparent,#102225a3 23% 77%,transparent);pointer-events:none}
 #arrival kbd{padding:0 6px;color:var(--gold);border-color:#e7d7999c}
 #arrival small{display:block;margin-top:4px;color:var(--gold);font-size:.9em}
-#arrival .swipe,#hud #arrival~:is(#help,#touch,#stats){display:none}
+#arrival .swipe,#hud #arrival~:is(#help,#stats){display:none}
 @media(pointer:coarse){#arrival .keys{display:none}#arrival .swipe{display:block}}
 @media(max-width:790px),(max-height:520px){#arrival{font-size:14px;bottom:3.8%;padding:5px 16px;letter-spacing:.025em}}
 @media(max-width:620px){#arrival{bottom:28%}}
@@ -102,9 +102,7 @@ kbd{display:inline-block;border:1px solid #ffedc28c;color:#fff8de;background:#00
 #screen p{font:20px var(--kai);margin:0;color:var(--gold);letter-spacing:.12em}
 #screen button{min-width:130px;border:1px solid #ffe7ae90;padding:10px 22px;border-radius:2px;background:#0328314a;font:20px var(--kai);margin:6px}
 #screen #play{background:#fff0c7;color:#284443}
-#touch{display:none}
-#stick{position:absolute;width:92px;height:92px;border:1px solid #ffefa788;border-radius:50%;background:#04243644}
-#stick i{position:absolute;width:36px;height:36px;left:27px;top:27px;background:#f7f5ddad;border-radius:50%}
+#stick,#rotateDevice,#cameraView,#mount svg,#boost svg,#vertical svg{display:none}
 #boost,#up,#down{display:none;font:16px var(--kai);border-radius:50%;width:45px;height:45px;border:1px solid var(--gold);background:#05243288}
 #vertical{position:absolute;right:var(--edge);bottom:calc(5% + 72px);display:flex;gap:9px}
 #help.dim{opacity:.46}
@@ -124,19 +122,16 @@ kbd{display:inline-block;border:1px solid #ffedc28c;color:#fff8de;background:#00
  #dash.active #timer:before{content:"收势";font:13px var(--kai);color:var(--gold)}
  #mount{bottom:calc(5% + 76px);right:calc(var(--edge) + 116px);font-size:16px;min-height:43px;padding:8px 13px}
  #hud.walking #mount{bottom:5%;right:calc(var(--edge) + 56px)}
- #hud.walking #touch{display:none}
- #touch{display:block;position:absolute;bottom:6%;left:50%;transform:translateX(-50%);font:15px var(--kai);white-space:nowrap}
  #boost,#up,#down{display:block}#stats{bottom:5%}
 }
 @media(pointer:coarse){:is(#mount,#board) kbd{display:none}}
 @media(max-width:560px){
  #mount{bottom:calc(9.8% + 71px)}
  #hud.walking #mount{bottom:9.8%}
- #hud.walking #touch{display:block}
  #hud.walking h1,#hud.walking .seal{display:none}
  #hud.walking #location{border:0;margin:0;padding:0}
  #prompt{top:21%;font-size:18px}
- #stats{bottom:10.5%}#ability{bottom:9.8%}#touch{bottom:4%}
+ #stats{bottom:10.5%}#ability{bottom:9.8%}
  #vertical{bottom:calc(9.8% + 70px)}
  header{gap:6px}.seal{font-size:12px}h1{font-size:27px}
  .location{font-size:16px;letter-spacing:.1em;padding-left:7px}
@@ -164,7 +159,6 @@ kbd{display:inline-block;border:1px solid #ffedc28c;color:#fff8de;background:#00
 @media(max-width:560px){#board{bottom:calc(9.8% + 53px)}}
 @media(max-height:520px) and (max-width:740px){#hud.launch :is(#board,#mount){bottom:27%}}
 @media(pointer:fine) and (max-width:850px){
- #hud:not(.walking) #touch{display:none}
  #hud:not(.walking):not(.launch) #help{display:flex;bottom:4%;font-size:14px;gap:11px}
  #hud:not(.walking):not(.launch) #help>span:not(#mouseHint):not(.level){display:none}
 }

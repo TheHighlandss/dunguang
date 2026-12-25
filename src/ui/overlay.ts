@@ -66,17 +66,16 @@ export function createOverlay() {
       prompt.style.opacity = String(message)
       rush.style.opacity = String(surge * 0.4)
     },
-    showStick(x: number, y: number) {
-      stick.hidden = false
-      stick.style.left = x - 46 + 'px'
-      stick.style.top = y - 46 + 'px'
-      thumb.style.transform = 'none'
+    stickBounds() {
+      return stick.getBoundingClientRect()
     },
     moveStick(x: number, y: number) {
-      thumb.style.transform = 'translate(' + x * 28 + 'px,' + -y * 28 + 'px)'
+      stick.classList.add('moving')
+      thumb.style.transform = 'translate(' + x * 75 + '%,' + -y * 75 + '%)'
     },
-    hideStick() {
-      stick.hidden = true
+    resetStick() {
+      stick.classList.remove('moving')
+      thumb.style.removeProperty('transform')
     },
   }
 }

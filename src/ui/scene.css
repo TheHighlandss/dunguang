@@ -1,3 +1,5 @@
+@import './mobile.css';
+
 @font-face {
   font-family: "Entry Brush";
   src: url("../assets/ma-shan-zheng-title.woff2") format("woff2");
@@ -25,7 +27,7 @@
   pointer-events: none;
 }
 
-.entry-art {
+.entry-art, #rotateDevice::before {
   background: url("../assets/scene-entry.webp") 60% 44% / cover no-repeat;
   z-index: -3;
 }
