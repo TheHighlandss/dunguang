@@ -653,7 +653,7 @@ export function canSeeLake(camera: T.PerspectiveCamera) {
 
 export function makeWorld(
   scene: T.Scene, player: T.Vector3, heading: T.Vector3, renderer: T.WebGLRenderer,
-  { trees, portraits, stone, crevices, skyMap }: ValleyAssets
+  { trees, stone, crevices, skyMap }: ValleyAssets
 ) {
   const mirror = new T.WebGLRenderTarget(640, 360)
   const cam = new T.PerspectiveCamera()
@@ -768,7 +768,7 @@ export function makeWorld(
   gardenSeal(garden)
   gardenSpring(garden, uniforms, common)
   const showGardenEdge = gardenEdge(garden,uniforms)
-  const { updateVisitors, residents, stats: visitors } = makeVisitors(scene, uniforms, common, portraits)
+  const { updateVisitors, residents, stats: visitors } = makeVisitors(scene, uniforms, common)
   const flock = new T.Group()
   const feather = new T.MeshBasicMaterial({ color: 0x293e44, side: T.DoubleSide })
   // Each bird has two hinged wings, with a staggered beat across the flock.

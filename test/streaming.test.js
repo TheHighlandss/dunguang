@@ -190,7 +190,7 @@ test('far terrain retains every edge vertex and the same shading after unloading
 test('reflections add visible disciples without changing pose, outfit, colour or actor identity', () => {
   const scene = new T.Scene()
   const uniforms = { weather: { value: new T.Vector4() }, rider: { value: new T.Vector3() } }
-  const { updateVisitors, stats } = makeVisitors(scene, uniforms, '', null)
+  const { updateVisitors, stats } = makeVisitors(scene, uniforms, '')
   const people = scene.children.find(o => o.geometry?.attributes.pose)
   function camera(z) {
     const cam = new T.PerspectiveCamera(75, 1.6, 0.1, 2500)
@@ -204,7 +204,7 @@ test('reflections add visible disciples without changing pose, outfit, colour or
     const { outfit, duty, pose } = people.geometry.attributes
     const byId = new Map()
     for (let i = 0; i < people.count; i++) {
-      const data = [outfit, duty, pose, people.instanceMatrix, people.instanceColor]
+      const data = [outfit, duty, pose, people.geometry.attributes.expression, people.instanceMatrix, people.instanceColor]
       byId.set(outfit.getY(i), data.map(a => a.array.slice(i * a.itemSize, (i + 1) * a.itemSize)))
     }
     assert.equal(byId.size, stats.visible)
@@ -219,11 +219,71 @@ test('reflections add visible disciples without changing pose, outfit, colour or
   assert.deepEqual(actors(north), first)
 })
 
+test('the crowd has a sculpted nose and clear eye line without a portrait atlas or a second face batch', () => {
+  const scene = new T.Scene()
+  const uniforms = { weather: { value: new T.Vector4() }, rider: { value: new T.Vector3() } }
+  makeVisitors(scene, uniforms, '')
+  const batches = scene.children.filter(o => o.geometry?.attributes.pose)
+  assert.equal(batches.length, 1)
+  const { geometry, material } = batches[0]
+  assert.ok(!geometry.attributes.portrait && !material.uniforms.portraits)
+  assert.ok(!material.fragmentShader.includes('sampler2D'))
+  const model = new T.Mesh(geometry, new T.MeshBasicMaterial({ side: T.DoubleSide }))
+  const ray = new T.Raycaster()
+  function front(x, h) {
+    ray.set(new T.Vector3(x, 1.456 + h, -1), new T.Vector3(0, 0, 1))
+    const hit = ray.intersectObject(model)[0]
+    return { part: geometry.attributes.part.getX(hit.face.a), z: hit.point.z }
+  }
+  const nose = front(0, .071)
+  assert.equal(nose.part, 9)
+  assert.ok(nose.z < front(0, .115).z - .014)
+  for (const side of [-1, 1]) {
+    assert.equal(front(side * .032, .115).part, 9)
+    assert.equal(front(side * .026, .054).part, 8)
+  }
+  assert.equal(front(0, .042).part, 9)
+})
+
+test('the keeper closes both eyelids and reopens them while the conversation pose stays still', t => {
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
+  const scene = new T.Scene(), rider = new T.Vector3()
+  const uniforms = { weather: { value: new T.Vector4() }, rider: { value: rider } }
+  const { residents, updateVisitors } = makeVisitors(scene, uniforms, '')
+  const people = scene.children.find(o => o.geometry?.attributes.pose)
+  const { outfit, expression } = people.geometry.attributes
+  const keeper = residents.find(actor => actor.topic === 'beds')
+  const point = keeper.sample(0, new T.Vector3())
+  rider.copy(point)
+  const camera = new T.PerspectiveCamera(46, 1.5, .08, 500)
+  camera.position.copy(point).add(new T.Vector3(0, 1.62, 1.65))
+  camera.lookAt(point.x, point.y + 1.25, point.z)
+  camera.updateMatrixWorld()
+  const matrix = new T.Matrix4()
+  const states = new Set()
+  for (let i = 0; i < 270; i++) {
+    updateVisitors(0, false, keeper, camera, null)
+    let slot = 0
+    while (slot < people.count && outfit.getX(slot) !== 5) slot++
+    assert.ok(slot < people.count)
+    if (!i) people.getMatrixAt(slot, matrix)
+    const current = new T.Matrix4()
+    people.getMatrixAt(slot, current)
+    assert.ok(matrix.equals(current))
+    const opening = expression.getX(slot)
+    states.add(opening === 0 ? 'closed' : opening === 1 ? 'open' : 'moving')
+    if (states.has('closed') && opening === 1) break
+    now += 24
+  }
+  assert.deepEqual(states, new Set(['open', 'moving', 'closed']))
+})
+
 test('sparring disciples keep one coverage for body and blade, yield and resume practice', () => {
   const scene = new T.Scene()
   const rider = new T.Vector3()
   const uniforms = { weather: { value: new T.Vector4() }, rider: { value: rider } }
-  const { updateVisitors, residents } = makeVisitors(scene, uniforms, '', null)
+  const { updateVisitors, residents } = makeVisitors(scene, uniforms, '')
   const people = scene.children.find(o => o.geometry?.attributes.pose)
   const { duty, pose, outfit } = people.geometry.attributes
   const partner = residents.find(actor => actor.role === 'practice')

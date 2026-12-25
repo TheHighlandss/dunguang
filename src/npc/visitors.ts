@@ -2,7 +2,7 @@ import type { WorldUniforms } from '../world/scenery.ts'
 import type { TalkTarget } from '../story/tales.ts'
 import { passengers, ferryPose, stopTime, travelTime, legTime } from '../ferry/ferry.ts'
 import { makeDialogue } from './dialogue.ts'
-import { faceGeometry, portraitShader } from '../character/portraits.ts'
+import { crowdHead, crowdFeatures, eyeOpening } from './crowd-face.ts'
 import { leafGeometry } from '../character/leaf.ts'
 import { type Resident, type ActorState, residentPaths, shuttlePaths } from './disciples.ts'
 import * as T from 'three'
@@ -373,7 +373,17 @@ function travellerGeometry() {
     )
   }
   oval(0, 1.47, -0.095, 0.064, 0.079, 0.063, skin)
-  oval(0, 1.627, -0.085, 0.094, 0.099, 0.113, dark)
+  // Fold the hairline into the forehead, then sweep it back over the crown.
+  piece([
+    [1.537, .064, .049, -.058],
+    [1.578, .087, .083, -.077],
+    [1.609, .09, .105, -.085],
+    [1.627, .093, .116, -.089],
+    [1.648, .092, .122, -.084],
+    [1.678, .076, .104, -.073],
+    [1.704, .045, .069, -.058],
+    [1.72, .002, .002, -.045],
+  ], dark, .012, false, 24)
   oval(0, 1.738, -0.043, 0.054, 0.06, 0.064, dark)
   oval(0, 1.707, -0.043, 0.055, 0.013, 0.066, bronze)
   piece(
@@ -387,7 +397,7 @@ function travellerGeometry() {
     dark
   )
   // The keeper has a cropped beard following the jaw and temples. These
-  // rings use the same head transform as the portrait in the crowd batch.
+  // rings use the same head transform as the face in the crowd batch.
   part = 8
   piece([
     [1.423,.009,.013,-.176],
@@ -423,20 +433,17 @@ function travellerGeometry() {
   oval(0, 0.012, 0.84, 0.263, 0.047, 0.087, bronze)
   oval(0, 0, 1.13, 0.043, 0.044, 0.319, leather)
   oval(0, 0, 1.443, 0.058, 0.057, 0.066, bronze)
-  const head = faceGeometry()
+  const head = crowdHead()
   const offset = parts.length
-  const pos = head.attributes.position
-  const portrait = new Float32Array(3 * (offset + pos.count))
-  portrait.set(head.attributes.portrait.array, offset * 3)
+  const { position: pos, skin: tone } = head.attributes
   for (let i = 0; i < pos.count; i++) {
-    vertices.push(pos.getX(i) * 1.05, pos.getY(i) + 1.456, pos.getZ(i) - 0.114)
-    shades.push(1, 1, 1)
-    parts.push(4)
+    vertices.push(pos.getX(i), pos.getY(i) + 1.456, pos.getZ(i) - 0.114)
+    shades.push(tone.getX(i), tone.getY(i), tone.getZ(i))
+    parts.push(9)
     motion.push(0, 0)
   }
   for (const i of head.index!.array) indices.push(offset + i)
   const geo = new T.BufferGeometry()
-  geo.setAttribute('portrait', new T.BufferAttribute(portrait, 3))
   geo.setIndex(indices)
   geo.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
   geo.setAttribute('part', new T.Float32BufferAttribute(parts, 1))
@@ -513,7 +520,7 @@ function makeLeaves(scene: T.Scene, uniforms: WorldUniforms, common: string, cou
   }
 }
 
-export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: string, portraits: T.Texture) {
+export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: string) {
   const pilots = visitorPaths()
   const arrivals = shuttlePaths()
   const residents = residentPaths()
@@ -527,15 +534,16 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
   const onLeaf = new Set([0, 3, 6, pilots.length, pilots.length + 3, pilots.length + 5])
   for (const i of onLeaf) colors[i] = [colors[i][0], 0xb3fa73]
   const clothing = new T.ShaderMaterial({
-    uniforms: { ...uniforms, portraits: { value: portraits } },
+    uniforms,
     side: T.DoubleSide,
     vertexShader: `
       uniform float time;
       attribute vec3 baseTint;
-      attribute vec3 portrait;
+      attribute vec2 expression;
       attribute vec4 outfit;
       varying float opacity;
       varying vec4 visage;
+      varying vec2 gaze;
       attribute vec2 motion;
       attribute float part;
       attribute vec4 pose;
@@ -547,7 +555,8 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
         opacity=outfit.z;
         bool slender=costume==1. || costume==3.;
         bool bracers=abs(part)==2. && (costume==0. || costume==2. || costume==4.);
-        visage=vec4(portrait,costume==5.?3.:(slender?2.:1.));
+        visage=vec4(0.);
+        gaze=expression;
         float phase=time*4.6+outfit.y*2.41-motion.x*3.9;
         float stand=1.-smoothstep(.12,1.,pose.x);
         float stepSwing=sin(pose.y)*pose.z;
@@ -556,6 +565,9 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
         float side=sign(part);
         float swing=duty.x*pose.w;
         bool keeper=costume==5.;
+        if(part==8. || (part==4. && baseTint.r<.2)){
+          visage=vec4(position*1000.,part==8.?-2.:-1.);
+        }
         float reach=duty.z*pose.w*(keeper ? .49 : 1.);
         float bow=duty.w*pose.w;
         float sit=duty.y;
@@ -604,7 +616,14 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
             pos.y-=.382*motion.x*stand;
             pos.x*=1.-.36*stand*motion.x;
             pos.z-=.76*motion.x*stand;
-          }else if(part==4. || part==8.){
+          }else if(part==4. || part==8. || part==9.){
+            if(part==9.){
+              vec3 mm=vec3(pos.x,pos.y-1.456,-pos.z-.114)*1000.;
+              visage=vec4(mm.xy,smoothstep(19.,57.,mm.z),keeper?3.:(slender?2.:1.));
+              float jaw=1.-smoothstep(30.,119.,mm.y);
+              pos.x*=1.+jaw*(keeper?.041:slender?-.087:0.);
+              pos.z+=slender?.004*jaw:0.;
+            }
             pos.y+=.059;
             pos.z-=stand*.46*motion.x;
             pos.y-=stand*.38*motion.x;
@@ -635,18 +654,19 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
           pos.y+=motion.x*.069*cos(phase)*(1.-.71*stand);
         }
         if(part==8. && !keeper) pos=vec3(0.);
-        if(slender && part!=4. && part!=5.)pos.x*=.84+.16*smoothstep(.25,1.,abs(pos.y-1.05));
+        if(slender && part!=4. && part!=5. && part!=9.)pos.x*=.84+.16*smoothstep(.25,1.,abs(pos.y-1.05));
         p=(instanceMatrix*vec4(pos,1.)).xyz;
         n=mat3(instanceMatrix)*normal;
         shade=baseTint*mix(vec3(1.),instanceColor,motion.y);
+        if(part==9.)shade*=keeper?vec3(.92,.892,.848):slender?vec3(1.046,1.063,1.085):vec3(1.);
         if(part==6.)shade=costume==0.?vec3(.35,.32,.28):costume==1.?vec3(.97,.8,.51):
           costume==2.?vec3(.36,.39,.46):instanceColor*.93;
         if(bracers && motion.y>0. && position.y<=1.022)shade=vec3(.24,.18,.15);
         if(motion.y>0.)shade*=.96+.065*cos(12.*atan(position.z,position.x)+position.y*5.);
         if(costume==3. && (part==7. || abs(part)==3.))shade=vec3(.68,.18,.11);
         if(keeper){
-          if(part==4. && baseTint.r<.2)shade=vec3(.68,.67,.63)*(.83+position.y-1.52);
-          if(part==8.) shade*=.91+.085*sin(position.x*824.+position.y*78.);
+          if(part==4. && baseTint.r<.2)shade=vec3(.691,.692,.671)*(.83+position.y-1.52);
+          if(part==8.)shade*=.74+.16*smoothstep(1.441,1.518,position.y);
           if(part==6. || motion.y>0.) {
             float fold=cos(17.*atan(position.z,position.x)+3.*position.y);
             shade=mix(vec3(.81,.586,.286),vec3(1.,.817,.572),
@@ -658,9 +678,10 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
       }`,
     fragmentShader:
       common +
-      portraitShader +
+      crowdFeatures +
       `
       varying vec4 visage;
+      varying vec2 gaze;
       varying float opacity;
       varying vec3 shade,n;
       void main(){
@@ -673,14 +694,18 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
         float sunlit=max(0.,dot(norm,sun));
         float rim=pow(1.-max(0.,dot(norm,view)),3.);
         vec3 lit=shade*(.67+.26*norm.y+.55*sunlit)+rim*vec3(.3,.25,.17);
-        if(visage.y>0.){
-          float blink=visage.w==3.?smoothstep(.96,1.,sin(time*1.34)):0.;
-          lit=complexion(visage.xyz,visage.w,blink)*(.87+.21*sunlit+.06*norm.y);
-        }
-        if(visage.y>0. && visage.w==3.){
-          float brow=1.-smoothstep(.024,.061,abs(visage.y-.356));
-          float silver=max(brow,1.-smoothstep(.12,.235,visage.y));
-          lit=mix(lit*vec3(.93,.89,.84),vec3(.67,.66,.62),silver*(1.-smoothstep(.17,.52,lit.r)));
+        if(visage.w>0.){
+          float diffuse=.81+.24*clamp(.28+.72*dot(norm,sun),0.,1.)+.084*norm.y;
+          lit=complexion(shade,visage,gaze)*diffuse+vec3(.095,.054,.031)*rim;
+        }else if(visage.w<0.){
+          float x=visage.x,y=visage.y-1560.;
+          float flow=visage.w< -1.5 ? x-.0037*x*y : x+.09*y+.085*visage.z;
+          float visibility=1.-smoothstep(.9,4.,fwidth(flow));
+          float locks=sin(.53*flow+.8*sin(.05*y));
+          float silky=cos(2.36*flow+locks);
+          lit*=1.+(.088*locks+.071*silky)*visibility;
+          float gloss=pow(max(0.,dot(norm,normalize(view+sun))),15.);
+          lit+=vec3(.131,.114,.098)*gloss*(1.+.18*silky*visibility);
         }
         gl_FragColor=vec4(haze(lit,p),1.);
       }`,
@@ -688,6 +713,8 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
   const geometry = travellerGeometry()
   const poses = new T.InstancedBufferAttribute(new Float32Array(total * 4), 4).setUsage(T.DynamicDrawUsage)
   geometry.setAttribute('pose', poses)
+  const expressions = new T.InstancedBufferAttribute(new Float32Array(total * 2), 2).setUsage(T.DynamicDrawUsage)
+  geometry.setAttribute('expression', expressions)
   const roles = new T.InstancedBufferAttribute(new Float32Array(total * 4), 4)
   locals.forEach(({ role }, i) => {
     roles.setXYZW(i + pilots.length, +(role === 'practice'), +(role === 'sit'), +(role === 'gather'), +(role === 'welcome'))
@@ -746,6 +773,7 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
   const sidesteps = locals.map(makeSidestep)
   const rider = uniforms.rider.value
   let sightLength = 0
+  let expressionTime = 0, conversationTime = 0, previousTick = 0
   // Test the body centre against a finite camera boom, never individual
   // fragments. First person has no boom, only near-eye clearance.
   function coverage(p: T.Vector3, eye: T.Vector3, focus: boolean) {
@@ -771,6 +799,8 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
     people.setMatrixAt(slot, body.matrix)
     people.setColorAt(slot, robes[i])
     poses.setXYZW(slot, sword, stride, walk, gesture)
+    const drift = .77 * Math.sin(expressionTime * 1.41 + i) + .32 * Math.sin(expressionTime * 3.9 + i)
+    expressions.setXY(slot, eyeOpening(expressionTime, i), drift)
     duties.copyAt(slot, roles, i)
     // Packed slots change with the camera. The animation phase belongs to the actor.
     const leaf = onLeaf.has(i)
@@ -786,6 +816,12 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
     if (reflected) mirror.setFromProjectionMatrix(view.multiplyMatrices(reflected.projectionMatrix, reflected.matrixWorldInverse))
     people.count = shadows.count = 0
     leaves.reset()
+    // During dialogue the simulation is paused. Advance expressions only,
+    // then keep the accumulated time so the eyes don't jump when it resumes.
+    const tick = talking ? performance.now() * .001 : 0
+    if (tick && previousTick) conversationTime += tick - previousTick
+    previousTick = tick
+    expressionTime = time + conversationTime
     sight.subVectors(rider, camera.position)
     sight.y += 1.08
     sightLength = sight.length()
@@ -869,7 +905,7 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
     }
     stats.visible = people.count
     leaves.finish()
-    poses.needsUpdate = duties.needsUpdate = outfits.needsUpdate = true
+    poses.needsUpdate = expressions.needsUpdate = duties.needsUpdate = outfits.needsUpdate = true
     people.instanceColor!.needsUpdate = true
     shadows.instanceMatrix.needsUpdate = true
     people.instanceMatrix.needsUpdate = true

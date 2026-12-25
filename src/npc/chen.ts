@@ -34,7 +34,7 @@ function embroidery() {
   return map
 }
 
-function figure(portraits: T.Texture, weather: T.Vector4) {
+function figure(headMesh: T.Mesh, weather: T.Vector4) {
   const root = new T.Group(),
     head = new T.Group(),
     hand = new T.Group(),
@@ -397,15 +397,14 @@ function figure(portraits: T.Texture, weather: T.Vector4) {
   )
   add(hand, jade, vessel.rotateZ(1.21).translate(0.055, 0.046, -0.072))
 
-  const { face, updateFace } = makeFace(portraits, weather, chenPortrait)
+  const { face, updateFace } = makeFace(headMesh, weather, chenPortrait)
   head.add(face)
   oval(head, black, 0, 0.154, 0.035, 0.092, 0.108, 0.101)
   oval(head, black, 0, 0.193, 0.013, 0.087, 0.063, 0.099, 0.37)
   oval(head, black, 0, 0.247, 0.081, 0.058, 0.057, 0.065, 0.3)
   oval(head, edging, 0, 0.229, 0.082, 0.056, 0.012, 0.064, 0.24)
   for (const s of [-1, 1]) {
-    oval(head, skin, 0.075 * s, 0.092, 0.001, 0.014, 0.027, 0.014, -0.23)
-    oval(head, black, 0.066 * s, 0.148, 0.022, 0.026, 0.078, 0.069, 0.21)
+    oval(head, black, 0.066 * s, 0.158, 0.027, 0.023, 0.063, 0.069, 0.21)
     for (let i = 0; i < 22; i++) {
       const f = i / 22
       curve(
@@ -463,8 +462,8 @@ function figure(portraits: T.Texture, weather: T.Vector4) {
   return { root, head, hand, tail, updateFace }
 }
 
-export function makeChen(scene: T.Scene, portraits: T.Texture, point: T.Vector3, weather: T.Vector4) {
-  const { root, head, hand, tail, updateFace } = figure(portraits, weather)
+export function makeChen(scene: T.Scene, headMesh: T.Mesh, point: T.Vector3, weather: T.Vector4) {
+  const { root, head, hand, tail, updateFace } = figure(headMesh, weather)
   const sword = new T.Group()
   const steel = new T.MeshPhongMaterial({ color: 0xe0ffff, emissive: 0x499b9b })
   const blade = new T.Mesh(new T.OctahedronGeometry(1), steel)
@@ -552,14 +551,14 @@ export function makeChen(scene: T.Scene, portraits: T.Texture, point: T.Vector3,
       : lerp(facing, direction, smoothstep(age, 0.33, 1.43))
     root.scale.y = 1 + 0.003 * breath - 0.028 * bow
     head.rotation.set(
-      0.33 * look - 0.24 * (1 - look) - 0.4 * bow + 0.022 * breath,
-      0.05 * look + 0.043 * sin(t * 0.96),
+      (talking ? .24 : .085) * look - .18 * (1 - look) - 0.4 * bow + 0.022 * breath,
+      (talking ? -.16 : .05) * look + .043 * sin(t * .96),
       0.032 * cos(t * 0.91)
     )
     tail.rotation.set(-moving * 0.95, 0.055 * sin(t * 1.68), 0.072 * sin(t * 1.26))
     hand.position.y = 1.099 + 0.007 * breath + 0.017 * look
     hand.rotation.y = 0.15 * sin(t * 1.23)
-    updateFace(t)
+    updateFace(t, moving, .24 * Math.sin(.84 * t), talking ? .48 + .12 * breath : .14 * look)
     sword.visible = age > 0.3
     sword.scale.setScalar(smoothstep(age, 0.3, 0.76))
     root.visible = !showRobe

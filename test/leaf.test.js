@@ -38,7 +38,7 @@ test('the compact and detailed leaves share a curved silhouette, foothold and dr
 function crowd() {
   const scene = new T.Scene(), rider = new T.Vector3()
   const uniforms = { weather: { value: new T.Vector4() }, rider: { value: rider } }
-  const visitors = makeVisitors(scene, uniforms, '', null)
+  const visitors = makeVisitors(scene, uniforms, '')
   return {
     ...visitors, rider,
     people: scene.children.find(child => child.geometry?.attributes.pose),

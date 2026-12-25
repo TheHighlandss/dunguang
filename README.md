@@ -1,6 +1,6 @@
 # 云游 · 凡人世界
 
-**[在线游玩](https://thehighlandss.github.io/dunguang/)** · 使用支持 WebGL 2 的浏览器。选择「黄枫谷」入谷后，移动鼠标环顾，用 WASD 自由走动，按 F 召剑或沿石径走出崖口御剑。
+**[在线游玩](https://thehighlandss.github.io/fanren-world/)** · 使用支持 WebGL 2 的浏览器。选择「黄枫谷」入谷后，移动鼠标环顾，用 WASD 自由走动，按 F 召剑或沿石径走出崖口御剑。
 
 资源加载完成后，点击场景名或用 ↑ ↓ 选择、回车确认。天星城、落云宗和韩立结婴(围观)暂未开放，选中后可预览各自的封面。按 Esc 恢复初始封面，点黄枫谷直接进入游戏。选景时游戏时间停在山门初始时刻，进入黄枫谷后才开始计时。按 R 仍然直接回到山门。
 
@@ -137,7 +137,7 @@
 
 ## 自动发布
 
-推送到 `main` 后，[GitHub Actions](https://github.com/TheHighlandss/dunguang/actions/workflows/pages.yml) 使用 Node.js 24 安装锁定的依赖、运行测试并从源码重新构建。工作流将整个 `dist/` 目录发布到 GitHub Pages，包括带内容哈希的引擎、游戏代码和独立资源。测试或构建失败时，线上保留上一次成功发布的版本。
+推送到 `main` 后，[GitHub Actions](https://github.com/TheHighlandss/fanren-world/actions/workflows/pages.yml) 使用 Node.js 24 安装锁定的依赖、运行测试并从源码重新构建。工作流将整个 `dist/` 目录发布到 GitHub Pages，包括带内容哈希的引擎、游戏代码和独立资源。测试或构建失败时，线上保留上一次成功发布的版本。
 
 可以在上述工作流页面选择 **Run workflow**，从 `main` 手动重新发布。线上地址保持不变。要同步仓库里的离线版，请在提交前运行 `npm run build` 并一并提交更新后的 `index.html`。
 
@@ -160,7 +160,7 @@
 
 `src/game.ts` 持有飞行、剧情与存档状态。Vue 3 和 Pinia 仅管理界面。画布与首屏加载面板留在 `src/index.html`，模块下载前就能显示进度和重试按钮。首帧就绪后，`SceneSelect.vue` 挂载场景选项并以低优先级加载另外三张封面。网页和离线版共用 `src/ui/` 里的 Vue 单文件组件。
 
-黄枫谷的选景插画为本项目生成。另三张封面使用《凡人修仙传》动画相关画面，保存在 `src/assets/`，游戏不向图片来源网站发起请求。
+黄枫谷的封面取自迎仙渡的游戏实景，隐藏界面后以 2560 × 1440 输出。另三张封面使用《凡人修仙传》动画相关画面，保存在 `src/assets/`，游戏不向图片来源网站发起请求。
 
 | 场景 | 封面素材 |
 | --- | --- |
@@ -187,7 +187,7 @@
 ### 人物、动作与换装
 
 - **模型与骨骼**。在 `src/character/rig.ts` 按 `BodyProfile` 将源模型骨名映射到 20 个动作关节，设置模型比例、朝向、脚底偏移和面部参数。人物以米为单位，Y 轴向上，朝向负 Z 轴。身体保留 GLB 原来的骨骼顺序，服装按统一顺序绑定。每个角色需要独立的骨骼实例。复用同一个 GLB 时，在装配前使用 Three.js 的 `SkeletonUtils.clone`。
-- **动作**。`src/character/motion.ts` 为每个人物复用一份动作帧。游戏循环先计算混合权重，再更新骨骼、发丝、衣摆、腰包和飞剑。主角继续使用程序化姿态和双腿逆向运动学。陈师姐共用面部参数和眨眼控制，保留独立的对话与离场动作。普通弟子仍走实例化渲染。
+- **动作**。`src/character/motion.ts` 为每个人物复用一份动作帧。游戏循环先计算混合权重，再更新骨骼、发丝、衣摆、腰包和飞剑。主角继续使用程序化姿态和双腿逆向运动学。主角和陈师姐各自使用独立头模，眨眼和微笑由形态键控制，眼球随视线转动。马师兄和普通弟子共用轻量头部网格，在实例批次内按角色绘制眉眼及眨眼动作。
 - **头发和衣摆**。`src/character/drape.ts` 用定长分段弹簧模拟发束、披帛、系带和两侧衣摆。挂点在角色局部坐标中采样，转向、侧飞和收势会影响摆动。袖口和鬓发跟随衣摆中段的轨迹。发束和系带共用一次绘制，由顶点着色器在各段之间插值。颈背和腰侧仅做简化避让，未模拟布料自碰撞。
 - **服装**。`src/character/wardrobe.ts` 按部位管理共用层和套装专属层。黄袍与青衫在初始装配时加载，换装时切换可见裁片和材质参数。存档继续使用原来的 `robe` 字段。兼容的外部蒙皮服装可以在初始装配时用 `rider.rig.importPart(mesh, boneNames)` 重映射，再用 `rider.wardrobe.add('mantle', part, 'gift')` 替换青衫的披肩。服装须按同一体型、坐标系和绑定姿势制作，每个顶点最多四个骨骼权重。身材差异和穿模仍需在建模时处理。
 - **青衫下摆**。`src/assets/qingyi.glb` 来自 Blender 4.5，`Qingyi` 网格随腰部挂点运动。重新导出时保留法线、顶点色和原始 UV。内层、夹层和外袍的 U 分别为 0–1、2–3、4–5，glTF 的 V 从腰部的 0 增至衣摆的 1。`gift.ts` 根据 UV 和两侧的弹簧轨迹计算衣摆形变与银线绣边。
@@ -201,7 +201,7 @@
 | --- | --- |
 | [core/](src/core/) | `input.ts` 合并键盘和触控输入，`clock.ts` 管理帧步长与动态分辨率，`channel.ts` 连接游戏和界面，`progress.ts` 管理存档。资源加载、分块、释放和监控分别在 `assets.ts`、`chunks.ts`、`dispose.ts` 和 `performance.ts`。 |
 | [flight/](src/flight/) | `launch.ts` 计算助跑和跃崖召剑轨迹，`flight.ts` 处理航向、悬停、冲刺和碰撞，`cruise.ts` 处理双击巡航，`navigation.ts` 选择落点并计算高度提示。 |
-| [character/](src/character/) | `rider.ts` 组装主角和飞剑，`portraits.ts` 处理面部曲面与贴图，`pose.ts` 根据脚踝落点反算膝盖位置，`robes.ts` 绑定衣袍，`drape.ts` 用分段弹簧模拟头发、系带和衣摆。骨骼、动作和换装见上节。 |
+| [character/](src/character/) | `rider.ts` 组装主角和飞剑，`portraits.ts` 控制头模、眼球和表情，`pose.ts` 根据脚踝落点反算膝盖位置，`robes.ts` 绑定衣袍，`drape.ts` 用分段弹簧模拟头发、系带和衣摆。骨骼、动作和换装见上节。 |
 | [world/](src/world/) | `scenery.ts` 组装场景，绘制天光、山岩和湖面倒影。`valley.ts` 定义地形、坐标和碰撞高度，`courtyard.ts` 处理平台起降、步行碰撞与地面镜头，`halls.ts` 和 `landmarks.ts` 生成楼阁、药园、索桥和匾额，`palace.ts` 构建主殿及院落。`peaks.ts` 定义三峰与悬桥的通行区域，`peak-buildings.ts` 构建三峰建筑和桥体。 |
 | [world/vegetation/](src/world/vegetation/) | `forest.ts` 生成林木和落枫，`meadow.ts` 生成渡口草地与花坪，`ancient-tree.ts` 生成听风坪古树，`blossom.ts` 处理百药园的花蝶动画。 |
 | [world/environment/](src/world/environment/) | `almanac.ts` 管理时景与传讯日程，`drift.ts` 绘制近身云雾和雨丝，`highlands.ts` 绘制云海与瀑布，`soundscape.ts` 合成声音。 |
@@ -217,7 +217,9 @@
 
 黄枫谷采用自定布局。山间殿宇和药园的细节参考原著[第 147 章《谷内详情》](https://doosho.com/cn/736/2/147)和[第 151 章《百药园》](https://doosho.com/cn/736/2/151)，秋枫、峰林和殿前石阶的配色与层次参考[动画第十集的场景截图](https://www.bilibili.com/opus/698579969864892433)。建筑由程序生成。黄枫主殿的院落与室内陈设参考所提供的动画片段，开放底层正厅，楼上和角楼仅作外景。
 
-主角使用 [Grab3D 的 Man Base Mesh 骨骼版](https://grab3d.com/models/characters/man-base-character/)（CC0）。运行时沿用 `src/assets/traveler.glb` 中的手、颈部和骨骼。人物造型参考项目方提供的服饰截图和封面，`src/assets/portraits.jpg` 为 ImageGen 生成的脸部贴图，青衣下摆使用独立的 Blender 模型，头部、其余服装、发饰和飞剑在运行时建模。姿态设计参考[公开御剑片段](https://www.bilibili.com/video/BV1n73dzBEbV/)中屈膝、转肩和伸臂调节平衡的动作。项目没有嵌入片段中的画面、模型或音频。头发在后颈和肩背做了简化避让，衣摆与系带未模拟完整的布料碰撞，极端转向时可能交叠。
+主角和陈师姐的头模 [faces.glb](src/assets/faces.glb) 基于 [MPFB 人体基模](https://github.com/makehumancommunity/mpfb2/tree/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data) 和 Mika Suominen 的 [Faceunits 01](https://static.makehumancommunity.org/assets/assetpacks/faceunits01.html)（[CC0](https://static.makehumancommunity.org/mpfb/faq/use_in_closed_source.html)）调整脸型、眉毛和眼睑。皮肤与唇色使用顶点色，眼球与角膜高光由着色器绘制，不依赖人脸图片。
+
+主角使用 [Grab3D 的 Man Base Mesh 骨骼版](https://grab3d.com/models/characters/man-base-character/)（CC0）。运行时沿用 `src/assets/traveler.glb` 中的手、颈部和骨骼。人物造型参考项目方提供的服饰截图和封面。青衣下摆使用独立的 Blender 模型，其余服装、发饰和飞剑在运行时建模。姿态设计参考[公开御剑片段](https://www.bilibili.com/video/BV1n73dzBEbV/)中屈膝、转肩和伸臂调节平衡的动作。项目没有嵌入片段中的画面、模型或音频。头发在后颈和肩背做了简化避让，衣摆与系带未模拟完整的布料碰撞，极端转向时可能交叠。
 
 `src/assets/grove.glb` 由 [EZ-Tree 1.1.0](https://github.com/dgreenheck/ez-tree) 的 Ash Medium、Oak Medium、Pine Medium 和 Pine Small 预设及纹理离线生成。模型调整了枝叶密度并在顶点属性 `_EXPOSURE` 中保存树冠受光。每种树有树干与枝叶两个子网格，树高归一化为 1。近景按屏幕占比选择最多 48 棵树做实例化绘制，远景使用加载时从同一批模型渲染的四角度图集。MIT 许可见 [EZ-Tree-LICENSE.txt](src/assets/EZ-Tree-LICENSE.txt)。
 

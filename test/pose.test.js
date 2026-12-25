@@ -4,7 +4,8 @@ import { readFile } from 'node:fs/promises'
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
-import { traveler } from '../src/character/rig.ts'
+import { chenPortrait, traveler } from '../src/character/rig.ts'
+import { makeFace, portraitMesh } from '../src/character/portraits.ts'
 import { CharacterMotion } from '../src/character/motion.ts'
 import { makeGuide } from '../src/character/drape.ts'
 import { sampleSection } from '../src/character/section.ts'
@@ -14,6 +15,72 @@ import { Flight } from '../src/flight/flight.ts'
 import { herbs } from '../src/world/valley.ts'
 import { makeRider } from '../src/character/rider.ts'
 import { flyingSword, makeTrails } from '../src/character/sword.ts'
+
+const facesData = await readFile(new URL('../src/assets/faces.glb', import.meta.url))
+const { scene: heads, parser } = await new GLTFLoader().parseAsync(facesData.buffer.slice(
+  facesData.byteOffset, facesData.byteOffset + facesData.byteLength), '')
+const heroHead = portraitMesh(heads, 'Traveler')
+const chenHead = portraitMesh(heads, 'Chen')
+
+test('the two heads have different sculpting and pigment without face images', () => {
+  assert.equal(parser.json.images?.length ?? 0, 0)
+  assert.equal(parser.json.textures?.length ?? 0, 0)
+  for (const key of ['position', 'color']) {
+    assert.notDeepEqual(heroHead.geometry.attributes[key].array, chenHead.geometry.attributes[key].array)
+  }
+})
+
+test('both portraits blink over the eyeballs and lift the mouth corners independently of other instances', () => {
+  for (const [source, profile] of [[heroHead, traveler.portrait], [chenHead, chenPortrait]]) {
+    const { face, updateFace } = makeFace(source, new T.Vector4(), profile)
+    const other = makeFace(source, new T.Vector4(), profile).face
+    const skin = face.getObjectByName(source.name)
+    const { Blink, Smile } = skin.morphTargetDictionary
+    const weights = skin.morphTargetInfluences
+    const eyes = ['LeftEye', 'RightEye'].map(name => face.getObjectByName(name))
+    assert.ok(eyes[0].position.x * eyes[1].position.x < 0)
+    // Trace through the pupil to verify the animated lids actually cover each eye.
+    function visibleAtPupils() {
+      face.updateMatrixWorld(true)
+      return eyes.map(eye => {
+        const origin = face.localToWorld(eye.position.clone().setZ(.25))
+        return new T.Raycaster(origin, new T.Vector3(0, 0, 1)).intersectObject(face)[0]?.object.name
+      })
+    }
+    assert.deepEqual(visibleAtPupils(), ['LeftEye', 'RightEye'])
+    for (let frame = 0; frame < profile.blink.period * 60 && weights[Blink] < 1; frame++) updateFace(frame / 60)
+    assert.equal(weights[Blink], 1)
+    assert.deepEqual(visibleAtPupils(), [source.name, source.name])
+    assert.equal(other.getObjectByName(source.name).morphTargetInfluences[Blink], 0)
+    assert.equal(other.getObjectByName('LeftEye').rotation.y, 0)
+    updateFace(0, 0, 0, .7)
+    assert.equal(weights[Blink], 0)
+    assert.equal(weights[Smile], .7)
+    assert.deepEqual(visibleAtPupils(), ['LeftEye', 'RightEye'])
+    const position = skin.geometry.attributes.position, v = new T.Vector3()
+    const lift = [0, 0]
+    for (let i = 0; i < position.count; i++) {
+      const { x, y, z } = v.fromBufferAttribute(position, i)
+      if (Math.abs(x) < .018 || Math.abs(x) > .04 || y < -.08 || y > -.055 || z < .08) continue
+      const side = x < 0 ? 0 : 1
+      lift[side] = Math.max(lift[side], skin.getVertexPosition(i, v).y - y)
+    }
+    assert.ok(lift.every(d => d > .002))
+    assert.deepEqual(other.getObjectByName(source.name).morphTargetInfluences, [0, 0])
+    assert.deepEqual(source.morphTargetInfluences, [0, 0])
+  }
+})
+
+test('invalid portraits are rejected before animation', () => {
+  const missing = /人物模型缺少头部或表情数据 Traveler/
+  assert.throws(() => portraitMesh(new T.Group(), 'Traveler'), missing)
+  for (const key of ['normal', 'color', 'Blink', 'Smile']) {
+    const bad = heroHead.clone()
+    if (key in bad.morphTargetDictionary) delete bad.morphTargetDictionary[key]
+    else bad.geometry = bad.geometry.clone().deleteAttribute(key)
+    assert.throws(() => portraitMesh(bad, 'Traveler'), missing)
+  }
+})
 
 async function loadPerson() {
   const data = await readFile(new URL('../src/assets/traveler.glb', import.meta.url))
@@ -123,7 +190,7 @@ test('acceleration, casting and early braking are distinct and keep the feet pla
 })
 
 test('the gifted robe switches the sleeves, skirts and trailing silk without rebuilding the rig', async () => {
-  const rider = makeRider(await loadPerson(), new T.Texture(), new T.Vector4())
+  const rider = makeRider(await loadPerson(), heroHead, new T.Vector4())
   const cloth = []
   let ribbons
   rider.root.traverse(({ material }) => {
@@ -141,7 +208,7 @@ test('the gifted robe switches the sleeves, skirts and trailing silk without reb
 })
 
 test('switching to a leaf reuses the player rig and shows one flying implement at a time', async () => {
-  const rider = makeRider(await loadPerson(), new T.Texture(), new T.Vector4())
+  const rider = makeRider(await loadPerson(), heroHead, new T.Vector4())
   const leaf = rider.blade.getObjectByName('qingye')
   const steel = rider.blade.children.find(child => child !== leaf.parent)
   assert.ok(steel.visible && !leaf.parent.visible)
@@ -169,7 +236,7 @@ test('the authored silk replaces only the disciple skirt and keeps its three UV 
   }
   assert.deepEqual(tiles, new Set([0, 1, 2]))
   const environment = new T.Texture()
-  const rider = makeRider(await loadPerson(), new T.Texture(), new T.Vector4(), { ...traveler, skirt, environment })
+  const rider = makeRider(await loadPerson(), heroHead, new T.Vector4(), { ...traveler, skirt, environment })
   const silk = rider.root.getObjectByName('qingyi-silk')
   const disciple = rider.rig.body.children.filter(node => node.name === 'skirt')
   assert.equal(disciple.length, 3)
@@ -200,7 +267,7 @@ test('the forged sword keeps the draw anchor and batches its fixed parts by mate
 })
 
 test('the disciple cut swaps as a set while the side locks stay attached through a dash', async () => {
-  const rider = makeRider(await loadPerson(), new T.Texture(), new T.Vector4())
+  const rider = makeRider(await loadPerson(), heroHead, new T.Vector4())
   const { body, skeleton } = rider.rig
   const locks = body.getObjectByName('sidelocks')
   const clasp = body.getObjectByName('clasp')
@@ -230,7 +297,7 @@ test('the disciple cut swaps as a set while the side locks stay attached through
 })
 
 test('the gift equips the comb, belt and fitted gloves without replacing the pouch or the hands', async () => {
-  const rider = makeRider(await loadPerson(), new T.Texture(), new T.Vector4())
+  const rider = makeRider(await loadPerson(), heroHead, new T.Vector4())
   const { root, rig, pouch } = rider
   const gloves = root.getObjectByName('fingerless-gloves')
   const comb = root.getObjectByName('hairpin')
@@ -275,7 +342,7 @@ test('tailored sections stay between the fitted rings, even at a tight fold', ()
 
 test('the pouch and fittings share local material batches through outfit swaps', async () => {
   const environment = new T.Texture()
-  const rider = makeRider(await loadPerson(), new T.Texture(), new T.Vector4(), { ...traveler, environment })
+  const rider = makeRider(await loadPerson(), heroHead, new T.Vector4(), { ...traveler, environment })
   const batches = node => node.children.filter(part => part.material.isMeshStandardMaterial)
   const pouch = batches(rider.pouch)
   const buckle = batches(rider.root.getObjectByName('jade-buckle'))
@@ -293,7 +360,7 @@ test('the pouch and fittings share local material batches through outfit swaps',
 
 test('the sword draws from the moving pouch, clears the body and lands level under the boots', async () => {
   const person = await loadPerson()
-  const rider = makeRider(person)
+  const rider = makeRider(person, heroHead, new T.Vector4())
   const { root, blade, pouch } = rider
   const wrist = person.getObjectByName('LeftHand')
   const mouth = new T.Vector3()
@@ -372,7 +439,7 @@ test('cloth keeps its length, carries momentum through a stop, and settles acros
 })
 
 test('moving hair and scarf keep their fitted lengths through turns, stops and outfit changes', async () => {
-  const rider = makeRider(await loadPerson(), new T.Texture(), new T.Vector4())
+  const rider = makeRider(await loadPerson(), heroHead, new T.Vector4())
   const mesh = rider.root.getObjectByName('hair-and-ribbons')
   const points = mesh.material.uniforms.paths.value
   const { position, profile } = mesh.geometry.attributes
@@ -439,7 +506,7 @@ test('a sideways glide sweeps the cloth against travel and resetting clears the 
 
 test('the same blade returns to the belt and emerges from the pouch after walking', async () => {
   const person = await loadPerson()
-  const rider = makeRider(person)
+  const rider = makeRider(person, heroHead, new T.Vector4())
   const { root, pouch, blade } = rider
   const f = new Flight()
   f.position.set(herbs.x, 32, herbs.z)
@@ -491,7 +558,7 @@ test('renamed and reordered GLB bones play the same pose without sharing a wardr
   const source = await loadPerson()
   const original = source.getObjectByProperty('isSkinnedMesh', true)
   const count = original.geometry.index.count
-  const a = makeRider(clone(source))
+  const a = makeRider(clone(source), heroHead, new T.Vector4())
   assert.equal(original.geometry.index.count, count)
   assert.ok(a.rig.body.getObjectByProperty('isSkinnedMesh', true).geometry.index.count < count)
   const other = clone(source)
@@ -500,7 +567,7 @@ test('renamed and reordered GLB bones play the same pose without sharing a wardr
     other.getObjectByName(name).name = names[key] = 'alternate_' + name
   }
   reverseSkin(other.getObjectByProperty('isSkinnedMesh', true))
-  const b = makeRider(other, null, null, { ...traveler, bones: names })
+  const b = makeRider(other, heroHead, new T.Vector4(), { ...traveler, bones: names })
   a.setRobe(true)
   assert.equal(b.wardrobe.outfit, 'disciple')
   assert.equal(b.wardrobe.scarf.value, 0)
@@ -532,7 +599,7 @@ test('incompatible skeletons identify missing, duplicate and misplaced joints be
 })
 
 test('a custom mantle remaps exported bone indices and replaces just the shoulder layer', async () => {
-  const rider = makeRider(await loadPerson())
+  const rider = makeRider(await loadPerson(), heroHead, new T.Vector4())
   const { rig, wardrobe } = rider
   const base = rider.root.getObjectByName('mantle')
   const sleeve = rider.root.getObjectByName('sleeves')
@@ -596,7 +663,7 @@ test('a different length sword uses its own grip when the blade emerges', async 
       return flyingSword.build(inner)
     },
   }
-  const actor = makeRider(await loadPerson(), null, null, traveler, weapon)
+  const actor = makeRider(await loadPerson(), heroHead, new T.Vector4(), traveler, weapon)
   const flight = new Flight()
   flight.startOnCliff()
   flight.launch.advance(1.43, 1, flight.position)

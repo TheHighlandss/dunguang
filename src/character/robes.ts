@@ -15,7 +15,7 @@ const { sin, cos } = Math
 const { lerp, smoothstep } = T.MathUtils
 const trim = 0xb1a277
 
-export function dress(rig: Rig, portraits: T.Texture, weather: T.Vector4, skirt?: T.BufferGeometry, environment?: T.Texture) {
+export function dress(rig: Rig, headMesh: T.Mesh, weather: T.Vector4, skirt?: T.BufferGeometry, environment?: T.Texture) {
   const { body, joints } = rig
   const wardrobe = new Wardrobe()
   const waist = new T.Group(),
@@ -29,8 +29,7 @@ export function dress(rig: Rig, portraits: T.Texture, weather: T.Vector4, skirt?
     wardrobe.add('skirt', silk, 'gift')
   }
   const materials = new Map<number | string, T.Material>()
-  const { face, updateFace } = makeFace(portraits, weather, rig.portrait)
-  head.add(face)
+  const { face, updateFace } = makeFace(headMesh, weather, rig.portrait)
   function brocade(color: Dye | number, hem: number, flow: number) {
     const id = [color, hem, flow].join(':')
     if (materials.has(id)) return materials.get(id)!
@@ -670,14 +669,15 @@ export function dress(rig: Rig, portraits: T.Texture, weather: T.Vector4, skirt?
     const front = Math.max(0, cos(a))
     const temple = smoothstep(front, 0.49, 0.841)
     const nape = smoothstep(-cos(a), 0, .73)
-    const line = 1.64 - .042 * nape + .122 * temple + .005 * sin(4 * a) ** 2 + .001 * cos(29 * a)
+    const ear = 1 - smoothstep(Math.abs(cos(a) - .312), .048, .223)
+    const line = 1.65 + .058 * ear - .052 * nape + .112 * temple + .005 * sin(4 * a) ** 2 + .001 * cos(29 * a)
     const b = a + 0.21 * sin(a) * sin(v * Math.PI)
     const lift = sin(v * Math.PI / 2)
     const grooves = 0.012 * sin(23 * a + 1.5 * lift) + 0.007 * sin(39 * a - v * 3)
     const sides = smoothstep(front, 0.39, 0.7) * (1 - smoothstep(front, 0.79, 0.99))
     const r = cos(v * Math.PI / 2) * (1.045 + 0.079 * sin(v * Math.PI) + grooves - 0.22 * (1 - v) ** 21)
     position.setXYZ(i,
-      -0.006 + 0.101 * r * sin(b),
+      -0.006 + 0.095 * r * sin(b),
       lerp(line, 1.85, lift) + 0.125 * grooves * sin(v * Math.PI),
       0.003 + 0.039 * lift - (0.131 + 0.021 * front - 0.014 * front ** 8 + 0.034 * sides) * r * cos(b)
     )
@@ -727,11 +727,6 @@ export function dress(rig: Rig, portraits: T.Texture, weather: T.Vector4, skirt?
     oval(head, -0.006, 1.847 + j * 0.008, 0.061, 0.043, 0.006, 0.046, j === 1 ? 0x534237 : silver)
   const fringe = new T.Group()
   for (const s of [-1, 1]) {
-    const ear = s * 0.089 - 0.006
-    oval(head, ear, 1.672, -0.051, 0.013, 0.026, 0.014, 0xce9073)
-    oval(head, ear, 1.675, -0.062, 0.008, 0.018, 0.005, 0xa86a50)
-    pipe(head, [[ear, 1.663, -0.066], [ear - s * 0.003, 1.68, -0.068],
-      [ear + s * 0.002, 1.691, -0.063], [ear + s * 0.01, 1.682, -0.058]], 0.003, 0xd49878)
     pipe(head, [[-0.006, 1.89, 0.06], [0.028 * s - 0.006, 1.88, 0.06],
       [0.041 * s - 0.006, 1.859, 0.06]], 0.003, silver)
     // A few loose strands break away at the temples, independently of the
@@ -759,7 +754,6 @@ export function dress(rig: Rig, portraits: T.Texture, weather: T.Vector4, skirt?
   // The bun, comb and hairline are rigid. Batch by material instead of drawing each strand.
   const pieces = new Map<T.Material, T.BufferGeometry[]>()
   for (const mesh of head.children as T.Mesh<T.BufferGeometry, T.Material>[]) {
-    if (mesh === face) continue
     if (!pieces.has(mesh.material)) pieces.set(mesh.material, [])
     mesh.updateMatrix()
     pieces.get(mesh.material)!.push(mesh.geometry.clone().applyMatrix4(mesh.matrix))
@@ -794,7 +788,7 @@ export function dress(rig: Rig, portraits: T.Texture, weather: T.Vector4, skirt?
 
   function garments(motion: CharacterMotion) {
     const { time: t, wind: speed, bank, clothWind, lift, brake, dt, reset } = motion
-    updateFace(t)
+    updateFace(t, motion.dash + speed * .28, bank)
     bangs.rotation.x = -0.044 * speed - 0.03 * motion.dash + 0.018 * sin(t * 2.17)
     bangs.rotation.z = -0.05 * bank + 0.018 * sin(fabric.clock.value)
     pouch.rotation.x = -0.055 - 0.36 * speed + 0.049 * sin(t * 3.4)

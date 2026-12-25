@@ -4,7 +4,8 @@ import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
 import traveler from '../assets/traveler.glb?url'
 import qingyi from '../assets/qingyi.glb?url'
 import grove from '../assets/grove.glb?url'
-import portraitAtlas from '../assets/portraits.jpg'
+import heads from '../assets/faces.glb?url'
+import { portraitMesh } from '../character/portraits.ts'
 import rock from '../assets/rock_face_03_diff_1k.jpg'
 import normal from '../assets/rock_face_03_nor_gl_1k.jpg'
 import sky from '../assets/kloofendal_48d_partly_cloudy_puresky_2k.hdr?url'
@@ -49,7 +50,7 @@ interface LoadingScreen {
 
 export async function loadValleyAssets(loading: LoadingScreen) {
   const [hero, silk, trees, faces, diffuse, normalMap, hdr] = await readAssets(
-    [traveler, qingyi, grove, portraitAtlas, rock, normal, sky],
+    [traveler, qingyi, grove, heads, rock, normal, sky],
     loading.download
   )
   await loading.stage(88, '正在载入人物与林木')
@@ -58,7 +59,7 @@ export async function loadValleyAssets(loading: LoadingScreen) {
     gltf.parseAsync(hero, ''),
     gltf.parseAsync(silk, ''),
     gltf.parseAsync(trees, ''),
-    jpeg(faces),
+    gltf.parseAsync(faces, ''),
     jpeg(diffuse),
     jpeg(normalMap),
   ])
@@ -76,7 +77,8 @@ export async function loadValleyAssets(loading: LoadingScreen) {
   skyMap.wrapS = T.RepeatWrapping
   skyMap.magFilter = skyMap.minFilter = T.LinearFilter
   skyMap.needsUpdate = true
-  return { person: person.scene, skirt: skirt.geometry as T.BufferGeometry, trees: forest.scene, portraits, stone, crevices, skyMap }
+  return { person: person.scene, skirt: skirt.geometry as T.BufferGeometry, trees: forest.scene, stone, crevices, skyMap,
+    heroHead: portraitMesh(portraits.scene, 'Traveler'), chenHead: portraitMesh(portraits.scene, 'Chen') }
 }
 
 export type ValleyAssets = Awaited<ReturnType<typeof loadValleyAssets>>

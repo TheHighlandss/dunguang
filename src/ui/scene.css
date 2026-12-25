@@ -399,7 +399,7 @@
 
 @media (orientation: portrait) {
   #opening { --column: min(82vw, 47vh); --row: clamp(44px, 7vh, 82px) }
-  .entry-art { bottom: 35%; background-position: 71% center }
+  .entry-art { bottom: 35%; background-position: 76% center }
   .scene-gallery { bottom: 35%; overflow: hidden }
   .scene-gallery img { width: 100%; object-position: 50% center }
   .scene-gallery img.city, .scene-gallery img.clouds {
@@ -417,6 +417,10 @@
   #opening::before { background: linear-gradient(180deg, #0a1b2466, transparent 28%, #0c232c22 42%, #0c232c 64%) }
   #entryPanel { inset: 0; width: auto }
   .entry-title { position: absolute; top: 7%; left: 6%; font-size: min(21vw, 12vh); filter: drop-shadow(0 2px 9px #071928aa) }
+  #entryPanel:not(:has(.scene-inscription)) .entry-title {
+    top: max(4.8%, env(safe-area-inset-top));
+    font-size: min(19vw, 9.2vh);
+  }
   #loading, .scene-select { position: absolute; width: var(--column); left: calc((100% - var(--column)) / 2); margin: 0 }
   #loading { bottom: 22% }
   .scene-select { bottom: max(2.6vh, env(safe-area-inset-bottom)) }

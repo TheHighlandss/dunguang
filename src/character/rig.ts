@@ -16,14 +16,15 @@ export type JointName = keyof typeof travelerBones
 const jointNames = Object.keys(travelerBones) as JointName[]
 
 export interface Portrait {
-  cell: number
+  eye: { x: number, y: number, z: number }
   position: [number, number, number]
   scale: [number, number, number]
   blink: { period: number, offset: number, duration: number }
 }
 
 export const chenPortrait: Portrait = {
-  cell: 0, position: [0, 0, 0], scale: [1, 1, 1],
+  eye: { x: .0328, y: .00468, z: .0881 },
+  position: [0, .112, .011], scale: [.905, .9, .905],
   blink: { period: 4.28, offset: 2.7, duration: 0.107 },
 }
 
@@ -43,7 +44,8 @@ export const traveler: BodyProfile = {
   scale: 1,
   headCut: 1.568,
   portrait: {
-    cell: 1, position: [-0.006, 1.566, -0.045], scale: [1.125, 1.108, 1.095],
+    eye: { x: .0328, y: .00468, z: .0881 },
+    position: [-.006, 1.69, -.019], scale: [.985, .987, .987],
     blink: { period: 4.56, offset: 2.05, duration: 0.114 },
   },
 }

@@ -8,7 +8,7 @@ import { dress } from './robes.ts'
 import * as T from 'three'
 
 export function makeRider(
-  person: T.Object3D, portraits: T.Texture, weather: T.Vector4,
+  person: T.Object3D, headMesh: T.Mesh, weather: T.Vector4,
   profile: BodyProfile & { skirt?: T.BufferGeometry, environment?: T.Texture } = traveler,
   weapon = flyingSword
 ) {
@@ -16,7 +16,7 @@ export function makeRider(
     body = new T.Group()
   root.add(body)
   const rig = fitRig(body, person, profile)
-  const { garments, pouch, wardrobe } = dress(rig, portraits, weather, profile.skirt, profile.environment)
+  const { garments, pouch, wardrobe } = dress(rig, headMesh, weather, profile.skirt, profile.environment)
   const spark = new T.Mesh(
     new T.PlaneGeometry(0.8, 0.8),
     new T.ShaderMaterial({

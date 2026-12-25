@@ -65,16 +65,16 @@ const assets = await loadValleyAssets(valleyLoad).catch((error) => {
 })
 await valleyLoad.stage(92, '正在构建山谷')
 const world = makeWorld(scene, player, heading, renderer, assets)
-const { person, portraits } = assets
+const { person, heroHead, chenHead } = assets
 const tales = new Tales(world.residents, loadTales())
 if (tales.found.has('orchid')) world.flower(-10)
 const omens = makeOmens(scene, tales)
-const rider = makeRider(person, portraits, world.weather, { ...traveler, skirt: assets.skirt, environment: assets.skyMap }),
+const rider = makeRider(person, heroHead, world.weather, { ...traveler, skirt: assets.skirt, environment: assets.skyMap }),
   trails = makeTrails(scene),
   spray = makeSpray(scene)
 scene.add(rider.root)
 rider.setRobe(tales.robe)
-const chen = tales.robe ? null : makeChen(scene, portraits, tales.chen.point, world.weather)
+const chen = tales.robe ? null : makeChen(scene, chenHead, tales.chen.point, world.weather)
 const news = makeBulletins()
 const movement = new MovementInput()
 const { keys, touch, cruise } = movement
@@ -1057,7 +1057,7 @@ await world.prepare(camera)
 renderer.info.autoReset = false
 await valleyLoad.stage(99, '正在绘制山门')
 draw(0)
-let animation = 0
+let animation = 0, lastGesture = 0
 phase = 'selecting'
 await valleyLoad.finish()
 emit({ type: 'sceneSelect', open: true })
@@ -1074,7 +1074,9 @@ function loop(now: number) {
       const sample = monitor.sample(now, performance.now() - start, renderer.info, clock.quality, world.stats, world.visitors)
       if (sample) emit({ type: 'performance', sample })
     }
-  } else if (chen && talking === tales.chen) {
+  } else if (talking && !document.hidden && now - lastGesture >= 1000 / 30) {
+    // Character gestures use real time while the valley and ferry stay paused.
+    lastGesture = now
     draw(0)
   }
   animation = requestAnimationFrame(loop)
