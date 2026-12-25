@@ -8,6 +8,7 @@ import { cloudBanks, cloudField } from './environment/clouds.ts'
 import { paintedSilk } from '../ferry/airship.ts'
 import { makeMeadow } from './vegetation/meadow.ts'
 import { makeAncientTree } from './vegetation/ancient-tree.ts'
+import { makeHorizon } from './environment/horizon.ts'
 import { makeHighlands } from './environment/highlands.ts'
 import { abode, eastPeak, makeSkyCrags } from './sky-crags.ts'
 import { makeRetreats } from './retreats.ts'
@@ -259,6 +260,9 @@ uniform vec2 field, marker;
 varying float hollow;
 uniform sampler2D stone;
 uniform sampler2D canopy;
+#ifdef OUTER_RANGE
+varying vec2 soil;
+#endif
 uniform sampler2D crevices;
 uniform sampler2D fractures;
 varying vec3 norm;
@@ -369,7 +373,22 @@ void main(){
   direct*=1.-snow*.32;
   vec3 herbs=mix(vec3(.22,.307,.087),vec3(.46,.45,.193),mottling);
   albedo=mix(albedo,herbs*(.5+1.06*detail.g+.27*mottling),max(0.,hollow));
-  float shade=texture2D(canopy,vec2(p.x,basinZ-p.z)/width+.5).r;
+  #ifdef OUTER_RANGE
+    float seams=sin(p.y*.28+strata*4.+p.x*.018);
+    albedo*=mix(vec3(1.),vec3(1.39+.17*seams,.82+.08*seams,.63),smoothstep(1340.,1640.,-p.x));
+    vec3 ochre=mix(vec3(.47,.29,.12),vec3(.96,.74,.34),mottling);
+    albedo=mix(albedo,ochre*(.42+.97*stoneColor.g),soil.x);
+    albedo=mix(albedo,vec3(.32,.24,.17)*(.65+stoneColor.r),soil.y);
+    float terraces=abs(p.x-82.+22.*sin(p.z*.021))+p.z*.31+13.*mottling;
+    float fields=(1.-smoothstep(171.,211.,abs(p.x-82.)))*smoothstep(577.,623.,p.z)*(1.-smoothstep(814.,890.,p.z));
+    float crop=smoothstep(.33,.66,mottling+.19*sin(.29*floor(terraces*.066)));
+    vec3 rice=mix(vec3(.39,.48,.14),vec3(.81,.61,.2),crop)*(.65+.35*smoothstep(.0,.16,fract(terraces*.066)));
+    albedo=mix(albedo,rice*(.58+stoneColor.g),fields*smoothstep(.65,.89,n.y));
+    direct+=.22*soil.x+.11*soil.y+.12*fields;
+    float shade=0.;
+  #else
+    float shade=texture2D(canopy,vec2(p.x,basinZ-p.z)/width+.5).r;
+  #endif
   direct*=1.-shade*.88;
   albedo*=1.-shade*.47;
   float ao=mix(.65,1.,n.y)*(.74+.26*shadow);
@@ -623,6 +642,15 @@ export type WorldUniforms = {
   canopy?: T.IUniform<T.Texture>
 }
 
+// The lowest corner of the frustum must reach lake level. Include camera
+// roll and keep the conservative path for off-centre dialogue cameras.
+export function canSeeLake(camera: T.PerspectiveCamera) {
+  if (camera.view?.enabled) return true
+  const m = camera.matrixWorld.elements, projection = camera.projectionMatrix.elements
+  const slope = -m[9] - Math.abs(m[1] / projection[0]) - Math.abs(m[5] / projection[5])
+  return camera.position.y + Math.min(0, slope) * camera.far <= 0
+}
+
 export function makeWorld(
   scene: T.Scene, player: T.Vector3, heading: T.Vector3, renderer: T.WebGLRenderer,
   { trees, portraits, stone, crevices, skyMap }: ValleyAssets
@@ -704,6 +732,7 @@ export function makeWorld(
     fog.density = 0.00235 + 0.001 * x + 0.0014 * w
   }
   const forest = plantForest(scene, uniforms, common, land, renderer, trees, chunks)
+  makeHorizon(scene, land, uniforms, common, rock, forest.distantGrove)
   makeClouds(scene, uniforms)
   // Lambert materials already receive the weather-dependent key and fill.
   // Apply the same air as the terrain after their own lighting and colour conversion.
@@ -809,7 +838,10 @@ export function makeWorld(
     hall.visible = camera.position.distanceToSquared(hall.position) < 830 ** 2
     garden.visible = camera.position.distanceToSquared(garden.position) < 830 ** 2
     if (garden.visible) showGardenEdge(camera)
-    const reflect = frame++ % (camera.position.y > 178 ? 4 : 2) === 0
+    // Reset the cadence so re-entering the lake view always gets a fresh mirror.
+    const lakeInView = canSeeLake(camera)
+    if (!lakeInView) frame = 0
+    const reflect = lakeInView && frame++ % (camera.position.y > 178 ? 4 : 2) === 0
     if (reflect) {
       cam.projectionMatrix.copy(camera.projectionMatrix)
       cam.position.copy(camera.position)
@@ -820,7 +852,7 @@ export function makeWorld(
       cam.updateMatrixWorld()
       uniforms.mirrorVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
     }
-    wildlife(player, time, speed, camera, reflect ? cam : null)
+    wildlife.update(player, time, speed, camera, reflect ? cam : null)
     const speaker = updateVisitors(time, listening, talking, camera, reflect ? cam : null)
     sail(time)
     sky.position.copy(camera.position)
@@ -891,7 +923,7 @@ export function makeWorld(
     mirror.dispose()
     forest.dispose()
   }
-  return { prepare, render, bloom, flower:retreats.flower, residents, weather, visitors, stats: chunks.stats, dispose, get startled() { return startled } }
+  return { prepare, render, bloom, callFireflies: wildlife.callFireflies, flower:retreats.flower, residents, weather, visitors, stats: chunks.stats, dispose, get startled() { return startled } }
 }
 
 // Reserve the denser, smoothly joined rock surface for the large stones at

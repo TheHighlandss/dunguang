@@ -2,7 +2,7 @@ import * as T from 'three'
 import { loadValleyAssets } from './core/assets.ts'
 import { makeWorld } from './world/scenery.ts'
 import { lecture, workshop, quarters } from './world/peaks.ts'
-import { wooded } from './world/ravine.ts'
+import { ravineBank, wooded } from './world/ravine.ts'
 import { herb, isRetreat, nursery, chess } from './world/sky-crags.ts'
 import {
   assembly,
@@ -19,12 +19,12 @@ import {
   cameraReach,
   bridgeDeck,
 } from './world/valley.ts'
-import { ferryLanding, ferryStop, legTime, stopTime, ferryPeriod } from './ferry/ferry.ts'
+import { noviceChest, ferryLanding, ferryStop, legTime, stopTime, ferryPeriod } from './ferry/ferry.ts'
 import { waitTime } from './ferry/voyage.ts'
 import { type Waypoint, abodeWaypoint, aboveCourt, gladeWaypoint, inGlade, landingSite, piers, waypoints } from './world/courtyard.ts'
 import { altitudeHint, bearing, facingPlace } from './flight/navigation.ts'
 import { Flight, cliffWarning, dashDuration, dashCooldown, dashSpeed } from './flight/flight.ts'
-import { MovementInput } from './core/input.ts'
+import { gameViewport, MovementInput } from './core/input.ts'
 import { FrameMonitor } from './core/performance.ts'
 import { disposeScene } from './core/dispose.ts'
 import { FrameClock } from './core/clock.ts'
@@ -80,8 +80,10 @@ const movement = new MovementInput()
 const { keys, touch, cruise } = movement
 const touchDevice = matchMedia('(pointer: coarse)')
 const portrait = matchMedia('(pointer: coarse) and (orientation: portrait)')
+let viewport = gameViewport(innerWidth, innerHeight, portrait.matches)
 let lookTouch: { id: number, x: number, y: number } | null = null
 let firstPerson = defaultFirstPerson, freeLook = false, weather: Weather = 'auto'
+let sensitivity = 100, invertY = false
 let arrivalUntil = 0
 let noticeUntil = 0, showRobeUntil = 0, giftNoticeUntil = 0
 const mouseLocked = () => document.pointerLockElement === sky
@@ -114,14 +116,37 @@ const sparks = new T.Points(
     blending: T.AdditiveBlending,
   })
 )
+// Keep particle seeds on the GPU. Only two wrapped travel distances and
+// the changing streak length cross the bus each frame.
+const airflow = { value: new T.Vector3() }
+sparks.material.onBeforeCompile = shader => {
+  shader.uniforms.airflow = airflow
+  shader.vertexShader = 'uniform vec3 airflow;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+    #include <begin_vertex>
+    transformed.z = -128. + mod(position.z + airflow.x, 134.);
+  `)
+}
 scene.add(sparks)
-const streaks = new T.BufferGeometry(),
-  streakPos = new T.BufferAttribute(new Float32Array(84 * 6), 3)
+const streaks = new T.BufferGeometry()
+const streakPos = new T.BufferAttribute(new Float32Array(84 * 6), 3)
+for (let i = 0; i < 84; i++) {
+  const a = points[i * 3], r = 2.3 + Math.abs(points[i * 3 + 1]) * 0.106
+  const x = r * Math.cos(a), y = r * Math.sin(a) + 1.2
+  streakPos.setXYZ(i * 2, x, y, i * 5.61 % 24)
+  streakPos.setXYZ(i * 2 + 1, x, y, i * 5.61 % 24)
+}
 streaks.setAttribute('position', streakPos)
 const windLines = new T.LineSegments(
   streaks,
   new T.LineBasicMaterial({ color: 0xbffaff, transparent: true, opacity: 0, blending: T.AdditiveBlending })
 )
+windLines.material.onBeforeCompile = shader => {
+  shader.uniforms.airflow = airflow
+  shader.vertexShader = 'uniform vec3 airflow;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+    #include <begin_vertex>
+    transformed.z = -19. + mod(position.z + airflow.y, 24.) - float(gl_VertexID % 2) * airflow.z;
+  `)
+}
 windLines.frustumCulled = false
 scene.add(windLines)
 
@@ -138,7 +163,12 @@ const channel = createGameChannel({
     clock.start(performance.now())
     animation = requestAnimationFrame(loop)
   },
-  pause, reset, switchView, toggleSound, toggleSword, ferry, dash,
+  pause, reset, switchView, toggleSound, toggleSword, changeMount, ferry, dash,
+  setLook(value, inverted) {
+    sensitivity = clamp(value, 50, 180)
+    invertY = inverted
+    settingsChanged()
+  },
   setWeather(value) {
     weather = value
     settingsChanged()
@@ -158,6 +188,19 @@ const channel = createGameChannel({
     if (touch.boost && !lookTouch) steerTouch(dx, dy)
   },
   interact() {
+    const action = !paused && localAction()
+    if (action === 'chest') {
+      changeMount()
+      notify('入门行装', hud.onLeaf ? '木匣里压着张小笺。叶尖朝前，莫把叶梗当剑柄握了。' : '青叶收回腰间，飞剑应声轻鸣。')
+      return
+    }
+    if (action === 'fireflies') {
+      world.callFireflies(time)
+      lastCall = time
+      if (!muted) audio?.chimes()
+      notify('一溪流萤', '星星点点的微光逆流而上，果树那头传来窸窣声。')
+      return
+    }
     const id = !paused && summitAction(flight, tales.found)
     if (!id) return openFolio()
     if (id === 'orchid') world.flower(time)
@@ -179,29 +222,34 @@ const clock = new FrameClock()
 let monitor: FrameMonitor | null = null
 const events = new AbortController()
 const { signal } = events
-// Rotation suspends the simulation independently of the pause menu and story pages.
-portrait.addEventListener('change', () => {
-  if (phase !== 'playing') return
-  release()
-  monitor?.reset()
-  clock.start(performance.now())
-  syncVolume()
-}, { signal })
 function resize() {
-  camera.aspect = innerWidth / innerHeight
-  renderer.setPixelRatio(clock.pixelRatio(innerWidth, innerHeight, devicePixelRatio))
-  renderer.setSize(innerWidth, innerHeight, false)
+  const next = gameViewport(innerWidth, innerHeight, portrait.matches)
+  const { width, height } = next
+  const ratio = clock.pixelRatio(width, height, devicePixelRatio)
+  if (phase !== 'loading' && viewport.rotated === portrait.matches && viewport.width === width &&
+      viewport.height === height && renderer.getPixelRatio() === ratio) return
+  if (viewport.rotated !== portrait.matches && phase === 'playing') {
+    release()
+    monitor?.reset()
+    clock.start(performance.now())
+  }
+  viewport = next
+  camera.aspect = width / height
+  renderer.setDrawingBufferSize(width, height, ratio)
   camera.updateProjectionMatrix()
   // Resizing clears the back buffer even while the simulation is stopped.
   if (phase === 'selecting') draw(0)
   if (paused) world.render(renderer, camera, time, flight.speed, weather, flight.visit?.phase === 'walking' && !flight.visit.onDeck, talking)
 }
 addEventListener('resize', resize, { signal })
+portrait.addEventListener('change', () => {
+  if (viewport.rotated !== portrait.matches) resize()
+}, { signal })
 resize()
 
 let audio: ReturnType<typeof makeSoundscape> | undefined, muted = true
 function settingsChanged() {
-  emit({ type: 'settings', weather, firstPerson, muted })
+  emit({ type: 'settings', weather, firstPerson, muted, sensitivity, invertY })
 }
 function toggleSound() {
   audio ??= makeSoundscape()
@@ -211,7 +259,7 @@ function toggleSound() {
   sound(622)
 }
 function syncVolume() {
-  audio?.volume(!muted && !paused && !portrait.matches)
+  audio?.volume(!muted && !paused)
 }
 function sound(f: number, rushing = false) {
   if (!muted) audio?.sword(f, rushing)
@@ -353,6 +401,30 @@ function beginSwordChange() {
   } else release(true)
   lookPitch = -0.082
 }
+let lastCall = -Infinity
+function localAction() {
+  const visit = flight.visit
+  if (visit?.phase !== 'walking') return
+  const { x, z } = visit.point
+  if (visit.onDeck && (x-noviceChest.x)**2 + (z-noviceChest.z)**2 < 3.85**2) return 'chest'
+  if (visit.court.site === ravineBank && Math.abs(x-26) < 4 && Math.abs(z) < 23 && time-lastCall > 19)
+    return 'fireflies'
+}
+function changeMount() {
+  if (flight.visit?.phase !== 'walking') {
+    hud.prompt = '落地后可更换飞行法器'
+    messageEnd = time + 1.8
+    return
+  }
+  hud.onLeaf = !hud.onLeaf
+  rider.useLeaf(hud.onLeaf)
+  clearTrail = true
+  hud.prompt = hud.onLeaf ? '青叶法器 · 踏叶御风' : '飞剑 · 御剑凌空'
+  messageEnd = time + 2
+  hud.command = hud.onLeaf ? '踏叶起飞' : '召剑起飞'
+  flush()
+  sound(hud.onLeaf ? 830 : 494)
+}
 function toggleSword() {
   if (paused) return
   if (flight.toggleSword()) {
@@ -361,7 +433,7 @@ function toggleSword() {
   } else if (!flight.visit || flight.visit.phase === 'walking') {
     const nearby = places.find(({ site }) => aboveCourt(site, player))
     let hint = '请降低高度，靠近可落地的场所'
-    if (flight.visit) hint = '请到露天处再召剑'
+    if (flight.visit) hint = '请到露天处再起飞'
     else if (flight.dashRemaining) hint = '请先收势，再落地'
     else if (nearby) {
       const advice = altitudeHint(player, nearby)
@@ -391,6 +463,7 @@ const controls = [
   'KeyS',
   'KeyD',
   'KeyF',
+  'KeyL',
   'KeyG',
   'KeyE',
   'KeyQ',
@@ -413,7 +486,7 @@ const controls = [
   'F3',
 ]
 addEventListener('keydown', (e) => {
-  if (phase !== 'playing' || portrait.matches) return
+  if (phase !== 'playing') return
   if (folio.isOpen) {
     if (e.ctrlKey || e.metaKey || e.altKey || e.code === 'Tab') return
     if ((e.code === 'Enter' || e.code === 'Space') && e.target instanceof HTMLElement && e.target.tagName === 'BUTTON') return
@@ -421,7 +494,9 @@ addEventListener('keydown', (e) => {
     if (!e.repeat) folio.key(e.code)
     return
   }
-  if (paused && e.target instanceof HTMLElement && e.target.id === 'weather' && !['Escape', 'KeyP'].includes(e.code)) return
+  if (paused && e.target instanceof HTMLElement && !['Escape', 'KeyP'].includes(e.code)) {
+    if (e.target.matches('select, input') || (e.target.matches('button') && e.code === 'Space')) return
+  }
   if (e.ctrlKey || e.metaKey || e.altKey || !controls.includes(e.code)) return
   e.preventDefault()
   if (e.repeat) return
@@ -442,6 +517,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyC' && flight.airborne) return flight.level()
   if (e.code === 'KeyG') return commands.ferry()
   if (e.code === 'KeyF') return commands.toggleSword()
+  if (e.code === 'KeyL') return commands.changeMount()
   if (e.code === 'KeyV' && flight.airborne) return commands.toggleScout()
   if (e.code === 'KeyH') {
     hud.hidden = !hud.hidden
@@ -484,6 +560,8 @@ document.addEventListener('pointerlockchange', () => {
   }
 }, { signal })
 function steerView(dx: number, dy: number) {
+  dx *= sensitivity / 100
+  dy *= sensitivity / (invertY ? -100 : 100)
   if (Math.abs(dx) + Math.abs(dy) > 1) showRobeUntil = 0
   if (flight.airborne) flight.aim(dx * 0.0038, -dy * 0.0031)
   else if (flight.visit?.phase === 'walking') {
@@ -492,15 +570,17 @@ function steerView(dx: number, dy: number) {
   }
 }
 function steerTouch(dx: number, dy: number) {
-  steerView(dx * 1.65, dy * 1.8)
+  const { x, y } = viewport.delta(dx, dy)
+  steerView(x * 1.65, y * 1.8)
 }
 document.addEventListener('mousemove', (e) => {
   if (freeLook && !paused && (mouseLocked() || e.target === sky)) steerView(e.movementX, e.movementY)
 }, { signal })
 sky.onpointerdown = (e) => {
-  if (phase !== 'playing' || paused || portrait.matches || mouseLocked()) return
+  if (phase !== 'playing' || paused || mouseLocked()) return
   if (e.pointerType === 'mouse') return captureMouse()
-  if (e.clientX >= innerWidth / 2) {
+  const point = viewport.point(e.clientX, e.clientY)
+  if (point.x >= viewport.width / 2) {
     if (lookTouch) return
     lookTouch = { id: e.pointerId, x: e.clientX, y: e.clientY }
     sky.setPointerCapture(e.pointerId)
@@ -508,15 +588,17 @@ sky.onpointerdown = (e) => {
   }
   if (touch.id !== null) return
   const pad = overlay.stickBounds()
-  const x = pad.left + pad.width / 2, y = pad.top + pad.height / 2
+  const center = viewport.point(pad.left + pad.width / 2, pad.top + pad.height / 2)
   // A press on the rim moves immediately. Elsewhere on the left, drag from the contact point.
-  const onPad = pad.width > 0 && Math.hypot(e.clientX - x, e.clientY - y) <= pad.width / 2 + 12
-  movement.startStick(e.pointerId, onPad ? x : e.clientX, onPad ? y : e.clientY, pad.width * 0.3 || 48)
+  const onPad = pad.width > 0 && Math.hypot(point.x - center.x, point.y - center.y) <= pad.width / 2 + 12
+  const origin = onPad ? center : point
+  movement.startStick(e.pointerId, origin.x, origin.y, pad.width * 0.3 || 48)
   sky.setPointerCapture(e.pointerId)
   moveStick(e)
 }
 function moveStick(e: PointerEvent) {
-  movement.moveStick(e.clientX, e.clientY)
+  const { x, y } = viewport.point(e.clientX, e.clientY)
+  movement.moveStick(x, y)
   overlay.moveStick(touch.x, touch.y)
 }
 sky.onpointermove = (e) => {
@@ -564,7 +646,7 @@ function update(dt: number) {
   if (flight.warning && !flight.destination) {
     hud.prompt = flight.warning
     if (flight.pitch > 0.12 && player.y >= ceiling)
-      hud.prompt += touchDevice.matches ? ' · 右侧下滑压低剑尖' : ' · 按 C 平飞'
+      hud.prompt += touchDevice.matches ? ' · 右侧下滑降低仰角' : ' · 按 C 平飞'
     messageEnd = time + (flight.warning === cliffWarning ? 1.2 : 1.4)
   } else if (!flight.blockedTime && hud.prompt === cliffWarning) {
     messageEnd = 0
@@ -621,17 +703,17 @@ function scout(destination: Flight['destination']) {
 }
 // Predict a landing opportunity without changing the player's heading or speed.
 function approachHint(available: Flight['destination']) {
-  if (available?.onDeck) return touchDevice.matches ? '贴近甲板自动收剑 · 也可点击落上飞舟' : '贴近甲板自动收剑 · 按 F 提前落舟'
+  if (available?.onDeck) return touchDevice.matches ? '贴近甲板自动降落 · 也可点击落上飞舟' : '贴近甲板自动降落 · 按 F 提前落舟'
   if (available?.onBridge) return touchDevice.matches ? '点击落在悬桥上' : '按 F 落在悬桥上'
   if (flight.launch || flight.visit || flight.dashRemaining || flight.drive < 8 || Math.abs(flight.turn) > 0.24)
     return ''
-  if (available) return touchDevice.matches ? '贴地自动收剑 · 也可点击落地' : '贴地自动收剑 · 按 F 提前落地'
+  if (available) return touchDevice.matches ? '贴地自动降落 · 也可点击落地' : '贴地自动降落 · 按 F 提前落地'
   for (const seconds of [0.5, 1, 1.5]) {
     point.copy(player).addScaledVector(heading, flight.drive * seconds)
     point.y += flight.lift * seconds
     if (ferryLanding(time + seconds, point)) return '接引飞舟 · 靠近后可落上甲板'
     const court = landingSite(point)
-    if (court && !court.onBridge && (court.site !== glade || foundGlade)) return court.name + ' · 贴地自动收剑'
+    if (court && !court.onBridge && (court.site !== glade || foundGlade)) return court.name + ' · 贴地自动降落'
   }
   return ''
 }
@@ -678,7 +760,7 @@ function draw(dt: number) {
   rider.root.rotation.y = -flight.yaw - (visit?.facing ?? 0)
   rider.update()
   spray(player, -flight.yaw, time, flight.drive > 0 || dashing ? speed : 0)
-  trails(rider.blade, time, clearTrail || !rider.blade.visible, trail, surge)
+  trails(rider.blade, time, clearTrail || !rider.blade.visible, trail, surge, hud.onLeaf)
   clearTrail = false
   yaw = damp(yaw, flight.yaw, action ? 9 : 19, dt)
   // Sight and flight share pitch, with the rider framed just below the
@@ -737,7 +819,7 @@ function draw(dt: number) {
   if (visit && follow < 1) {
     const limit = visit.cameraLimit(viewYaw, radius)
     const zoom = damp(boom, limit.radius, limit.radius < boom ? 20 : 7, dt)
-    const reach = isRetreat(visit.court.site) ? Math.min(zoom, limit.radius) : zoom
+    const reach = isRetreat(visit.court.site) || visit.court.site === ravineBank ? Math.min(zoom, limit.radius) : zoom
     radius = T.MathUtils.lerp(reach, radius, follow)
     rise = limit.rise * (1 - follow)
   }
@@ -818,23 +900,23 @@ function draw(dt: number) {
   } else if (chen && talking === tales.chen) {
     const target = tales.chen.point
     const angle = chen.angle(player) - (camera.aspect < 0.65 ? 0.08 : 0.32)
-    const sidePanel = matchMedia('(max-height:480px) and (min-aspect-ratio:3/2)').matches
+    const sidePanel = viewport.height <= 480 && camera.aspect >= 1.5
     const range = sidePanel ? 1.11 : camera.aspect < 0.8 ? Math.max(1.63, 0.8 / camera.aspect) : 1.34
     camera.position.set(target.x - Math.sin(angle) * range, target.y + 2.124, target.z - Math.cos(angle) * range)
     camera.lookAt(target.x, target.y + (sidePanel ? 1.316 : 1.133), target.z)
-    if (sidePanel) camera.setViewOffset(innerWidth, innerHeight, innerWidth * 0.245, 0, innerWidth, innerHeight)
+    if (sidePanel) camera.setViewOffset(viewport.width, viewport.height, viewport.width * .245, 0, viewport.width, viewport.height)
     camera.fov = 44
     rider.root.visible = false
   } else if (talking === tales.keeper) {
     // Stay inside the gate even if the player starts the conversation from
     // outside. A fixed reverse shot keeps the branch screens out of frame.
     const target = tales.keeperPoint
-    const sidePanel = matchMedia('(max-height:480px) and (min-aspect-ratio:3/2)').matches && tales.stage !== 'exam'
+    const sidePanel = viewport.height <= 480 && camera.aspect >= 1.5 && tales.stage !== 'exam'
     const angle = herbs.angle - .62
     const range = sidePanel ? 1.4 : 1.78
     camera.position.set(target.x + Math.sin(angle)*range, target.y + 1.63, target.z + Math.cos(angle)*range)
     camera.lookAt(target.x, target.y + (sidePanel ? 1.32 : 1.19), target.z)
-    if (sidePanel) camera.setViewOffset(innerWidth,innerHeight,innerWidth*.245,0,innerWidth,innerHeight)
+    if (sidePanel) camera.setViewOffset(viewport.width, viewport.height, viewport.width * .245, 0, viewport.width, viewport.height)
     camera.fov = 44
     rider.root.visible = false
   } else if (talking) {
@@ -866,29 +948,21 @@ function draw(dt: number) {
   overlay.aim(guided ? point : null)
   sparks.position.set(player.x, player.y, player.z)
   sparks.rotation.set(flight.pitch, -flight.yaw, 0, 'YXZ')
-  const p = specks.attributes.position
-  for (let i = 0; i < p.count; i++) p.setZ(i, -128 + ((points[3 * i + 2] + 134 + distance + time * 0.35) % 134))
-  p.needsUpdate = true
+  airflow.value.set((distance + time * 0.35) % 134, (distance + time * 1.5) % 24,
+    0.15 + boost * 1.3 + surge * 1.8 + burst * 3.2)
   windLines.position.copy(player)
   windLines.quaternion.copy(camera.quaternion)
   windLines.material.opacity = motion * 0.036 + boost * 0.14 + surge * 0.08 + burst * 0.24
-  for (let i = 0; i < 84; i++) {
-    const a = points[i * 3],
-      r = 2.3 + Math.abs(points[i * 3 + 1]) * 0.106
-    const z = -19 + ((distance + time * 1.5 + i * 5.61) % 24)
-    const x = r * Math.cos(a),
-      height = r * Math.sin(a) + 1.2
-    streakPos.setXYZ(i * 2, x, height, z)
-    streakPos.setXYZ(i * 2 + 1, x, height, z - 0.15 - boost * 1.3 - surge * 1.8 - burst * 3.2)
-  }
-  streakPos.needsUpdate = true
+  windLines.visible = windLines.material.opacity > 0
   const transitioning = visit && !walking
   const entrance = walking && visit.court.site === meadow && !visit.onDeck && atGate(player.x, player.z)
   const nearChen = tales.nearChen(flight)
   const nearKeeper = tales.nearKeeper(flight)
   const summit = summitAction(flight, tales.found)
-  const nearby = summit || nearChen || nearKeeper || tales.nearby(flight)
-  hud.taleLabel = summit ? summitActions[summit] : nearChen ? '与陈师姐交谈' : nearKeeper ? '与马师兄交谈' :
+  const local = localAction()
+  const nearby = local || summit || nearChen || nearKeeper || tales.nearby(flight)
+  hud.taleLabel = local === 'chest' ? (hud.onLeaf ? '换回飞剑' : '取用青叶') :
+    local === 'fireflies' ? '轻叩溪石' : summit ? summitActions[summit] : nearChen ? '与陈师姐交谈' : nearKeeper ? '与马师兄交谈' :
     nearby ? tales.chapter.action || '与' + tales.chapter.speaker + '交谈' : '游历手记'
   hud.showTale = !transitioning && !launch
   hud.nearTale = !!nearby
@@ -912,7 +986,7 @@ function draw(dt: number) {
     ? '乘舟回山门'
     : '乘舟去主殿'
   hud.command = walking
-    ? '召剑起飞'
+    ? hud.onLeaf ? '踏叶起飞' : '召剑起飞'
     : destination?.onDeck
     ? '落上飞舟'
     : destination
@@ -948,6 +1022,8 @@ function draw(dt: number) {
       ? (toHall ? '迎仙渡' : '黄枫主殿') + ' · 可沿栈桥下船 · ' + left + ' 秒后启程'
       : (toHall ? '前往黄枫主殿' : '返回迎仙渡') + '　·　' + left + ' 秒后靠岸'
   }
+  if (local === 'fireflies')
+    hint = '汀步石缝间，隐隐透出一点微光。'
   if (time < discoveryUntil) hint = discoveryText
   if (walking && visit.court.site===nursery && !tales.found.has('dew') &&
       Math.hypot(visit.point.x,visit.point.z-herb.z)<4.3) hint='叶尖尚有一丝青意。古木涧东北，那座青山的半山腰有口灵泉。'
@@ -988,10 +1064,9 @@ emit({ type: 'sceneSelect', open: true })
 
 function loop(now: number) {
   const previousQuality = clock.quality
-  const suspended = paused || portrait.matches
-  const dt = clock.tick(now, time, suspended)
+  const dt = clock.tick(now, time, paused)
   if (clock.quality !== previousQuality) resize()
-  if (!suspended) {
+  if (!paused) {
     const start = monitor ? performance.now() : 0
     update(dt)
     draw(dt)
@@ -999,7 +1074,7 @@ function loop(now: number) {
       const sample = monitor.sample(now, performance.now() - start, renderer.info, clock.quality, world.stats, world.visitors)
       if (sample) emit({ type: 'performance', sample })
     }
-  } else if (!portrait.matches && chen && talking === tales.chen) {
+  } else if (chen && talking === tales.chen) {
     draw(0)
   }
   animation = requestAnimationFrame(loop)

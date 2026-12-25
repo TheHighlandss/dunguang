@@ -1,4 +1,5 @@
 import type { CharacterMotion, Action } from './motion.ts'
+import { flyingLeaf } from './leaf.ts'
 import { flyingSword } from './sword.ts'
 import { fitRig } from './pose.ts'
 import { traveler, type BodyProfile } from './rig.ts'
@@ -49,7 +50,17 @@ export function makeRider(
   const { smoothstep } = T.MathUtils
   const blade = new T.Group()
   root.add(blade)
-  const sword = weapon.build(blade, profile.environment)
+  const steel = new T.Group(), leaf = new T.Group()
+  blade.add(steel, leaf)
+  const sword = weapon.build(steel, profile.environment)
+  const sail = flyingLeaf.build(leaf, profile.environment)
+  leaf.visible = false
+  const green = { value: 0 }
+  function useLeaf(value: boolean) {
+    leaf.visible = value
+    steel.visible = !value
+    green.value = Number(value)
+  }
   function drawSword(progress: number) {
     if (progress === 1) {
       blade.position.set(0, 0, 0)
@@ -74,7 +85,8 @@ export function makeRider(
     pouch.getWorldPosition(blade.position)
     root.worldToLocal(blade.position)
     blade.position.multiplyScalar(1 - smoothstep(progress, 0.2, 0.79))
-    gripOffset.set(0, 0, -weapon.grip * size).applyQuaternion(blade.quaternion)
+    const grip = leaf.visible ? flyingLeaf.grip : weapon.grip
+    gripOffset.set(0, 0, -grip * size).applyQuaternion(blade.quaternion)
     blade.position.addScaledVector(gripOffset, 1 - smoothstep(progress, 0.12, 0.38))
     blade.position.x -= 1.32 * sweep * (1 - align)
     blade.position.y -= 0.31 * smoothstep(progress, 0.26, 0.69) * (1 - align)
@@ -89,7 +101,7 @@ export function makeRider(
   const veil = new T.Mesh(
     new T.PlaneGeometry(1, 1, 72, 40),
     new T.ShaderMaterial({
-      uniforms: { time, strength, surge, wave },
+      uniforms: { time, strength, surge, wave, green },
       transparent: true,
       depthWrite: false,
       blending: T.AdditiveBlending,
@@ -110,7 +122,7 @@ export function makeRider(
       }`,
       fragmentShader: `
       varying vec2 tc;
-      uniform float time, strength, surge, wave;
+      uniform float time, strength, surge, wave, green;
       void main(){
         float a=tc.x,s=tc.y;
         float phase=a+.34*sin(6.*s-time*3.)+.15*sin(a*3.+s*9.-time*4.);
@@ -125,7 +137,7 @@ export function makeRider(
         float fade=smoothstep(.01,.26,s)*(1.-smoothstep(.51,1.,s));
         vec3 jade=vec3(.08,.83,.79)*silk+vec3(.62,1.,.94)*edge*(.52+.43*flow);
         vec3 gold=vec3(1.,.71,.29)*(thread*.8+crest*(.64+.52*flow));
-        vec3 light=jade+surge*gold+crest*vec3(.22,.81,.96);
+        vec3 light=mix(jade,jade.g*vec3(.58,1.,.31),green)+surge*gold+crest*vec3(.22,.81,.96);
         gl_FragColor=vec4(light,strength*fade);
       }`,
     })
@@ -175,7 +187,8 @@ export function makeRider(
         const sweep = smoothstep(approach, 0.17, 0.52) * (1 - smoothstep(approach, 0.52, 0.96))
         blade.position.y += 0.69 * sweep
       }
-      sword(t, turn, motion.bladeWind, dt, reset)
+      const animateMount = leaf.visible ? sail : sword
+      animateMount(t, turn, motion.bladeWind, dt, reset)
     }
     contact.value = mounted
     ripple.visible = motion.contact
@@ -211,7 +224,7 @@ export function makeRider(
     wardrobe.wear(savedOutfit(worn))
     rig.motion.wideSleeves = wardrobe.wideSleeve.value > 0
   }
-  return { root, blade, pouch, rig, wardrobe, motion: rig.motion, update, animate, setRobe }
+  return { root, blade, pouch, rig, wardrobe, motion: rig.motion, update, animate, setRobe, useLeaf }
 }
 
 // The wake is emitted in the moving coordinate system of the sword.

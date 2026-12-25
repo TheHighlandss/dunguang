@@ -48,18 +48,19 @@ function closeGuide() {
   resumeAfterGuide = false
 }
 async function fullscreen(automatic = false) {
-  if (automatic && (!touch || installed || !canFullscreen || document.fullscreenElement)) return
-  if (!canFullscreen) return showGuide()
+  if (automatic && !touch) return
+  if (!automatic && !canFullscreen) return showGuide()
   try {
-    if (document.fullscreenElement) return await document.exitFullscreen()
-    await document.documentElement.requestFullscreen({ navigationUI: 'hide' })
+    if (!automatic && document.fullscreenElement) return await document.exitFullscreen()
+    if (canFullscreen && !installed && !document.fullscreenElement) {
+      await document.documentElement.requestFullscreen({ navigationUI: 'hide' })
+    }
   } catch {
-    if (!automatic) showGuide()
-    return
+    if (!automatic) return showGuide()
   }
   if (touch) {
     const orientation = screen.orientation as ScreenOrientation & { lock?(mode: 'landscape'): Promise<void> }
-    try { await orientation?.lock?.('landscape') } catch { /* Physical rotation remains available. */ }
+    try { await orientation?.lock?.('landscape') } catch { /* mobile.css handles portrait viewports. */ }
   }
 }
 </script>
@@ -79,7 +80,7 @@ async function fullscreen(automatic = false) {
         <ol>
           <li>用 Safari 打开游戏，点「共享」。</li>
           <li>选「添加到主屏幕」，如有「作为网页 App 打开」选项，请开启。</li>
-          <li>点「添加」，回到主屏幕点「云游」，横过手机。</li>
+          <li>点「添加」，回到主屏幕点「云游」。</li>
         </ol>
         <small>主屏幕版可能使用独立存档。</small>
       </template>
@@ -91,7 +92,7 @@ async function fullscreen(automatic = false) {
     id="hud"
     @pointerup="secondaryTap"
     :hidden="hud.hidden || !!ui.folio"
-    :class="{ launch: hud.launch, walking: hud.walking, showRobe: hud.showRobe, aboard: hud.aboard }"
+    :class="{ launch: hud.launch, walking: hud.walking, leaf: hud.onLeaf, showRobe: hud.showRobe, aboard: hud.aboard }"
   >
     <header>
       <h1 class="wordmark" aria-label="云游 · 凡人世界">云游</h1>
@@ -181,7 +182,7 @@ async function fullscreen(automatic = false) {
     <div v-if="hud.arriving" id="arrival">
       <span class="keys"><kbd>W A S D</kbd> 走动　{{ hud.freeLook ? '移鼠环顾' : '点击画面环顾' }}　<kbd>B</kbd> 切换视角</span>
       <span class="swipe">左摇杆移动　右侧滑动转向</span>
-      <small>沿石径走出崖口，可跃崖御剑</small>
+      <small>沿石径走出崖口，可{{ hud.onLeaf ? '踏叶御风' : '跃崖御剑' }}</small>
     </div>
     <FlightStats />
     <Performance />
@@ -191,7 +192,11 @@ async function fullscreen(automatic = false) {
     </button>
     <button id="mount" :hidden="!hud.showMount" :aria-label="hud.command" @click="commands.toggleSword()">
       <kbd>F</kbd>
-      <svg v-if="hud.walking" viewBox="0 0 48 48" aria-hidden="true">
+      <svg v-if="hud.walking && hud.onLeaf" viewBox="0 0 48 48" aria-hidden="true">
+        <path d="M8 39Q4 16 23 11L42 3Q41 20 32 31Q21 42 8 39Z" fill="#86d475" stroke="#e7ffc4" />
+        <path d="M5 44L35 12M15 33L16 21M15 33L28 30M23 24L24 16M23 24L33 21" stroke="#fcffd7" />
+      </svg>
+      <svg v-else-if="hud.walking" viewBox="0 0 48 48" aria-hidden="true">
         <path d="M24 2 21 10 22 30 24 32 26 30 27 10Z" fill="#faffec" />
         <path d="M24 10V29" stroke="#287878" stroke-width="1" />
         <path d="M15 29Q24 35 33 29M24 32V43M21 41H27" stroke="#ffe1a0" stroke-width="2" />
@@ -203,6 +208,7 @@ async function fullscreen(automatic = false) {
       <span><kbd>W</kbd><kbd>S</kbd> 前后</span>
       <span class="air"><kbd>A</kbd><kbd>D</kbd> <span id="lateral">{{ hud.freeLook ? '横移' : '转向' }}</span></span>
       <span class="foot"><kbd>A</kbd><kbd>D</kbd> 横移</span>
+      <span class="foot extra"><kbd>L</kbd> {{ hud.onLeaf ? '换回飞剑' : '换用青叶' }}</span>
       <span id="mouseHint">{{ mouseHint }}</span>
       <span class="air level"><kbd>C</kbd> 平飞</span>
       <span class="foot"><kbd>←</kbd><kbd>→</kbd> 转向</span>
@@ -224,13 +230,4 @@ async function fullscreen(automatic = false) {
   </div>
   <PauseMenu :commands="commands" />
   <Folio :commands="commands" />
-  <section id="rotateDevice" role="status">
-    <svg viewBox="0 0 80 80" aria-hidden="true">
-      <rect x="11" y="24" width="58" height="32" rx="5" />
-      <path d="M17 36v8M31 15Q54 6 68 19L65 10M68 19 58 20M49 65Q26 74 12 61L15 70M12 61 22 60" />
-    </svg>
-    <h2>请横屏游玩</h2>
-    <p>将手机横过来，继续游历黄枫谷</p>
-    <button v-if="!installed && !full" @click="fullscreen()">{{ canFullscreen ? '全屏横玩' : '全屏指南' }}</button>
-  </section>
 </template>

@@ -3,10 +3,11 @@ import type { TalkTarget } from '../story/tales.ts'
 import { passengers, ferryPose, stopTime, travelTime, legTime } from '../ferry/ferry.ts'
 import { makeDialogue } from './dialogue.ts'
 import { faceGeometry, portraitShader } from '../character/portraits.ts'
+import { leafGeometry } from '../character/leaf.ts'
 import { type Resident, type ActorState, residentPaths, shuttlePaths } from './disciples.ts'
 import * as T from 'three'
 import { bridgeDeck, flightFloor } from '../world/valley.ts'
-import { local, surface, world } from '../world/courtyard.ts'
+import { makeSidestep } from './spacing.ts'
 
 // World coordinates (x, altitude, z). The first two crossings are over the
 // main lake, the others connect the terraces and passes farther afield.
@@ -461,6 +462,57 @@ type LocalActor = Pick<Resident, 'role' | 'topic' | 'apprentice'> & {
   sample(time: number, out: T.Vector3, state: ActorState): T.Vector3
 }
 
+function makeLeaves(scene: T.Scene, uniforms: WorldUniforms, common: string, count: number) {
+  const geometry = leafGeometry(true)
+  const coverage = new T.InstancedBufferAttribute(new Float32Array(count), 1).setUsage(T.DynamicDrawUsage)
+  geometry.setAttribute('coverage', coverage)
+  const material = new T.ShaderMaterial({
+    uniforms, vertexColors: true,
+    vertexShader: `
+      attribute float coverage;
+      varying float opacity;
+      varying vec3 p,n,leaf;
+      void main(){
+        p=(instanceMatrix*vec4(position,1.)).xyz;
+        n=mat3(instanceMatrix)*normal;
+        leaf=sqrt(color);
+        opacity=coverage;
+        gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+      }`,
+    fragmentShader: common + `
+      varying float opacity;
+      varying vec3 n,leaf;
+      void main(){
+        if(opacity<1. && opacity<=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584)))))discard;
+        vec3 normal=normalize(n);
+        vec3 eye=normalize(cameraPosition-p);
+        float rim=pow(1.-clamp(dot(normal,eye),0.,1.),3.);
+        float shine=pow(max(0.,dot(normal,normalize(sun+eye))),28.);
+        vec3 color=leaf*(.83+.36*max(0.,dot(normal,sun)))+vec3(.52,.91,.36)*(.27*rim+.34*shine);
+        gl_FragColor=vec4(haze(color,p),1.);
+      }`,
+  })
+  const leaves = new T.InstancedMesh(geometry, material, count)
+  leaves.name = 'qingye-disciples'
+  leaves.frustumCulled = false
+  leaves.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  scene.add(leaves)
+  const local = new T.Matrix4()
+  return {
+    reset() { leaves.count = 0 },
+    add(transform: T.Matrix4, size: number, opacity: number) {
+      const fold = 1 - size
+      local.makeScale(size, size, size).setPosition(-.245 * fold, 1.015 * fold, .066 * fold)
+      coverage.setX(leaves.count, opacity)
+      leaves.setMatrixAt(leaves.count++, local.premultiply(transform))
+    },
+    finish() {
+      leaves.visible = leaves.count > 0
+      if (leaves.visible) leaves.instanceMatrix.needsUpdate = coverage.needsUpdate = true
+    },
+  }
+}
+
 export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: string, portraits: T.Texture) {
   const pilots = visitorPaths()
   const arrivals = shuttlePaths()
@@ -471,6 +523,9 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
   const costumes = palette.slice()
   const colors = pilots.map(() => costumes.splice(Math.floor(Math.random() * costumes.length), 1)[0])
   for (let i = 0; i < locals.length; i++) colors.push(palette[(3 * i + 1) % palette.length])
+  // Stable route identities, independent of the per-frame frustum packing.
+  const onLeaf = new Set([0, 3, 6, pilots.length, pilots.length + 3, pilots.length + 5])
+  for (const i of onLeaf) colors[i] = [colors[i][0], 0xb3fa73]
   const clothing = new T.ShaderMaterial({
     uniforms: { ...uniforms, portraits: { value: portraits } },
     side: T.DoubleSide,
@@ -478,7 +533,7 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
       uniform float time;
       attribute vec3 baseTint;
       attribute vec3 portrait;
-      attribute vec3 outfit;
+      attribute vec4 outfit;
       varying float opacity;
       varying vec4 visage;
       attribute vec2 motion;
@@ -505,7 +560,9 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
         float bow=duty.w*pose.w;
         float sit=duty.y;
         vec3 wrist=vec3(.29+.18*swing,.93+.66*swing,-.2-.35*swing);
-        if(part==5. && duty.x>.5){
+        if(part==5. && outfit.w>.5){
+          pos=vec3(0.);
+        }else if(part==5. && duty.x>.5){
           vec3 blade=pos-vec3(0.,0.,1.11);
           blade.xy=mat2(.45,.89,-.89,.45)*blade.xy;
           blade.x*=.6;
@@ -636,7 +693,7 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
     roles.setXYZW(i + pilots.length, +(role === 'practice'), +(role === 'sit'), +(role === 'gather'), +(role === 'welcome'))
   })
   const duties = roles.clone().setUsage(T.DynamicDrawUsage)
-  const outfits = new T.InstancedBufferAttribute(new Float32Array(total * 3), 3).setUsage(T.DynamicDrawUsage)
+  const outfits = new T.InstancedBufferAttribute(new Float32Array(total * 4), 4).setUsage(T.DynamicDrawUsage)
   geometry.setAttribute('duty', duties)
   geometry.setAttribute('outfit', outfits)
   const styles = Float32Array.from({ length: total }, (_, i) => {
@@ -651,6 +708,7 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
   people.setColorAt(0, robes[0])
   people.instanceColor!.setUsage(T.DynamicDrawUsage)
   scene.add(people)
+  const leaves = makeLeaves(scene, uniforms, common, onLeaf.size)
   const shadows = new T.InstancedMesh(
     new T.PlaneGeometry(1.4, 1.8).rotateX(-Math.PI / 2),
     new T.ShaderMaterial({
@@ -683,38 +741,31 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
     sphere.radius = 3.5 * scale
     return main.intersectsSphere(sphere) || (reflecting && mirror.intersectsSphere(sphere))
   }
-  const sight = new T.Vector3(), delta = new T.Vector3(), step = new T.Vector3()
+  const sight = new T.Vector3(), delta = new T.Vector3()
+  const deck = new T.Object3D()
+  const sidesteps = locals.map(makeSidestep)
   const rider = uniforms.rider.value
   let sightLength = 0
   // Test the body centre against a finite camera boom, never individual
   // fragments. First person has no boom, only near-eye clearance.
   function coverage(p: T.Vector3, eye: T.Vector3, focus: boolean) {
+    if (focus) return 1
     delta.subVectors(p, eye)
+    const near = delta.y < 0 && delta.y > -1.86
+      ? .34 + .66 * T.MathUtils.smoothstep(delta.x ** 2 + delta.z ** 2, .08 ** 2, .31 ** 2) : 1
+    // Keep close encounters fully opaque. Only reduce coverage when a
+    // bystander is actually between the chase camera and the player.
+    const range = rider.distanceToSquared(p)
+    if (sightLength < 1 || range < 1.35 ** 2) return near
     delta.y += 1.08
-    const near = T.MathUtils.smoothstep(delta.lengthSq(), .72 ** 2, 1.28 ** 2)
-    if (focus || sightLength < 1) return near
     const along = delta.dot(sight)
-    if (along < 0 || along > sightLength + .4) return near
-    const gap = delta.addScaledVector(sight, -Math.min(along, sightLength)).lengthSq()
-    return near * T.MathUtils.smoothstep(gap, .39 ** 2, .81 ** 2)
-  }
-  function giveWay(actor: Resident, p: T.Vector3) {
-    if (actor.role === 'sit' || actor.role === 'gather' || Math.abs(p.y - rider.y) > .6) return
-    const dx = p.x - rider.x, dz = p.z - rider.z
-    const d = Math.hypot(dx, dz)
-    if (d >= 1.15 || d < .08) return
-    // Follow the patrol's own deck or stair. Don't push anyone through a rail.
-    const shift = .6 * T.MathUtils.smoothstep(d, .08, .28) * (1 - T.MathUtils.smoothstep(d, .28, 1.15)) / d
-    step.set(p.x + dx * shift, p.y, p.z + dz * shift)
-    local(actor.site, step, step)
-    const height = surface(actor.site, step.x, step.z)
-    if (height == null || Math.abs(height - step.y) > .26) return
-    step.y = height
-    world(actor.site, step, p)
-    state.floor = p.y
+    if (along <= 0 || along >= sightLength - .5) return near
+    const gap = delta.addScaledVector(sight, -along).lengthSq()
+    const obstruction = (1 - T.MathUtils.smoothstep(gap, .11 ** 2, .67 ** 2))
+      * T.MathUtils.smoothstep(range, 1.35 ** 2, 1.95 ** 2)
+    return Math.min(near, 1 - .54 * obstruction)
   }
   function submit(i: number, sword: number, stride: number, walk: number, gesture: number, opacity: number) {
-    if (!opacity) return
     const slot = people.count++
     body.updateMatrix()
     people.setMatrixAt(slot, body.matrix)
@@ -722,7 +773,9 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
     poses.setXYZW(slot, sword, stride, walk, gesture)
     duties.copyAt(slot, roles, i)
     // Packed slots change with the camera. The animation phase belongs to the actor.
-    outfits.setXYZ(slot, styles[i], i, opacity)
+    const leaf = onLeaf.has(i)
+    outfits.setXYZW(slot, styles[i], i, opacity, +leaf)
+    if (leaf && sword > .005) leaves.add(body.matrix, sword, opacity)
   }
   function updateVisitors(
     time: number, listening: boolean, talking: TalkTarget, camera: T.PerspectiveCamera,
@@ -732,6 +785,7 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
     reflecting = !!reflected
     if (reflected) mirror.setFromProjectionMatrix(view.multiplyMatrices(reflected.projectionMatrix, reflected.matrixWorldInverse))
     people.count = shadows.count = 0
+    leaves.reset()
     sight.subVectors(rider, camera.position)
     sight.y += 1.08
     sightLength = sight.length()
@@ -756,14 +810,19 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
       trails(i, pilot, time, opacity)
     }
     const line = converse(time, listening ? uniforms.rider.value : null, uniforms.weather.value)
+    ferryPose(time, deck)
     speaker.text = ''
     for (let j = 0; j < locals.length; j++) {
       const i = j + pilots.length
       const pilot = locals[j]
       state.size = 1
+      state.site = undefined
       const p = pilot.sample(time, body.position, state)
       const resident = residents[j - arrivals.length]
-      if (listening && resident && pilot !== talking) giveWay(resident, p)
+      if (pilot !== talking && pilot.role !== 'sit' && !state.sword && state.size > 0) {
+        sidesteps[j](resident?.site ?? state.site ?? deck, p, rider)
+        state.floor = p.y
+      }
       // Lower the practice sword while someone crosses the sparring lane.
       if (pilot.role === 'practice')
         state.gesture = T.MathUtils.lerp(-.32, state.gesture, T.MathUtils.smoothstep(p.distanceToSquared(rider), 2.25 ** 2, 3.35 ** 2))
@@ -773,7 +832,7 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
         state.face += attention*Math.atan2(Math.sin(angle),Math.cos(angle))
         state.gesture *= 1-.86*attention
       }
-      const opacity = coverage(p, camera.position, pilot === talking)
+      const opacity = coverage(p, camera.position, pilot === talking || pilot === line?.actor)
       if (pilot === talking) {
         const listener = pilot.topic === 'beds' ? camera.position : uniforms.rider.value
         state.face = Math.atan2(p.x - listener.x, p.z - listener.z)
@@ -809,6 +868,7 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
       }
     }
     stats.visible = people.count
+    leaves.finish()
     poses.needsUpdate = duties.needsUpdate = outfits.needsUpdate = true
     people.instanceColor!.needsUpdate = true
     shadows.instanceMatrix.needsUpdate = true

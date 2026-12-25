@@ -7,6 +7,7 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { traveler } from '../src/character/rig.ts'
 import { CharacterMotion } from '../src/character/motion.ts'
 import { makeGuide } from '../src/character/drape.ts'
+import { sampleSection } from '../src/character/section.ts'
 import { fitRig } from '../src/character/pose.ts'
 import { Launch } from '../src/flight/launch.ts'
 import { Flight } from '../src/flight/flight.ts'
@@ -139,6 +140,19 @@ test('the gifted robe switches the sleeves, skirts and trailing silk without reb
   assert.equal(ribbons.reward.value, 1)
 })
 
+test('switching to a leaf reuses the player rig and shows one flying implement at a time', async () => {
+  const rider = makeRider(await loadPerson(), new T.Texture(), new T.Vector4())
+  const leaf = rider.blade.getObjectByName('qingye')
+  const steel = rider.blade.children.find(child => child !== leaf.parent)
+  assert.ok(steel.visible && !leaf.parent.visible)
+  for (const useLeaf of [true, false, true]) {
+    rider.useLeaf(useLeaf)
+    assert.equal(steel.visible, !useLeaf)
+    assert.equal(leaf.parent.visible, useLeaf)
+    assert.equal(rider.blade.getObjectByName('qingye'), leaf)
+  }
+})
+
 test('the authored silk replaces only the disciple skirt and keeps its three UV bands', async () => {
   const data = await readFile(new URL('../src/assets/qingyi.glb', import.meta.url))
   const { scene } = await new GLTFLoader().parseAsync(
@@ -245,6 +259,38 @@ test('the gift equips the comb, belt and fitted gloves without replacing the pou
   }
 })
 
+test('tailored sections stay between the fitted rings, even at a tight fold', () => {
+  const rings = [[.1, .22], [.16, .19], [.161, .19], [.13, .25]]
+  for (const [i, ring] of rings.entries()) {
+    assert.deepEqual(sampleSection(rings, i), ring)
+    if (i === 0) continue
+    for (let step = 1; step < 20; step++) {
+      const sample = sampleSection(rings, i - step / 20)
+      for (const [j, value] of sample.entries()) {
+        assert.ok(value >= Math.min(ring[j], rings[i - 1][j]) && value <= Math.max(ring[j], rings[i - 1][j]))
+      }
+    }
+  }
+})
+
+test('the pouch and fittings share local material batches through outfit swaps', async () => {
+  const environment = new T.Texture()
+  const rider = makeRider(await loadPerson(), new T.Texture(), new T.Vector4(), { ...traveler, environment })
+  const batches = node => node.children.filter(part => part.material.isMeshStandardMaterial)
+  const pouch = batches(rider.pouch)
+  const buckle = batches(rider.root.getObjectByName('jade-buckle'))
+  assert.equal(pouch.length, 3)
+  assert.equal(buckle.length, 2)
+  assert.ok(buckle.every(part => part.material.envMap === environment && pouch.some(other => other.material === part.material)))
+  for (const part of [...buckle, ...pouch]) {
+    const { position, normal, color } = part.geometry.attributes
+    assert.equal(color.count, position.count)
+    for (const attr of [position, normal, color]) assert.ok(attr.array.every(Number.isFinite))
+  }
+  rider.setRobe(true)
+  assert.deepEqual(batches(rider.pouch), pouch)
+})
+
 test('the sword draws from the moving pouch, clears the body and lands level under the boots', async () => {
   const person = await loadPerson()
   const rider = makeRider(person)
@@ -349,6 +395,12 @@ test('moving hair and scarf keep their fitted lengths through turns, stops and o
     rider.animate(0, 0, 0, 0, 0, 0, 0, true)
     const fitted = lengths()
     assert.ok(fitted.every(length => length > .5))
+    // The palm reaches about 13 cm past the wrist in the resting pose.
+    const { body, joints } = rider.rig
+    const wrist = body.worldToLocal(joints.RightHand.bone.getWorldPosition(new T.Vector3()))
+    const hair = [...roots].filter(([, kind]) => kind === 0).flatMap(([first]) => points.slice(first, first + count))
+    const overHand = hair.filter(p => Math.abs(p.x - wrist.x + .06) < .05 && Math.abs(p.y - wrist.y + .05) < .04)
+    assert.ok(overHand.length && overHand.every(p => p.z - wrist.z > .145))
     const rest = tip()
     for (let i = 1; i <= 180; i++) {
       const moving = i <= 120

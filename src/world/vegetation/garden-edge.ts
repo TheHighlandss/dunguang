@@ -1,11 +1,11 @@
 import * as T from 'three'
 import type { WorldUniforms } from '../scenery.ts'
-import { arch, bamboo, beds, courses, pond, terrace } from '../garden.ts'
+import { arch, bamboo, beds, courses, gardenPathGround, gardenPathWidth, gardenPathX, pond, terrace } from '../garden.ts'
 
 // A bent, folded leaf with a separate anchor, lean and tint. Reuse the
 // same six triangles for pond reeds, roof moss and the foliage on the scree.
 export function gardenEdge(garden:T.Mesh<T.BufferGeometry>, {time,weather}:WorldUniforms) {
-  let seed=571
+  let seed=1453
   const rand=()=> (seed=seed*16807%2147483647)/2147483647
   const anchors:number[]=[], forms:number[]=[], tints:number[]=[]
   const shade = new T.Color()
@@ -31,6 +31,35 @@ export function gardenEdge(garden:T.Mesh<T.BufferGeometry>, {time,weather}:World
       leaf(x,y-j*.096,z,a,s,-s*.55,s*.37,.058, j%3?0x758132:0x386036)
     }
   }
+  // Keep the path first in the instance buffer. From the high bend we can
+  // stop submitting the much denser garden without another material or draw.
+  for(let i=0;i<510;i++) {
+    const z=19+80*rand(), side=i%2?1:-1
+    const bank=i%3===0 || z>82
+    const u=bank ? gardenPathWidth(z)*(.7+.51*rand()) : 1.78+rand()*.66
+    const x=gardenPathX(z)+side*u, y=gardenPathGround(x,z)
+    const size=bank ? .43+.63*rand() : .17+.36*rand()
+    tuft(x,y-.035,z,size,5)
+    if (bank && i%4===0) {
+      for(let j=0;j<3;j++){
+        const a=j*2.4+i, h=size*(.65+.63*rand())
+        leaf(x,y,z,a,.14,h,.016,.02,0x878747)
+        leaf(x+.14*Math.cos(a),y+h-.04,z+.14*Math.sin(a),a,.062,.17,.048,.035,j?0xd89932:0xecc66a)
+      }
+    }
+  }
+  // Small patches break up the bare soil beside the stonework, leaving
+  // the walking line and the overlook clear.
+  for(let i=0;i<110;i++) {
+    const center=19+65*rand(), side=i%2?1:-1, offset=2.35+4.6*rand()
+    for(let j=0;j<8;j++) {
+      const z=center+rand()*2.8-1.4
+      const x=gardenPathX(z)+side*(offset+rand()*1.6-.8)
+      tuft(x,gardenPathGround(x,z)-.04,z,.32+.59*rand(),5)
+    }
+  }
+  const pathCount=anchors.length/4
+  seed=571
   for (const {x,z,level} of beds) {
     const y=terrace(level)
     for(let i=0;i<36;i++){
@@ -95,7 +124,7 @@ export function gardenEdge(garden:T.Mesh<T.BufferGeometry>, {time,weather}:World
   for(let i=0;i<position.count;i+=3) {
     if(kind.getX(i)!==20 || normal.getY(i)<.29)continue
     const x=position.getX(i),y=position.getY(i),z=position.getZ(i)
-    if (y<.23 || rand()<.62) continue
+    if (z>19 || y<.23 || rand()<.62) continue
     // Leave the face of the seal stone clear of trailing ivy.
     if (y>1.4 && Math.abs(x-9.43)<1.3 && Math.abs(z-7.37)<1.25) continue
     if (x>13.45 && x<16.06 && z<-2.8)continue
@@ -111,8 +140,9 @@ export function gardenEdge(garden:T.Mesh<T.BufferGeometry>, {time,weather}:World
   g.setAttribute('base',new T.InstancedBufferAttribute(new Float32Array(anchors),4))
   g.setAttribute('shape',new T.InstancedBufferAttribute(new Float32Array(forms),4))
   g.setAttribute('tint',new T.InstancedBufferAttribute(new Float32Array(tints),3))
-  g.instanceCount=anchors.length/4
-  g.boundingSphere=new T.Sphere(new T.Vector3(0,4,0),31)
+  const allCount=anchors.length/4
+  g.instanceCount=allCount
+  g.boundingSphere=new T.Sphere(new T.Vector3(0,12,40),70)
   const m=new T.ShaderMaterial({
     uniforms:{time,weather},side:T.DoubleSide,
     vertexShader:`
@@ -138,5 +168,9 @@ export function gardenEdge(garden:T.Mesh<T.BufferGeometry>, {time,weather}:World
   })
   const verge=new T.Mesh(g,m)
   garden.add(verge)
-  return (camera:T.Camera)=>{verge.visible=camera.position.distanceToSquared(garden.position)<107**2}
+  const center=g.boundingSphere.center.clone().applyQuaternion(garden.quaternion).add(garden.position)
+  return (camera:T.Camera)=>{
+    verge.visible=camera.position.distanceToSquared(center)<146**2
+    g.instanceCount=camera.position.distanceToSquared(garden.position)<107**2 ? allCount : pathCount
+  }
 }

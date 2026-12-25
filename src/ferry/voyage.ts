@@ -2,7 +2,7 @@ import type { Flight } from '../flight/flight.ts'
 import type { FlightInput } from '../core/input.ts'
 import { MathUtils, Object3D, Vector3 } from 'three'
 import { Visit, piers, world } from '../world/courtyard.ts'
-import { deckHeightAt, deckPosition, ferryPose, ferryStop, ferryPeriod, legTime, stopTime, gateDepth } from './ferry.ts'
+import { deckHeightAt, deckPosition, ferryPose, ferryStop, ferryPeriod, legTime, stopTime, gateDepth, noviceChest } from './ferry.ts'
 import { type Site, flightFloor, mainHall, meadow } from '../world/valley.ts'
 
 const { lerp, smoothstep, euclideanModulo } = MathUtils
@@ -125,7 +125,12 @@ export class Voyage extends Visit {
     return Math.abs(x - lane) + Math.abs(z - aisle) + Math.abs(aisle - side * (side < 0 ? 10.5 : 12))
   }
   aisle(side: number) {
-    const z = this.point.z
+    const { x, z } = this.point
+    // Stay on the current side of the chest until past it. Both lanes
+    // also clear the forward mast and the mooring posts.
+    if (x >= noviceChest.x - noviceChest.halfWidth && (z || side) > 0) {
+      return noviceChest.z + (z < noviceChest.z ? -1 : 1) * (noviceChest.halfDepth + .14)
+    }
     return Math.sign(z || side) * MathUtils.clamp(Math.abs(z), 1.05, 2.05)
   }
   leave(flight: Flight) {

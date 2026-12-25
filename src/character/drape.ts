@@ -13,6 +13,8 @@ const hair = 0, sash = 1, tie = 2, scarf = 3, skirt = 4
 interface Draping {
   back: T.Vector3
   lower: T.Vector3
+  wrist: T.Vector3
+  palm: number
   tied: boolean
   slip: number
 }
@@ -96,7 +98,15 @@ export function makeGuide(length: number, side: number, phase: number, drag: num
         const shoulder = lerp(lower.z, back.z, smoothstep(p.y, lower.y, back.y))
         const neck = smoothstep(p.y, back.y, Math.max(back.y + .01, points[0].y))
         const arch = lock ? .045 * smoothstep(u, 0, .13) * (1 - smoothstep(u, .13, .33)) : 0
-        const clear = lerp(shoulder, points[0].z, neck) + arch
+        let clear = lerp(shoulder, points[0].z, neck) + arch
+        // The resting hand crosses behind the waist. Let the lengths slide
+        // over it and release the bend smoothly when the wrist moves away.
+        if (kind === hair && body.palm > 0) {
+          const dx = Math.abs(p.x - body.wrist.x + .063)
+          const dy = Math.abs(p.y - body.wrist.y + .046)
+          const weight = (1 - smoothstep(dx, .073, .24)) * (1 - smoothstep(dy, .073, .335))
+          clear += body.palm * weight
+        }
         const edge = kind === scarf ? lerp(points[0].z, shoulder + .085, smoothstep(u, 0, .31)) : clear
         if (p.z < edge) p.z = edge
       }
@@ -120,7 +130,7 @@ function strandMesh(guides: StrandGuide[], clock: T.IUniform<number>, wardrobe: 
     const start = position.length / 3
     // Spend vertices on curvature along the locks. The fine strands only
     // need one strip across their width.
-    const across = width < .015 ? 1 : type === hair ? 3 : 4
+    const across = width < .015 ? 1 : type === hair ? 4 : 6
     const rows = segments * 2
     for (let i = 0; i <= rows; i++) {
       for (let j = 0; j <= across; j++) {
@@ -141,7 +151,7 @@ function strandMesh(guides: StrandGuide[], clock: T.IUniform<number>, wardrobe: 
       const p = id * 2.395
       strand(id, .051, .942 + .052 * cos(p), p, hair, 0)
       strand(id, .027, .87 + .09 * sin(p), p + .71, hair, -.013)
-      strand(id, .012, .95, p + 1.68, hair, .016)
+      strand(id, .012, .918 + .066 * sin(p * 1.8), p + 1.68, hair, .016)
       for (let i = 0; i < 4; i++)
         strand(id, .0028, .85 + .145 * cos(i + p), p + 2.17 * i, hair, .032 * sin(7 * i + p))
     } else strand(id, guide.type === scarf ? .128 : guide.type === sash ? .081 : .018, 1, id, guide.type, 0)
@@ -202,8 +212,13 @@ function strandMesh(guides: StrandGuide[], clock: T.IUniform<number>, wardrobe: 
           float flex=u*(.029+.056*fine);
           split+=flex*sin(phase-u*5.7+clock*.73);
           p+=face*flex*cos(phase-u*6.3+clock*.61);
+          // Cut the ends on a bias and split the wide tips into tapered locks.
+          float tip=smoothstep(.73,1.,u)*(1.-fine);
+          p-=axis*tip*(.014+.013*sin(phase)+.029*taper*abs(sin(phase+5.9*b)));
+          split+=.019*tip*taper*sin(phase+7.*b);
         }else{
           p+=face*(.11*w*cos(8.*b-u*3.+phase)*sin(3.14159*u));
+          p-=axis*.35*w*abs(b)*smoothstep(.84,1.,u);
         }
         p+=width*(w*b+split)+face*(w*(.25-b*b)*.74+u*profile.w*cos(phase+u*6.));
         n=normalMatrix*normalize(face+width*b*1.62);
@@ -227,8 +242,10 @@ function strandMesh(guides: StrandGuide[], clock: T.IUniform<number>, wardrobe: 
         float edge=pow(max(0.,1.-abs(dot(view,normal))),3.);
         float thread=sin(72.*x+strand.z+sin(y*8.))*(1.-smoothstep(.9,3.,fwidth(72.*x)));
         if(strand.w<.5){
-          float d=dot(normalize(tangent),normalize(view+light));
-          float sheen=pow(max(0.,1.-d*d),15.)*(.26+.74*diff);
+          vec3 halfDir=normalize(view+light);
+          float d=dot(normalize(tangent),halfDir);
+          float slope=dot(normal,halfDir);
+          float sheen=pow(max(0.,1.-pow(abs(d+.064*slope),2.)),21.)*(.26+.74*diff);
           vec3 sky=normalize(view+vec3(-.66,.31,.6));
           float longitudinal=dot(normalize(tangent),sky);
           float spec=pow(max(0.,1.-longitudinal*longitudinal),21.)*pow(max(0.,dot(normal,sky)),6.);
@@ -237,7 +254,7 @@ function strandMesh(guides: StrandGuide[], clock: T.IUniform<number>, wardrobe: 
           hair+=vec3(.205,.197,.209)*sheen*(.72+.24*thread);
           hair+=vec3(.26,.205,.15)*edge*(.46+diff);
           float filament=sin(167.*x+5.*sin(y*4.+strand.z))*(1.-smoothstep(.8,3.,fwidth(167.*x)));
-          float rim=pow(max(0.,1.-pow(abs(dot(normalize(tangent),normalize(view+light*.82))),2.)),28.);
+          float rim=pow(max(0.,1.-pow(abs(d-.11*slope),2.)),34.);
           hair+=vec3(.38,.249,.141)*rim*(.24+.76*edge)+vec3(.031,.022,.014)*filament;
           hair+=rimLight(normal,view,edge+.26*smoothstep(.31,.5,abs(x)))*(.75+.14*thread);
           hair*=.71+.29*smoothstep(.0,.24,y);
@@ -248,6 +265,11 @@ function strandMesh(guides: StrandGuide[], clock: T.IUniform<number>, wardrobe: 
           if(strand.w>1.5)cloth=vec3(.125,.088,.074);
           if(strand.w>2.5)cloth=mix(vec3(.72,.82,.87),vec3(.54,.68,.74),y);
           float border=smoothstep(.36,.45,abs(x))*(1.-smoothstep(.46,.5,abs(x)));
+          float stitches=26.*y;
+          float visibility=1.-smoothstep(.18,.49,fwidth(stitches));
+          float twill=.5+.5*cos(6.283185*stitches+12.*x);
+          float piping=1.-smoothstep(.011,.03,abs(abs(x)-.335));
+          border=max(border*(1.-.22*visibility*twill),.6*piping*visibility);
           float trim=strand.w>2.5?.9:strand.w>1.5?.1:mix(.84,.68,reward);
           cloth=mix(cloth,mix(vec3(.86,.71,.44),vec3(.62,.88,.86),silverTrim),border*trim);
           float shine=pow(abs(dot(normal,normalize(view+light))),9.);
@@ -264,7 +286,9 @@ function strandMesh(guides: StrandGuide[], clock: T.IUniform<number>, wardrobe: 
   return mesh
 }
 
-export function drape(body: T.Group, head: T.Group, waist: T.Group, chest: T.Group, wardrobe: Wardrobe, weather: T.Vector4) {
+export function drape(
+  body: T.Group, head: T.Group, waist: T.Group, chest: T.Group, wrist: T.Bone, wardrobe: Wardrobe, weather: T.Vector4
+) {
   const clock = { value: 0 },
     guides: StrandGuide[] = []
   function addGuide(
@@ -296,7 +320,9 @@ export function drape(body: T.Group, head: T.Group, waist: T.Group, chest: T.Gro
   const mesh = strandMesh(guides, clock, wardrobe, weather)
   body.add(mesh)
   const inv = new T.Matrix4()
-  const bounds: Draping = { back: new T.Vector3(), lower: new T.Vector3(), tied: false, slip: 0 }
+  const bounds: Draping = {
+    back: new T.Vector3(), lower: new T.Vector3(), wrist: new T.Vector3(), palm: 0, tied: false, slip: 0,
+  }
   const hem = skirts.flatMap((g) => g.points.map(() => new T.Vector3()))
   const breeze = { value: new T.Vector3() }
   function update(dt: number, wind: number, bank: number, lift: number, brake: number, reset: boolean, slip: number) {
@@ -313,6 +339,10 @@ export function drape(body: T.Group, head: T.Group, waist: T.Group, chest: T.Gro
     inv.copy(body.matrixWorld).invert()
     bounds.back.set(0, 1.407, .236).applyMatrix4(chest.matrixWorld).applyMatrix4(inv)
     bounds.lower.set(0, 1.097, .23).applyMatrix4(waist.matrixWorld).applyMatrix4(inv)
+    wrist.getWorldPosition(bounds.wrist).applyMatrix4(inv)
+    const reach = bounds.wrist.z - bounds.lower.z
+    bounds.palm = Math.max(0, reach + .175) * (1 - smoothstep(Math.abs(reach), .055, .18))
+      * (1 - smoothstep(wind, .04, .38))
     for (const g of guides) {
       if (g.type === scarf && !wardrobe.scarf.value) continue
       const anchor = g.points[0].copy(g.anchor)

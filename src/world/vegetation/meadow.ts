@@ -2,7 +2,7 @@ import type { WorldUniforms } from '../scenery.ts'
 import type { ChunkStream, Tile } from '../../core/chunks.ts'
 import * as T from 'three'
 import { type Site, cliff, meadow, glade, gladeRadius, ancientTree, flowerPatch, ground, fieldPoint, noise } from '../valley.ts'
-import { bankX, bankZ, bough, boughTop, stream } from '../ravine.ts'
+import { bankX, bankZ, bough, boughTop, ravineTrail, stream } from '../ravine.ts'
 
 // One cutout atlas for several clusters of fine grass, wild chrysanthemums
 // and seed heads. It is painted at load time, not redrawn when the wind blows.
@@ -190,7 +190,12 @@ export function makeMeadow(scene: T.Scene, { time, rider, weather }: WorldUnifor
         const x = bankX(s, v), z = bankZ(s, v)
         const y = ground(x, z), patch = noise(.144 * x, .144 * z)
         if (y < .15 || y > 10 || patch < -.58) continue
-        const h = (.47 + random() * .55) * (1 + .39 * patch)
+        let h = (.47 + random() * .55) * (1 + .39 * patch)
+        if (s >= -165 && s <= (i%2 ? 235 : 180)) {
+          const path = Math.abs(v - ravineTrail(s, i%2 ? 1 : -1))
+          const verge = Math.min(path, Math.abs(s-26))
+          h *= .06 + .94*T.MathUtils.smoothstep(verge + patch*.3, .88, 2.3)
+        }
         anchors.push(x, y - .17 * h, z, h)
         details.push(0, random(), patch, -2)
         continue

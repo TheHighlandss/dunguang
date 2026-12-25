@@ -4,7 +4,9 @@ import { abode, abodeRoof, cragAt, eastPeakCover, openLedge } from './sky-crags.
 import { sun } from './environment/sun.ts'
 import { onPeak, peakClearance, peakCourts, spanAt, spanHeight, lecture, quarters, workshop,
   laneCenter, laneStart, laneEnd, laneWidth, laneHeight, onLane, teaHouse } from './peaks.ts'
-import { ravineFloor, ravineHeight, overhang } from './ravine.ts'
+import { across, bankX, bankZ, overhang, ravineFloor, ravineHeight, ravineObstacle,
+  steppingStone, stream, upstream } from './ravine.ts'
+import { gardenPathEnd, gardenPathRise, gardenPathWidth, gardenPathX } from './garden-path.ts'
 
 export { sun }
 
@@ -556,6 +558,19 @@ function elevation(x: number, z: number) {
     }
     h = mix(h, top, 1 - T.MathUtils.smoothstep(edge, 3, site === meadow ? 10.5 : 19 + c * 5 + f * 4))
   }
+  // Cut the winding approach into the slope itself. Keep the full width
+  // of the last bend level enough for a turnaround on foot or on a sword.
+  if (x > herbs.x - 50 && x < herbs.x + 110 && z > herbs.z && z < herbs.z + 140) {
+    const { smoothstep } = T.MathUtils
+    const dx = x - herbs.x, dz = z - herbs.z
+    const v = dx * Math.sin(herbs.angle) + dz * Math.cos(herbs.angle)
+    if (v > 19 && v < gardenPathEnd + 24) {
+      const u = dx * Math.cos(herbs.angle) - dz * Math.sin(herbs.angle) - gardenPathX(v)
+      const edge = Math.max(Math.abs(u) - gardenPathWidth(v), v - gardenPathEnd)
+      const rise = gardenPathRise(v) + (.62 * c + .37 * f) * smoothstep(Math.abs(u), 2, 13)
+      h = mix(h, herbs.y + rise, smoothstep(v, 19, 31) * (1 - smoothstep(edge, 5, 24)))
+    }
+  }
   // The west bank rolls down from the school. Cut the narrow east bank
   // short of the ropes, leaving the full lower bridge passage open.
   if (z > laneStart - 21 && z < laneEnd + 21 && x > 255 && x < 525) {
@@ -613,14 +628,14 @@ const step = 3.25,
 const heights = new Float32Array((count + 1) ** 2)
 const clearance = new Float32Array(heights.length)
 const at = (i: number, j: number) => i + j * (count + 1)
-const index = (x: number) => T.MathUtils.clamp((x + edge) / step, 0, count - 0.001)
+const index = (x: number) => T.MathUtils.clamp((x + edge) / step, 0, count)
 
 // Sample the same two triangles as the terrain, including the steep edges.
 export function ground(x: number, z: number, field = heights) {
   const a = index(x),
     b = index(z - basinZ),
-    i = Math.floor(a),
-    j = Math.floor(b)
+    i = Math.min(count - 1, Math.floor(a)),
+    j = Math.min(count - 1, Math.floor(b))
   const u = a - i,
     v = b - j,
     k = at(i, j)
@@ -629,6 +644,30 @@ export function ground(x: number, z: number, field = heights) {
     h01 = field[k + count + 1],
     h11 = field[k + count + 2]
   return u + v < 1 ? h00 * (1 - u - v) + h10 * u + h01 * v : h11 * (u + v - 1) + h10 * (1 - v) + h01 * (1 - u)
+}
+
+// Use the rendered triangles rather than a flat platform. Reject the water
+// and steep scree independently of the frame rate or the rider's pace.
+export function ravineSurface(s: number, v: number) {
+  if (s < -180 || s > 240) return null
+  const stone = steppingStone(s, v)
+  if (stone !== undefined) return stone
+  const offset = v - stream(s)
+  if (s > 185 && offset < 0) return null
+  const d = Math.abs(offset)
+  if (d < 10 || d > 55 + 4 * Math.sin(s * .079) + 17 * T.MathUtils.smoothstep(s, 185, 228)) return null
+  if (ravineObstacle(s, v)) return null
+  const x = bankX(s, v), z = bankZ(s, v)
+  const y = ground(x, z)
+  if (y < .48) return null
+  const dx = ground(x + .5, z) - ground(x - .5, z)
+  const dz = ground(x, z + .5) - ground(x, z - .5)
+  return dx * dx + dz * dz <= .8 ** 2 ? y : null
+}
+
+export function hitsRavineTree(x: number, y: number, z: number) {
+  if (x < 285 || x > 790 || z > -110 || z < -640) return false
+  return ravineObstacle(upstream(x, z), across(x, z), y - ground(x, z))
 }
 
 export function floorAt(x: number, z: number) {
@@ -719,7 +758,8 @@ export function cameraReach(x: number, y: number, z: number, yaw: number, tilt: 
   let gap = y - floorAt(x, z)
   for (let i = 1; i <= steps; i++) {
     const d = radius * i / steps
-    if (cragAt(x + dx*d, y + dy*d, z + dz*d, .25)) return Math.max(.16,d-.6)
+    if (cragAt(x + dx*d, y + dy*d, z + dz*d, .25) ||
+        hitsRavineTree(x + dx*d, y + dy*d, z + dz*d)) return Math.max(.16,d-.6)
     const next = y + dy * d - floorAt(x + dx * d, z + dz * d)
     if (next < 0) {
       const contact = radius * (i - 1 + gap / (gap - next)) / steps
@@ -846,33 +886,6 @@ export function terrain(scene: T.Scene, material: T.Material, chunks = new Chunk
         return detail
       }, { fallback })
     }
-  // Enclose the playable basin with three separate bands of distant ridges.
-  // Spend more of the same triangle budget along the skyline.
-  const sectors = 1408, rows = 12
-  for (let row = 0; row < 3; row++) {
-    const geo = new T.PlaneGeometry(1, 1, sectors, rows)
-    const pos = geo.attributes.position
-    const lightness = []
-    for (let i = 0; i < pos.count; i++) {
-      const a = ((i % (sectors + 1)) / sectors) * Math.PI * 2,
-        t = 1 - Math.floor(i / (sectors + 1)) / rows
-      const u = Math.sin(a),
-        v = Math.cos(a)
-      const ridge =
-        112 +
-        row * 113 +
-        noise(u * 7 + row, v * 7) * 137 +
-        noise(u * 22, v * 22 + row) * 68 +
-        noise(u * 74, v * 74) * 35 +
-        noise(u * 189, v * 189 + row) * 14
-      const r = edge + row * 356 + t * 226 + noise(u * 29 + row, v * 32 + t) * 75
-      pos.setXYZ(i, u * r, t * (ridge + 35 + noise(u * 124, v * 124 + t) * 16) - 35, basinZ + v * r)
-      lightness.push(0.64)
-    }
-    geo.setAttribute('lit', new T.Float32BufferAttribute(lightness, 1))
-    geo.computeVertexNormals()
-    scene.add(new T.Mesh(geo, material))
-  }
   // Sweep from the sun-facing edge. Carry the shadow ceiling down one row
   // at a time, so mist can catch the light even above a shaded valley floor.
   const horizon = new Float32Array(count + 1)

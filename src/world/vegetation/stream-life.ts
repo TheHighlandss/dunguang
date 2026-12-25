@@ -4,6 +4,7 @@ import { canopyBirds } from './canopy-birds.ts'
 import { deerHerd } from './deer.ts'
 import { furMaterial } from './fur.ts'
 import { macaque } from './macaque.ts'
+import { streamTrail } from './stream-trail.ts'
 import { understory } from './understory.ts'
 import { bankX, bankZ, cave, ravine, stream, upstream, across } from '../ravine.ts'
 import { ground, noise } from '../valley.ts'
@@ -129,11 +130,18 @@ export function streamLife(scene: T.Scene, trees: T.Group, granite: T.Texture, t
   fork.add(new T.Mesh(mergeGeometries(branches),new T.MeshLambertMaterial({ map:bark, color:0x8d765c })))
   const monkey = macaque(fork, pelt)
 
+  const banks = new T.Group()
+  banks.position.copy(group.position)
+  banks.quaternion.copy(group.quaternion)
+  scene.add(banks)
+  const trail = streamTrail(banks, granite)
   const plants = understory(group, timeUniform)
   const birds = canopyBirds(group)
-  return (player: T.Vector3, time: number, speed: number, camera: T.Camera, mirror: T.Camera | null) => {
+  function update(player: T.Vector3, time: number, speed: number, camera: T.Camera, mirror: T.Camera | null) {
     table.visible=player.distanceToSquared(table.position)<80**2
-    group.visible = player.distanceToSquared(group.position) < 270**2
+    const rangeSquared = player.distanceToSquared(group.position)
+    trail.update(time, rangeSquared)
+    group.visible = rangeSquared < 270**2
     if (!group.visible) return
     const s = upstream(player.x,player.z), v = across(player.x,player.z)
     plants(camera,mirror)
@@ -142,4 +150,5 @@ export function streamLife(scene: T.Scene, trees: T.Group, granite: T.Texture, t
     if (fork.visible) monkey(time, T.MathUtils.clamp((bend-s)*.13,-1,1))
     birds(time, speed>25 && player.y>34 && player.y<122 && s*s+v*v < 89**2)
   }
+  return { update, callFireflies: trail.call }
 }

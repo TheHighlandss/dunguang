@@ -264,9 +264,10 @@ export function makeTrails(scene: T.Scene) {
   geo.setIndex(indices)
   const time = { value: 0 },
     wind = { value: 0 },
-    dash = { value: 0 }
+    dash = { value: 0 },
+    leaf = { value: 0 }
   const mat = new T.ShaderMaterial({
-    uniforms: { time, wind, dash },
+    uniforms: { time, wind, dash, leaf },
     transparent: true,
     depthWrite: false,
     side: T.DoubleSide,
@@ -275,7 +276,7 @@ export function makeTrails(scene: T.Scene) {
       void main(){tc=uv;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}`,
     fragmentShader: `
       varying vec2 tc;
-      uniform float time,wind,dash;
+      uniform float time,wind,dash,leaf;
       void main(){
         float y=tc.y;
         float phase=time*3.9-y*19.;
@@ -292,6 +293,7 @@ export function makeTrails(scene: T.Scene) {
         vec3 c=mix(vec3(.125,.91,.82),vec3(.39,.68,1.),y);
         float core=exp(-18.*abs(x+.024*sin(phase*2.)))*dash;
         vec3 light=c*veil*(1.+.52*dash)+vec3(.52,.94,1.)*filaments*(1.+dash);
+        light=mix(light,vec3(.53,1.,.22)*veil+vec3(.83,1.,.54)*filaments*(1.+dash),leaf);
         gl_FragColor=vec4(light+vec3(1.,.95,.64)*core*.7,fade*wind);
       }`,
   })
@@ -299,7 +301,8 @@ export function makeTrails(scene: T.Scene) {
   ribbon.frustumCulled = false
   scene.add(ribbon)
   const rotation = new T.Quaternion()
-  return (root: T.Object3D, t: number, reset: boolean, speed: number, surge = 0) => {
+  return (root: T.Object3D, t: number, reset: boolean, speed: number, surge = 0, onLeaf = false) => {
+    leaf.value = Number(onLeaf)
     dash.value = surge
     time.value = t
     wind.value = speed
@@ -313,7 +316,7 @@ export function makeTrails(scene: T.Scene) {
     head.across.set(1, 0, 0).applyQuaternion(rotation)
     let end = 0
     for (const point of history) {
-      const age = (t - point.time) / 0.365
+      const age = (t - point.time) / (onLeaf ? .205 : .365)
       if (age > 1) break
       const { center, across } = point
       const w = 0.362 + age * 0.92 + surge * (0.25 + age * 0.62)

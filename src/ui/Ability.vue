@@ -66,8 +66,8 @@ function release(event: PointerEvent, button: TouchButton) {
       id="dash"
       :class="{ active: hud.dashing, wait: hud.cooling }"
       @click="commands.dash()"
-      :title="hud.dashing ? '收势，结束冲刺 (空格)' : '御剑冲刺 5 秒 (空格)'"
-      :aria-label="hud.dashing ? '结束冲刺' : '御剑冲刺'"
+      :title="hud.dashing ? '收势，结束冲刺 (空格)' : '飞行冲刺 5 秒 (空格)'"
+      :aria-label="hud.dashing ? '结束冲刺' : '飞行冲刺'"
     >
       <svg viewBox="0 0 80 80">
         <circle cx="40" cy="40" r="38" stroke="#ffe8a4" />

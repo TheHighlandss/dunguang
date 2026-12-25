@@ -2,6 +2,8 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { chenPortrait } from '../character/rig.ts'
 import { makeFace } from '../character/portraits.ts'
+import { glade } from '../world/valley.ts'
+import { makeSidestep } from './spacing.ts'
 
 const { sin, cos, PI } = Math
 const { smoothstep, lerp } = T.MathUtils
@@ -504,6 +506,7 @@ export function makeChen(scene: T.Scene, portraits: T.Texture, point: T.Vector3,
   glow.visible = false
   glow.frustumCulled = false
   scene.add(root, glow)
+  const stepAside = makeSidestep()
   let departure: number | undefined,
     facing: number,
     direction = 0
@@ -543,7 +546,10 @@ export function makeChen(scene: T.Scene, portraits: T.Texture, point: T.Vector3,
       point.y + lift * 1.4 + 2.85 * travel,
       point.z - 6.5 * travel * cos(direction)
     )
-    root.rotation.y = departure === undefined ? angle(player) : lerp(facing, direction, smoothstep(age, 0.33, 1.43))
+    if (departure === undefined && !talking) stepAside(glade, root.position, player)
+    root.rotation.y = departure === undefined
+      ? Math.atan2(root.position.x - player.x, root.position.z - player.z)
+      : lerp(facing, direction, smoothstep(age, 0.33, 1.43))
     root.scale.y = 1 + 0.003 * breath - 0.028 * bow
     head.rotation.set(
       0.33 * look - 0.24 * (1 - look) - 0.4 * bow + 0.022 * breath,

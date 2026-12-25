@@ -6,7 +6,7 @@ import { createHud, defaultFirstPerson, type FolioPage, type GameEvent, type Hud
 export const useGameUI = defineStore('game-ui', () => {
   const hud = shallowReactive(createHud())
   const selecting = ref(false)
-  const settings = shallowRef({ firstPerson: defaultFirstPerson, muted: true, weather: 'auto' as Weather })
+  const settings = shallowRef({ firstPerson: defaultFirstPerson, muted: true, weather: 'auto' as Weather, sensitivity: 100, invertY: false })
   const pause = shallowRef<{ paused: boolean, day: number, court?: string }>({ paused: false, day: 1 })
   const history = shallowRef<{ source: string, text: string }[]>([])
   const folio = shallowRef<FolioPage | null>(null)

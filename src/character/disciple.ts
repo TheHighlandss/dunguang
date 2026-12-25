@@ -78,24 +78,31 @@ function clothMaterial(weather: T.Vector4, breeze: T.IUniform<T.Vector3>, clock:
           float fade=1.-smoothstep(.17,.47,fwidth(repeatV));
           vec2 d=abs(fract(vec2(u+repeatV,u-repeatV))-.5);
           float knot=seam(min(d.x,d.y),.052);
-          cloth*=.84+.26*fade*knot+.22*seam(abs(u-.5)-.43,.031);
-          glint=.062;
+          float rails=seam(abs(u-.5)-.43,.031);
+          float diamond=cos(6.283185*repeatV)*cos(6.283185*u);
+          cloth*=.76+.25*fade*knot+.32*rails+.14*fade*diamond;
+          glint=.054+.054*rails;
         }else if(fabric.w>4.5){
           light=.64+.27*sun+.09*bounce;
           glint=.012;
         }else if(fabric.w>3.5){
-          float strand=440.*u+sin(11.*v+u*8.);
-          float sheen=pow(max(0.,dot(N,normalize(V+vec3(-.45,.2,.1)))),8.);
-          float fine=1.-smoothstep(1.,4.,fwidth(strand));
-          cloth+=vec3(.057,.05,.047)*sheen;
-          cloth*=1.+.12*sin(strand)*fine+.095*sin(82.*u+sin(7.*v));
-          glint=.073;
+          float sweep=sin(7.*v+6.283*u);
+          float strand=157.08*u+3.4*sweep;
+          float fine=1.-smoothstep(1.,3.6,fwidth(strand));
+          float bundle=cos(37.7*u+1.3*sweep);
+          float sheen=pow(max(0.,dot(N,normalize(V+vec3(-.45,.2,.1)))),14.);
+          cloth*=1.+.18*sin(strand)*fine+.16*bundle;
+          cloth+=vec3(.088,.068,.053)*sheen*(.71+.29*bundle);
+          glint=.051;
           edge*=.42;
         }else if(fabric.w>2.5){
           cloth*=.82+.2*sin(v*3.14);
           cloth*=1.-.33*seam(v-.044,.035);
           cloth+=.054*seam(v-.89,.018);
-          glint=.095;
+          float stitches=u*42.;
+          float detail=1.-smoothstep(.17,.48,fwidth(stitches));
+          cloth+=vec3(.1,.079,.055)*seam(v-.18,.04)*smoothstep(-.15,.4,cos(6.283185*stitches))*detail;
+          glint=.095+.044*seam(v-.81,.097);
         }else if(fabric.w>1.5){
           vec2 d=abs(fract(vec2(u+v*6.,u-v*6.))-.5);
           float stitch=seam(min(d.x,d.y),.021);
@@ -112,8 +119,7 @@ function clothMaterial(weather: T.Vector4, breeze: T.IUniform<T.Vector3>, clock:
           float filigree=smoothstep(.84,.97,scroll)*(1.-smoothstep(.36,.45,r));
           cloth=mix(cloth,ink,fade*.84*filigree);
           cloth=mix(cloth,gilt,.65*fade*seam(scroll-.78,.095)*(1.-smoothstep(.32,.46,r)));
-          float cord=cos(v*403.+u*38.)*(1.-smoothstep(.8,3.,fwidth(v*403.)));
-          cloth=mix(cloth,gilt*(.88+.17*cord),smoothstep(.79,.81,u));
+          cloth=mix(cloth,ink,.37*smoothstep(.79,.81,u));
           cloth=mix(cloth,ink,.77*(seam(u-.75,.032)+seam(u-.975,.024)));
           cloth=mix(cloth,gilt,.8*(seam(u-.68,.014)+seam(u-.19,.014)));
           cloth*=1.-.17*seam(u-.71,.012)-.22*seam(u-.15,.018);
@@ -123,6 +129,14 @@ function clothMaterial(weather: T.Vector4, breeze: T.IUniform<T.Vector3>, clock:
         float grain=sin(55.*v+9.*sin(23.*u))*cos(91.*u+3.*sin(33.*v));
         float detail=1.-smoothstep(.23,1.45,fwidth(91.*u)+fwidth(55.*v));
         float yarn=fabric.w<3.5?.027*weave+.024*detail*grain:0.;
+        vec3 tangent=dFdx(eye)*dFdy(tc.y)-dFdy(eye)*dFdx(tc.y);
+        if(fabric.w<2.5){
+          // Broad satin sheen stays visible after the yarn detail fades.
+          vec3 halfDir=normalize(V+L);
+          float warp=dot(tangent,halfDir)*inversesqrt(max(1.e-20,dot(tangent,tangent)));
+          float sheen=pow(max(0.,1.-warp*warp),8.)*spec*spec;
+          cloth+=vec3(.063,.056,.048)*sheen;
+        }
         vec3 col=cloth*(light+yarn)+glint*pow(spec,19.)+edge*vec3(.15,.135,.11);
         col+=vec3(.17,.125,.08)*bounce*bounce+.51*rimLight(N,V,edge);
         col*=vec3(1.)-weather.z*vec3(.44,.33,.16)-weather.w*vec3(.11,.075,.055);
@@ -238,15 +252,30 @@ export function tailorCoats(
   })
   for (const s of [-1, 1]) {
     const arm = s < 0 ? 'LeftArm' : 'RightArm'
-    panel(28, 36, 0xb29358, shoulder, (u, v) => {
+    const mantle: Sample = (u, v) => {
       const arc = (v - 0.5) * 4.52
-      const rim = 0.008 * sin(PI * smoothstep(u, 0.72, 1)) - 0.009 * u ** 10 + 0.004 * cos(u * 29) * (1 - u) ** 2
+      const rim = 0.008 * sin(PI * smoothstep(u, 0.72, 1)) - 0.009 * u ** 10
+        + 0.004 * cos(u * 29) * (1 - u) ** 2 + .004 * exp(-2200 * (u - .68) ** 2)
       const x = s * (0.114 + 0.221 * u - (0.052 + 0.05 * u ** 3) * (1 - cos(arc))) - 0.006
       const y = 1.406 + cos(arc) * (0.124 + rim) - 0.126 * u ** 3
       const z = 0.035 * u + sin(arc) * (0.155 - 0.026 * u + rim)
       const weight = smoothstep(u, 0.28, 0.95)
       return [x, y, z, 0.82 + 0.17 * cos(arc) + rim * 8 - 0.34 * (1 - u) ** 3, ['Chest', arm, weight]]
-    })
+    }
+    panel(34, 40, 0xb29358, shoulder, mantle)
+    // Two interlaced strips ride over the rolled shoulder edge. Sample
+    // the underlying cloth so the braid follows exactly the same arm bend.
+    for (const twist of [1, -1]) {
+      panel(3, 84, 0xd4b473, plain, (u, v) => {
+        const phase = 22 * PI * v
+        const across = .879 + .043 * twist * sin(phase) + .084 * (u - .5)
+        const [x, y, z, shade, bones] = mantle(across, v)
+        const over = twist * cos(phase)
+        const lift = .0038 + .0027 * over + .0025 * sin(PI * u)
+        const arc = (v - .5) * 4.52
+        return [x + s * lift, y + lift * cos(arc), z + lift * sin(arc), shade * (.9 + .18 * over), bones]
+      })
+    }
   }
   finish('mantle')
   giftCoat(panel, finish)
@@ -335,15 +364,20 @@ export function tailorCoats(
       new T.Vector3(s * 0.112, 1.255, -0.201),
       new T.Vector3(s * 0.111, 1.145 + 0.031 * s, -0.177),
     ])
-    for (let i = -2; i <= 2; i++) {
-      panel(i ? 7 : 20, 24, 0x171214, hair, (u, v) => {
-        const angle = u * tau, t = v * (1 - abs(i) * 0.052 + 0.035 * i)
+    for (let i = -3; i <= 3; i++) {
+      const size = abs(i)
+      const phase = 1.48 * i + .52 * s
+      panel(i ? (size === 3 ? 4 : 6) : 16, 24, 0x171214, hair, (u, v) => {
+        const angle = u * tau + .23 * sin(7 * v + phase)
+        const t = v * (1 - size * .046 + .034 * sin(phase) - .026 * i - .018)
         const p = line.getPoint(t)
-        const fan = 1 - v ** 4
-        const w = (i ? 0.008 / abs(i) : 0.024) * fan + 0.0005
-        const x = p.x + cos(angle) * w + i * (0.011 + 0.004 * sin(7 * t + i)) * (1 - 0.28 * v)
-        const z = p.z + sin(angle) * w * 0.61 - (i ? 0.01 : 0)
-        return [x, p.y, z, 1 + 0.07 * i, ['Head', 'Chest', smoothstep(t, 0.15, 0.47)]]
+        const fan = (1 - v ** 2.55) * (1 + .085 * sin(11 * t + phase))
+        const w = [0.018, .007, .0032, .0013][size] * fan + .00014
+        const spread = sin(PI * t * .83)
+        const x = p.x + cos(angle) * w + i * (.006 + .004 * spread)
+          + .008 * spread * sin(9 * t + phase) + .008 * v ** 3 * cos(phase)
+        const z = p.z + sin(angle) * w * .62 - (i ? .011 + .005 * sin(8 * t + phase) : 0)
+        return [x, p.y, z, 1 + .14 * sin(phase), ['Head', 'Chest', smoothstep(t, .15, .47)]]
       })
     }
   }

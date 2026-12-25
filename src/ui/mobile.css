@@ -33,53 +33,70 @@ body:has(#fullGuide[open]) #screen { visibility: hidden }
   #fullGuide h2 { font-size: 20px }
   #fullGuide button { margin-top: 6px }
 }
-/* Keep the scene picker usable vertically. Only gameplay needs two thumbs. */
+/* Only the game rotates. The scene picker stays upright even with rotation lock enabled. */
 @media (pointer: coarse) and (orientation: portrait) {
-  #ui > :not(#rotateDevice) { visibility: hidden }
-  #rotateDevice {
-    display: flex;
-    position: fixed;
-    inset: 0;
-    z-index: 6;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    isolation: isolate;
-    background: #102a32;
-    text-shadow: 0 2px 8px #061721;
-    font-family: var(--kai);
+  #sky, #shade, #rush, #hud, #screen, #folio {
+    inset: 0 auto auto 100%;
+    width: 100dvh;
+    height: 100dvw;
+    transform: rotate(90deg);
+    transform-origin: top left;
   }
-  #rotateDevice::before { content: ""; position: absolute; inset: 0; opacity: .35 }
-  #rotateDevice svg { width: 88px; color: var(--gold); stroke-width: 2 }
-  #rotateDevice h2 { margin: 12px 0; font-size: 28px; font-weight: 400; letter-spacing: .12em }
-  #rotateDevice p { margin: 0; color: var(--paper); font-size: 16px }
-  #rotateDevice button {
-    margin-top: 34px;
-    padding: 12px 30px;
-    border: 1px solid #f4daa8ba;
-    border-radius: 4px;
-    background: #143438c9;
-    color: var(--gold);
-    letter-spacing: .1em;
+  #ui {
+    --safe-left: env(safe-area-inset-top);
+    --safe-right: env(safe-area-inset-bottom);
+    --safe-top: env(safe-area-inset-right);
+    --safe-bottom: env(safe-area-inset-left);
   }
+  #ui:not([inert]) ~ #fullGuide {
+    inset: 50% auto auto 50%;
+    margin: 0;
+    transform: translate(-50%, -50%) rotate(90deg);
+    max-width: none;
+    width: min(90dvh, 520px);
+    max-height: 92dvw;
+    padding-block: 12px;
+  }
+  #screen, #folio, #fullGuide { touch-action: pan-x pan-y }
+  #history { max-width: min(92dvh, 560px) }
+  #folio { grid-template-columns: minmax(0, 1fr); padding: 9px max(12px, var(--safe-right)) 9px max(12px, var(--safe-left)) }
+  #folio article { width: min(94dvh, 740px); max-width: 100%; max-height: 100%; padding: 15px 20px }
+  #folio.book article { width: min(94dvh, 610px) }
+  #folio.flowers article { width: min(94dvh, 830px) }
 }
-
-@media (pointer: coarse) and (orientation: landscape) {
+@media (pointer: coarse) and (orientation: portrait) and (min-height: 561px) {
+  #hud.walking h1, #hud.walking .seal, #hud #location { display: block }
+  #hud.walking #location { border-left: 1px solid #ffe7a07d; margin-left: 6px; padding-left: 10px }
+}
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 480px) and (max-aspect-ratio: 2/3) {
+  #folio.flowers {
+    place-items: center end;
+    padding-right: max(4dvh, var(--safe-right));
+    background: linear-gradient(90deg, transparent 45%, #031719ae);
+  }
+  #folio.flowers article { width: 47dvh; padding: 16px; font-size: 16px; line-height: 1.5 }
+}
+@media (max-height: 520px), (pointer: coarse) and (max-width: 520px) {
+  #markers { --marker-top: 111px }
+  .place { font-size: 16px }
+  .place::after { height: 10px }
+}
+@media (pointer: coarse) {
   body { overscroll-behavior: none; -webkit-user-select: none; -webkit-touch-callout: none }
   #hud {
-    --left: max(2.8vw, env(safe-area-inset-left) + 8px);
-    --right: max(2.8vw, env(safe-area-inset-right) + 8px);
-    --top: max(2.6dvh, env(safe-area-inset-top) + 4px);
-    --base: max(5.8dvh, env(safe-area-inset-bottom) + 5px);
-    --key: clamp(46px, 14.5dvh, 68px);
+    --left: max(2.8dvmax, var(--safe-left, env(safe-area-inset-left)) + 8px);
+    --right: max(2.8dvmax, var(--safe-right, env(safe-area-inset-right)) + 8px);
+    --top: max(2.6dvmin, var(--safe-top, env(safe-area-inset-top)) + 4px);
+    --base: max(5.8dvmin, var(--safe-bottom, env(safe-area-inset-bottom)) + 5px);
+    --key: clamp(46px, 14.5dvmin, 68px);
     --primary: calc(1.36 * var(--key));
-    --hand: calc(var(--right) + 1.6vw);
+    --hand: calc(var(--right) + 1.6dvmax);
   }
   #hud button { touch-action: none; text-shadow: 0 1px 4px #051e23 }
   #hud button:hover { filter: none; transform: none }
   #hud button:is(:active, [data-held]) { filter: brightness(1.28); transform: scale(.93) }
   #hud header { top: var(--top); left: var(--left); height: 39px; gap: 9px }
-  #hud h1 { font-size: clamp(26px, 7.6vh, 38px) }
+  #hud h1 { font-size: clamp(26px, 7.6dvmin, 38px) }
   #hud .seal { font-size: 11px }
   #hud .location { font-size: 16px; letter-spacing: .1em; padding-left: 10px }
   #hud nav { top: var(--top); right: var(--right); gap: 6px }
@@ -90,9 +107,9 @@ body:has(#fullGuide[open]) #screen { visibility: hidden }
   #hud #map:not([aria-expanded=true]) {
     top: calc(var(--top) + 52px);
     right: var(--right);
-    width: clamp(64px, 23dvh, 114px);
+    width: clamp(64px, 23dvmin, 114px);
   }
-  #map[aria-expanded=true] { top: 50%; right: 50%; translate: 50% -50%; width: min(84dvh, 480px) }
+  #map[aria-expanded=true] { top: 50%; right: 50%; translate: 50% -50%; width: min(84dvmin, 480px) }
   #hud #map span { display: none }
   #map[aria-expanded=true] ~ :is(#bulletin, #prompt, #arrival) { visibility: hidden }
   #hud #taleAction {
@@ -112,20 +129,20 @@ body:has(#fullGuide[open]) #screen { visibility: hidden }
   #stats strong { font-size: 23px }
   #stats small { font-size: 12px; margin-left: 3px }
   #height { display: inline; margin-left: 8px; font-size: 13px }
-  #hud #arrival { bottom: var(--base); font-size: clamp(13px, 3.8vh, 17px); padding: 5px 24px }
+  #hud #arrival { bottom: var(--base); font-size: clamp(13px, 3.8dvmin, 17px); padding: 5px 24px }
   #hud #scoutInfo { top: var(--top); left: 50%; padding: 2px 14px }
   #hud #bulletin, #hud.aboard #bulletin, #hud #scoutInfo:not([hidden]) ~ #bulletin {
     top: calc(var(--top) + 46px);
     left: 50%;
-    max-width: min(52vw, 570px);
-    font-size: clamp(13px, 3.3vh, 16px);
+    max-width: min(52dvmax, 570px);
+    font-size: clamp(13px, 3.3dvmin, 16px);
   }
   #hud #prompt, #hud.aboard #prompt, #hud #scoutInfo:not([hidden]) ~ #prompt {
     top: auto;
     bottom: calc(var(--base) + 3px);
     width: max-content;
-    max-width: min(44vw, 540px);
-    font-size: clamp(14px, 3.8vh, 18px);
+    max-width: min(44dvmax, 540px);
+    font-size: clamp(14px, 3.8dvmin, 18px);
     white-space: normal;
     text-align: center;
     padding: 4px 16px;
@@ -133,7 +150,7 @@ body:has(#fullGuide[open]) #screen { visibility: hidden }
   }
   #hud:has(#arrival) #prompt { bottom: calc(var(--base) + 66px) }
   #hud:not(.walking):has(#mount:not([hidden])) #prompt {
-    left: calc(var(--left) + 2vw + var(--key) * 2.18);
+    left: calc(var(--left) + 2dvmax + var(--key) * 2.18);
     right: calc(var(--hand) + var(--key) * 2.8 + 144px);
     width: auto;
     max-width: none;
@@ -142,7 +159,7 @@ body:has(#fullGuide[open]) #screen { visibility: hidden }
 
   #stick {
     position: absolute;
-    left: calc(var(--left) + 2vw);
+    left: calc(var(--left) + 2dvmax);
     bottom: var(--base);
     display: grid;
     place-items: center;
@@ -191,12 +208,13 @@ body:has(#fullGuide[open]) #screen { visibility: hidden }
     position: absolute;
     bottom: 11%;
     color: var(--paper);
-    font: clamp(13px, 3.55vh, 17px) var(--kai);
+    font: clamp(13px, 3.55dvmin, 17px) var(--kai);
     letter-spacing: .1em;
     left: 0;
     right: 0;
     content: "召剑";
   }
+  #hud.walking.leaf #mount::after { content: "踏叶" }
   #dash:not(.active):not(.wait)::after { content: "冲刺" }
   #hud :is(#up, #down, #boost) {
     position: absolute;
@@ -206,7 +224,7 @@ body:has(#fullGuide[open]) #screen { visibility: hidden }
     justify-content: center;
     width: var(--key);
     height: var(--key);
-    font-size: clamp(14px, 4vh, 18px);
+    font-size: clamp(14px, 4dvmin, 18px);
     background: radial-gradient(ellipse at top, #31726fb0, #0a303ce3 80%);
     border: 1px solid #ffe5aece;
     box-shadow: inset 0 0 0 3px #0d31377a, inset 0 0 0 4px #b4eddf59, 0 2px 6px #03192888;
@@ -229,10 +247,10 @@ body:has(#fullGuide[open]) #screen { visibility: hidden }
   }
 }
 
-@media (pointer: coarse) and (orientation: landscape) and (max-width: 760px) {
+@media (pointer: coarse) and (max-width: 760px) and (max-height: 760px) {
   #hud:has(#scoutInfo:not([hidden])) header { display: none }
   #hud #scoutInfo { left: var(--left); transform: none; padding-left: 0 }
-  #hud #prompt { max-width: 38vw }
+  #hud #prompt { max-width: 38dvmax }
   #hud #arrival { padding: 4px 10px; letter-spacing: 0 }
   #hud:not(.walking) #mount span { display: none }
   #hud:not(.walking) #mount::after { content: "收剑" }
@@ -241,9 +259,10 @@ body:has(#fullGuide[open]) #screen { visibility: hidden }
     padding: 4px;
   }
 }
-@media (pointer: coarse) and (orientation: landscape) and (max-height: 340px) {
+@media (pointer: coarse) and (max-height: 340px), (pointer: coarse) and (max-width: 340px) {
   #hud #board, #hud #up { right: calc(var(--hand) + var(--key) * 1.6) }
   #hud #down { right: calc(var(--hand) + var(--key) * 2.8) }
+  #hud:not(.walking).leaf #mount::after { content: "落地" }
   #hud nav { gap: 4px }
   #hud #map:not([aria-expanded=true]) { top: calc(var(--top) + 45px); width: 60px }
 }

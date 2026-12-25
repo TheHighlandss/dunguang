@@ -1,5 +1,6 @@
 import * as T from 'three'
-import { arch, bamboo, beds, courses, lane, porch, pots, rack, riser, steps, terrace, tread } from './garden.ts'
+import { arch, bamboo, beds, courses, lane, porch, pots, rack, riser, steps, terrace, tread,
+  gardenPathGround, gardenPathLevel, gardenPathStart, gardenPathWidth, gardenPathX } from './garden.ts'
 
 interface Tools {
   paint(geometry: T.BufferGeometry, color: number, surface?: number): void
@@ -226,13 +227,16 @@ export function gardenBuildings({paint,box,line}: Tools) {
     }
     box(u,y+1.82,rack.z+.39,.124,.049,.113,0x8b301f)
   }
-  for(const [u,v,base] of [[-2.04,8.69,1.48],[2.04,8.69,1.48],[-2.3,-7.34,4.2]]) {
+  function lantern(u:number,v:number,base:number) {
     box(u,base+.45,v,.154,.94,.151,wood)
     box(u,base+.96,v,.36,.46,.33,0xffcb71)
     for (const s of sides)for(const k of sides)box(u+s*.173,base+.98,v+.16*k,.046,.5,.043,ink)
     for (const h of [.71,1.21])box(u,base+h,v,.48,.085,.48,ink)
     box(u,base+1.28,v,.32,.103,.32,chestnut)
   }
+  lantern(-2.04,8.69,1.48)
+  lantern(2.04,8.69,1.48)
+  lantern(-2.3,-7.34,4.2)
   // Exposed rock around the head of the spring, with a cleft for the fall.
   for (const [x,y,z,w,h,d] of [
     [16.7,5.3,-9.5,5.8,7.8,4.3],[13.6,5,-11.7,3.8,6.1,3.4],
@@ -259,6 +263,71 @@ export function gardenBuildings({paint,box,line}: Tools) {
   }
   for(const [u,v,w,h,d] of [[-5.49,5.74,1.36,1.57,1.14],[-6.28,6.35,1.07,.97,.9],
     [-4.77,6.36,.68,.83,.73],[-4.79,4.87,.69,.76,.84]]) rock(u,1.24,v,w,h,d,1)
+
+  // Bend the trail, including individual slabs, over the terrain triangles.
+  // A single strip of worn earth shows through the gaps in the paving.
+  const strip:number[] = []
+  function pathVertex(side:number,z:number) {
+    const x = gardenPathX(z) + side
+    const edge = Math.abs(side) > 1.8
+    strip.push(x,gardenPathLevel(x,z)-(edge ? .045 : .012),z)
+  }
+  const across = [-1.93,-1.28,0,1.28,1.93]
+  for(let z=gardenPathStart;z<85;z+=.5) {
+    for(let i=1;i<across.length;i++){
+      const a=across[i-1], b=across[i]
+      pathVertex(a,z); pathVertex(a,z+.5); pathVertex(b,z)
+      pathVertex(b,z); pathVertex(a,z+.5); pathVertex(b,z+.5)
+    }
+  }
+  const track = new T.BufferGeometry()
+  track.setAttribute('position',new T.Float32BufferAttribute(strip,3))
+  track.computeVertexNormals()
+  paint(track,0x967553,18)
+
+  for(let z=17.98;z<86;z+=.83) {
+    for(const side of sides) {
+      if(z>68 && rand()<(z-68)/24)continue
+      const slab = new T.CylinderGeometry(.96,1,.098,6)
+      slab.rotateY(rand()*2).scale(.54+.24*rand(),1,.36+.19*rand())
+      const p=slab.attributes.position
+      const offset=side*(.52+.22*rand()), v=z+.12*rand()
+      for(let i=0;i<p.count;i++) {
+        const b=v+p.getZ(i), a=gardenPathX(b)+offset+p.getX(i)
+        p.setXYZ(i,a,gardenPathLevel(a,b)+p.getY(i)-.02,b)
+      }
+      slab.computeVertexNormals()
+      paint(slab.toNonIndexed(),[0xa7957b,0x907e64,0xa89e8b,0xb3a48b][Math.floor(rand()*4)],19)
+    }
+  }
+
+  // The lower fence ends in two lamps framing the open path. Short rails
+  // reappear only on the outside of bends, leaving the view down-valley clear.
+  function rail(posts:T.Vector3[]) {
+    for (const {x,y,z} of posts) {
+      box(x,y+.37,z,.138,1.02,.14,wood,.12)
+      box(x,y+.82,z,.175,.064,.175,chestnut)
+    }
+    for (const h of [.34,.71]) line(posts.map(p=>point(p.x,p.y+h,p.z)),.055,chestnut)
+  }
+  for(const side of sides){
+    lantern(side*3.42,18.67,0)
+    rail(Array.from({length:10},(_,i)=>point(side*(4.03+i*1.75),0,18.56)))
+  }
+  for(const [side,start,count] of [[1,31,7],[-1,46,6],[1,57,6],[-1,65,5],[1,84,6],[-1,86,5]]) {
+    const posts=Array.from({length:count},(_,i)=>{
+      const z=start+i*1.55, x=gardenPathX(z)+side*(gardenPathWidth(z)+.53)
+      return point(x,gardenPathGround(x,z),z)
+    })
+    rail(posts)
+    const {x,y,z}=posts[0]
+    lantern(x,z,y)
+  }
+  for(let i=0;i<56;i++){
+    const z=22+76*rand()
+    const x=gardenPathX(z)+(i%2?1:-1)*(gardenPathWidth(z)+1.5+rand()*2.7)
+    rock(x,gardenPathGround(x,z)-.18,z,.56+rand()*.84,.44+rand()*.75,.45+.59*rand())
+  }
 }
 
 // Seen above the northern pass, outside the playable circle. Jagged spurs

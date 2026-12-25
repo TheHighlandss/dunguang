@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { MovementInput } from '../src/core/input.ts'
+import { gameViewport, MovementInput } from '../src/core/input.ts'
 import { FrameClock } from '../src/core/clock.ts'
 import { hasFoundGlade, loadTales, markGladeFound, saveTales } from '../src/core/progress.ts'
 
@@ -17,6 +17,28 @@ test('side keys turn or strafe and trim keys only adjust a stationary sword', ()
   input.touch.y = 0.73
   input.touch.x = 0.13
   assert.deepEqual(input.read(true, false), { forward: 1, turn: 0, strafe: 1, up: 0, boost: true })
+})
+
+test('rotation lock keeps joystick, look and boost drags aligned with the landscape camera', () => {
+  const portrait = gameViewport(390, 844, true)
+  const landscape = gameViewport(844, 390, false)
+  assert.equal(portrait.width, landscape.width)
+  assert.equal(portrait.height, landscape.height)
+  assert.deepEqual(portrait.point(390, 0), { x: 0, y: 0 })
+  assert.deepEqual(portrait.point(0, 844), { x: 844, y: 390 })
+  assert.deepEqual(portrait.delta(15, 30), landscape.delta(30, -15))
+  assert.deepEqual(portrait.point(115, 740), landscape.point(740, 275))
+
+  const input = new MovementInput()
+  const stick = portrait.point(80, 105)
+  input.startStick(1, stick.x, stick.y, 40)
+  const finger = portrait.point(112, 129)
+  input.moveStick(finger.x, finger.y)
+  assert.deepEqual(input.read(false, false), { forward: 0.8, turn: 0, strafe: 0.6, up: 0, boost: false })
+
+  const desktop = gameViewport(600, 850, false)
+  assert.equal(desktop.width, 600)
+  assert.deepEqual(desktop.point(180, 635), { x: 180, y: 635 })
 })
 
 test('the stick moves relative to the view without turning, on foot or in flight', () => {

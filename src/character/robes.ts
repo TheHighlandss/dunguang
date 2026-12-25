@@ -7,6 +7,7 @@ import { tailorCoats, type Weights } from './disciple.ts'
 import { fingerlessGloves, silkSkirt } from './gift.ts'
 import { type Piece, type Dye, Wardrobe } from './wardrobe.ts'
 import { makeFace } from './portraits.ts'
+import { sampleSection } from './section.ts'
 import { sun, rimLight } from '../world/environment/sun.ts'
 
 const tau = Math.PI * 2
@@ -20,7 +21,7 @@ export function dress(rig: Rig, portraits: T.Texture, weather: T.Vector4, skirt?
   const waist = new T.Group(),
     head = new T.Group(),
     chest = new T.Group()
-  const fabric = drape(body, head, waist, chest, wardrobe, weather)
+  const fabric = drape(body, head, waist, chest, joints.RightHand.bone, wardrobe, weather)
   const wind = { value: 0 }
   if (skirt) {
     const silk = silkSkirt(skirt, fabric.hem, fabric.clock, wind, environment)
@@ -130,7 +131,7 @@ export function dress(rig: Rig, portraits: T.Texture, weather: T.Vector4, skirt?
           // Reconstruct a geometric normal after the fabric bends.
           vec3 face=normalize(cross(dFdx(eye),dFdy(eye)));
           if(dot(face,v)<0.)face=-face;
-          normal=normalize(mix(normal,face,.76*min(1.,flow*6.)*(1.-tc.y)));
+          normal=normalize(mix(normal,face,.48*min(1.,flow*6.)*(1.-tc.y)));
           vec3 l=mat3(viewMatrix)*normalize(vec3(.44,.57,-.91));
           float facing=clamp(dot(normal,v),0.,1.);
           float edge=pow(1.-facing,2.6);
@@ -156,7 +157,7 @@ export function dress(rig: Rig, portraits: T.Texture, weather: T.Vector4, skirt?
           float braid=(1.-smoothstep(.34,.41,radius))*smoothstep(.86,.98,curl);
           embroidery+=visibility*(.56*braid+.62*line(y-.265,.004));
           vec3 gold=mix(vec3(.87,.72,.45),vec3(.73,.94,.95),silverTrim)*(.52+.51*diffuse);
-          float weave=.017*sin(56.*a+6.*sin(y*9.))+.023*motif;
+          float weave=.017*sin(56.*a+6.*sin(y*9.))*visibility+.023*motif;
           weave+=.032*visibility*sin(53.*u+19.*y)*cos(43.*u-62.*y);
           vec3 base=mix(cloth,azure,reward)*(shade*diffuse+.055+weave+.021*sin(18.*a+y*21.))+vec3(.66,.84,1.)*glint;
           float band=1.-smoothstep(.11,.119,y);
@@ -203,19 +204,19 @@ export function dress(rig: Rig, portraits: T.Texture, weather: T.Vector4, skirt?
     slot: Piece, rows: number[][], color: Dye | number, folds: number, hem: number, flow: number,
     joint: JointName | ((v: number, y: number, travel: number) => Weights) = 'Hips', split = 0
   ) {
-    const geo = new T.PlaneGeometry(1, 1, 88, (rows.length - 1) * 4)
+    // Concentrate the mesh on the outer silhouette and the wind-driven hem.
+    const around = color === 'coat' ? 108 : flow > 0 ? 80 : slot === 'belt' ? 64 : 40
+    const along = color === 'coat' ? 6 : 4
+    const geo = new T.PlaneGeometry(1, 1, around, (rows.length - 1) * along)
     const { position, uv } = geo.attributes
     const ring = new T.BufferAttribute(new Float32Array(position.count * 4), 4)
     const indices = new Uint16Array(position.count * 4),
       weights = new Float32Array(position.count * 4)
+    let section: number[] = []
     for (let i = 0; i < position.count; i++) {
-      const u = uv.getX(i),
-        v = uv.getY(i),
-        level = v * (rows.length - 1)
-      const k = Math.min(Math.floor(level), rows.length - 2)
-      const [y, w, d, z, x = 0, ax, ay, az, travel] = rows[k].map((value, j) =>
-        lerp(value, rows[k + 1][j], level - k)
-      )
+      const u = uv.getX(i), v = uv.getY(i)
+      if (i % (around + 1) === 0) section = sampleSection(rows, v * (rows.length - 1))
+      const [y, w, d, z, x = 0, ax, ay, az, travel] = section
       const gap = split * (1 - v) ** 1.06
       const a = (split ? -1 : 1) * Math.PI / 2 + gap + u * (tau - 2 * gap) + 0.14 * (1 - v)
       let pleat =
@@ -226,8 +227,17 @@ export function dress(rig: Rig, portraits: T.Texture, weather: T.Vector4, skirt?
             0.56 * sin(7 * a - 3 * v) +
             0.62 * cos(4 * a + v * 13)) *
           (1 - 0.36 * v)
-      if (color === 'sleeve')
+      if (color === 'sleeve') {
         pleat += 0.065 * cos(29 * v + 1.67 * sin(2 * a)) * Math.exp(-((v - 0.37) ** 2) * 16)
+        pleat += .027 * sin(tau * 4 * v + sin(3 * a)) * Math.exp(-((v - .19) ** 2) * 62)
+        // Curl the wide cuff back into its lining at the two woven stripes.
+        pleat += .023 * Math.exp(-((v - .029) ** 2) * 2600) - .019 * Math.exp(-v * v * 5900)
+      } else if (flow > .12) {
+        const pinch = .5 + .5 * cos(12 * a + v * 2.2 + .6 * sin(4 * a - v))
+        const tuck = Math.exp(-((v - .82) ** 2) * 28)
+        pleat += .018 * sin(6 * a + 15 * v) * tuck - (.014 + .035 * tuck) * pinch ** 5
+        if (split) pleat += .015 * Math.exp(-((v - .042) ** 2) * 1650)
+      }
       const loose = flow * (1 - v) ** 2
       const radial = w * cos(a) * pleat
       const depth = d * sin(a) * (split && sin(a) < 0 ? lerp(1, pleat, .41) : pleat)
@@ -435,6 +445,7 @@ export function dress(rig: Rig, portraits: T.Texture, weather: T.Vector4, skirt?
   fittings.name = 'jade-buckle'
   waist.add(fittings)
   wardrobe.add('belt', fittings)
+  const bronze = 0xa47a43
   for (let i = -3; i <= 3; i++) {
     const a = i * 0.386
     const buckle = add(
@@ -446,10 +457,21 @@ export function dress(rig: Rig, portraits: T.Texture, weather: T.Vector4, skirt?
       cos(a) * 0.154 + 0.011
     )
     buckle.rotation.y = a
+    if (i !== 0) {
+      const inset = add(fittings, new T.BoxGeometry(.027, .027, .004), bronze,
+        sin(a) * .187, 1.063, cos(a) * .163 + .011)
+      inset.rotation.set(0, a, Math.PI / 4)
+    }
   }
   oval(fittings, 0, 1.063, 0.177, 0.022, 0.022, 0.009, 0x377e70)
   oval(fittings, 0, 1.063, -0.174, 0.046, 0.035, 0.009, trim)
   oval(fittings, 0, 1.063, -0.181, 0.028, 0.023, 0.009, 0x356760)
+  for (const s of [-1, 1]) {
+    pipe(fittings, [[s * .012, 1.088, .181], [s * .027, 1.078, .179], [s * .028, 1.064, .179],
+      [s * .043, 1.058, .175], [s * .047, 1.069, .174], [s * .039, 1.071, .175]], .0028, trim)
+    pipe(fittings, [[s * .005, 1.031, -.177], [s * .023, 1.038, -.18], [s * .044, 1.063, -.177],
+      [s * .032, 1.076, -.178], [s * .027, 1.067, -.179]], .0025, bronze)
+  }
   const clasp = new T.Group()
   clasp.name = 'clasp'
   waist.add(clasp)
@@ -475,25 +497,28 @@ export function dress(rig: Rig, portraits: T.Texture, weather: T.Vector4, skirt?
   // The local origin is the mouth of the bag, fixed to the belt even when
   // the hips turn or the body crouches.
   const pouch = new T.Group()
+  pouch.name = 'jade-pouch'
   pouch.position.set(-0.19, 1.041, 0.176)
   pouch.rotation.y = -0.62
   waist.add(pouch)
   const cord = 0xb98948
-  const bag = new T.LatheGeometry(
-    [
-      [0, -0.249],
-      [0.062, -0.238],
-      [0.096, -0.202],
-      [0.107, -0.15],
-      [0.092, -0.086],
-      [0.049, -0.043],
-      [0.055, -0.022],
-      [0.067, 0.004],
-      [0.052, 0.008],
-      [0.034, -0.03],
-    ].map(([r, y]) => new T.Vector2(r, y)),
-    32
-  )
+  const pouchProfile = [
+    [0, -0.249],
+    [0.062, -0.238],
+    [0.096, -0.202],
+    [0.107, -0.15],
+    [0.092, -0.086],
+    [0.049, -0.043],
+    [0.055, -0.022],
+    [0.067, 0.004],
+    [0.052, 0.008],
+    [0.034, -0.03],
+  ]
+  const sections = Array.from({ length: (pouchProfile.length - 1) * 3 + 1 }, (_, i) => {
+    const [r, y] = sampleSection(pouchProfile, i / 3)
+    return new T.Vector2(r, y)
+  })
+  const bag = new T.LatheGeometry(sections, 40)
   const vertices = bag.attributes.position
   for (let i = 0; i < vertices.count; i++) {
     const x = vertices.getX(i),
@@ -512,6 +537,11 @@ export function dress(rig: Rig, portraits: T.Texture, weather: T.Vector4, skirt?
     tie.scale.y = 0.78
   }
   for (const side of [-1, 1]) {
+    pipe(pouch, [[0, -.057, .046], [.014 * side, -.076, .058], [.002 * side, -.093, .067],
+      [.028 * side, -.089, .067], [.034 * side, -.075, .061], [.022 * side, -.07, .057],
+      [.011 * side, -.086, .065]], .003, trim)
+    pipe(pouch, [[.07 * side, -.109, .056], [.086 * side, -.145, .048], [.069 * side, -.175, .058],
+      [.049 * side, -.164, .068], [.057 * side, -.144, .069], [.066 * side, -.15, .065]], .0028, bronze)
     pipe(
       pouch,
       [
@@ -548,6 +578,40 @@ export function dress(rig: Rig, portraits: T.Texture, weather: T.Vector4, skirt?
     cord
   )
   oval(pouch, 0.012, -0.276, 0.067, 0.013, 0.017, 0.014, 0x56b4a5)
+  // Bake the local transforms into each rigid assembly once. The pouch
+  // itself still swings independently and remains the sword's draw anchor.
+  const metal = new T.MeshStandardMaterial({
+    vertexColors: true, metalness: .61, roughness: .32, envMap: environment ?? null, envMapIntensity: .73,
+  })
+  const jade = new T.MeshStandardMaterial({
+    vertexColors: true, roughness: .17, envMap: environment ?? null, envMapIntensity: .64,
+  })
+  const textile = new T.MeshStandardMaterial({ vertexColors: true, roughness: .78 })
+  const stones = new Set([0x377e70, 0x356760, 0x4cafa2, 0x56b4a5])
+  for (const group of [pouch, fittings, clasp, loops]) {
+    const batches = new Map<T.Material, T.BufferGeometry[]>()
+    for (const part of group.children as T.Mesh<T.BufferGeometry, T.MeshPhongMaterial>[]) {
+      const { color } = part.material
+      const hex = color.getHex()
+      const material = stones.has(hex) ? jade : group === pouch && hex !== trim && hex !== bronze ? textile : metal
+      const geometry = part.geometry.clone()
+      const { position } = geometry.attributes
+      const rgb = new T.BufferAttribute(new Float32Array(position.count * 3), 3)
+      for (let i = 0; i < position.count; i++) {
+        const x = position.getX(i), y = position.getY(i), z = position.getZ(i)
+        let light = 1
+        if (material === jade) light = .92 - .44 * y + .19 * z + .12 * sin(7 * x + 3 * y)
+        if (part.geometry === bag) light = .85 + .24 * cos(8 * Math.atan2(x, z) + 7 * y)
+        rgb.setXYZ(i, color.r * light, color.g * light, color.b * light)
+      }
+      part.updateMatrix()
+      geometry.setAttribute('color', rgb).applyMatrix4(part.matrix)
+      if (!batches.has(material)) batches.set(material, [])
+      batches.get(material)!.push(geometry)
+    }
+    group.clear()
+    for (const [material, parts] of batches) group.add(new T.Mesh(mergeGeometries(parts), material))
+  }
   for (const s of [-1, 1]) {
     const side = s < 0 ? 'Left' : 'Right',
       arm = `${side}Arm` as const,

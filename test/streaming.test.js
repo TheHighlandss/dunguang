@@ -4,7 +4,8 @@ import * as T from 'three'
 import { ChunkStream } from '../src/core/chunks.ts'
 import { disposeScene } from '../src/core/dispose.ts'
 import { FrameMonitor } from '../src/core/performance.ts'
-import { basinZ, ground, sun, terrain } from '../src/world/valley.ts'
+import { makeHorizon } from '../src/world/environment/horizon.ts'
+import { basinZ, boundary, ground, sun, terrain } from '../src/world/valley.ts'
 import { makeVisitors } from '../src/npc/visitors.ts'
 
 test('120 m/s dash, immediate reversal and re-entry keep continuous terrain without late builds', () => {
@@ -67,6 +68,57 @@ test('directional prefetch warms offscreen buffers within budget and drops obsol
 
 const landscape = new T.Scene(), chunks = new ChunkStream(landscape)
 const land = terrain(landscape, new T.MeshBasicMaterial(), chunks)
+
+test('outer ranges join every terrain edge, meet at the corners and stay outside flight space', () => {
+  const scene = new T.Scene(), trees = []
+  const rock = new T.ShaderMaterial()
+  makeHorizon(scene, land, {}, '', rock, (anchors, tints) => {
+    assert.equal(anchors.length, tints.length)
+    assert.ok(tints.every(Number.isFinite))
+    trees.push(anchors)
+  })
+  const ranges = scene.children.filter(o => o.name === 'outer-range')
+  assert.equal(ranges.length, 4)
+  const width = land.map.image.width
+  const corners = new Map()
+  for (const { geometry } of ranges) {
+    const pos = geometry.attributes.position
+    for (let i = 0; i < width; i++) {
+      const x = pos.getX(i), z = pos.getZ(i)
+      assert.equal(Math.max(Math.abs(x), Math.abs(z - basinZ)), land.width / 2)
+      assert.equal(pos.getY(i), Math.fround(ground(x, z)))
+    }
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), z = pos.getZ(i)
+      if (Math.abs(x) !== Math.abs(z - basinZ)) continue
+      const key = [x, z].join(',')
+      if (corners.has(key)) {
+        assert.equal(corners.get(key), pos.getY(i))
+        corners.delete(key)
+      } else corners.set(key, pos.getY(i))
+    }
+    assert.ok(geometry.index.array.every(i => i < pos.count))
+  }
+  assert.equal(corners.size, 0)
+  assert.equal(trees.length, 2)
+  for (const anchors of trees) {
+    assert.ok(anchors.length > 0 && anchors.every(Number.isFinite))
+    for (let i = 0; i < anchors.length; i += 4)
+      assert.ok(Math.hypot(anchors[i], anchors[i+2] - basinZ) > boundary)
+  }
+  for (const mesh of scene.children) {
+    const pos = mesh.geometry.attributes.position
+    assert.ok(pos.array.every(Number.isFinite))
+    for (let i = 0; i < pos.count; i++)
+      assert.ok(Math.hypot(pos.getX(i), pos.getZ(i) - basinZ) > boundary)
+  }
+  assert.ok(scene.getObjectByName('village').geometry.boundingSphere.center.z > 0)
+  assert.ok(scene.getObjectByName('market').geometry.boundingSphere.center.x > boundary)
+  const pass = scene.getObjectByName('pass').geometry.boundingSphere.center
+  assert.ok(pass.x < 0 && pass.z < basinZ - boundary)
+  disposeScene(scene)
+  rock.dispose()
+})
 
 test('the mist shadow ceiling follows the sun over the ridges and preserves lake lighting', () => {
   const { width, data } = land.map.image
@@ -191,16 +243,19 @@ test('sparring disciples keep one coverage for body and blade, yield and resume 
         return { opacity: outfit.getZ(i), swing: pose.getW(i), space: rider.distanceTo(position) }
     }
   }
-  assert.equal(frame(0, -2, 0, 4), undefined)
+  const aligned = frame(0, -2, 0, 4)
+  assert.ok(aligned.opacity >= .4 && aligned.opacity < 1)
   const between = frame(.9, -2, 0, 4)
-  assert.ok(between.opacity > 0 && between.opacity < 1)
+  assert.ok(between.opacity > aligned.opacity && between.opacity < 1)
   assert.equal(frame(0, -2, 0, 4, partner).opacity, 1)
   const near = frame(.48, 0, 0, 4)
   assert.ok(near.space > .8 && near.swing < 0)
+  assert.equal(near.opacity, 1)
+  assert.ok(frame(0, 0, 0, 4).space > .8)
   const far = frame(4, 0, 0, 4)
   assert.equal(far.opacity, 1)
   assert.ok(far.swing > .9)
-  assert.equal(frame(0, -2, 0, 4), undefined)
+  assert.deepEqual(frame(0, -2, 0, 4), aligned)
   assert.deepEqual(frame(4, 0, 0, 4), far)
 })
 

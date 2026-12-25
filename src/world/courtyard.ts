@@ -1,14 +1,14 @@
-import { gardenSky, gardenSurface, gardenWall, arch as gardenArch } from './garden.ts'
+import { gardenSky, gardenSurface, gardenWall, gardenPathGround, gardenPathStart, arch as gardenArch } from './garden.ts'
 import type { Flight } from '../flight/flight.ts'
 import type { FlightInput } from '../core/input.ts'
 import { MathUtils, Vector3 } from 'three'
-import { bough, boughTop, cave } from './ravine.ts'
+import { bankX, bankZ, bough, boughTop, cave, ravineBank, ravineObstacle, steppingStone } from './ravine.ts'
 import { abode, aboveLookout, cavernWall, isRetreat, lookout, openLedge, retreatAt, summitFloor } from './sky-crags.ts'
 import { bridgeCourt, onPeak, peakClearance, peakCourts, peakSurface, peakWall, spanAt, spanHeight,
   onLane, laneHeight, lecture, quarters, teaHouse, inPavilion } from './peaks.ts'
 import {
   type Site, assembly, mainHall, glade, gladeRadius, ancientTree, herbs, meadow, fieldPoint, flightFloor,
-  atGate, besideStele, gateObstacle, underArch,
+  atGate, besideStele, gateObstacle, ground as terrainHeight, ravineSurface, riderFloor, underArch,
 } from './valley.ts'
 
 const { clamp, damp, lerp, smoothstep } = MathUtils
@@ -71,6 +71,8 @@ export function aboveCourt(site: Site, p: Vector3) {
   if (site === meadow && atGate(p.x, p.z)) return true
   if (site === glade) return Math.abs(p.x - ancientTree.x) < 236 && gladeRadius(p.x, p.z) < 0.99
   const { x, z } = local(site, p, relative)
+  if (site === ravineBank) return ravineSurface(x, z) !== null
+  if (site === herbs && z > site.depth + 25) return gardenSurface(x, z) !== null
   if (isRetreat(site)) return openLedge(site, x, z)
   if (onPeak(site) || site === bough || site === cave) return Math.abs(x) <= site.width && Math.abs(z) <= site.depth
   return Math.abs(x) <= site.width + 7 && z >= -site.depth * 0.7 && z <= site.depth + 25
@@ -108,6 +110,13 @@ export function landingSite(p: Vector3): Court | null {
     const gap = p.y - boughTop(relative.z)
     if (gap >= 0 && gap < 12) return { site: bough, name: '古木涧 · 虬枝', entry: 0 }
   }
+  if (Math.abs(p.x - ravineBank.x) < 245 && Math.abs(p.z - ravineBank.z) < 285) {
+    const { x, z } = local(ravineBank, p, relative)
+    const floor = ravineSurface(x, z)
+    // Leave the low flight channel above the stepping stones uninterrupted.
+    if (floor !== null && p.y >= floor && p.y < floor + 24 && steppingStone(x, z) === undefined)
+      return { site: ravineBank, name: '古木涧 · 林岸', entry: 0 }
+  }
   const span = spanAt(p.x, p.z)
   if (onLane(p.x,p.z)) {
     const height = p.y - laneHeight(p.z)
@@ -126,6 +135,11 @@ export function landingSite(p: Vector3): Court | null {
       continue
     }
     const y = p.y - site.y
+    if (site === herbs && Math.abs(p.x - herbs.x) < 90 && Math.abs(p.z - herbs.z) < 110) {
+      const { x, z } = local(herbs, p, relative)
+      const trail = z >= gardenPathStart ? gardenSurface(x, z) : null
+      if (trail !== null) return y >= trail && y < trail + landingHeight ? court : null
+    }
     if (y >= -8 && y < landingHeight && aboveCourt(site, p)) return court
   }
   return null
@@ -178,6 +192,7 @@ function palaceSurface(u: number, z: number) {
 // Heights are relative to the terrace, not to the conservative flight envelope.
 // A null surface is a wall, an obstacle or a drop beyond the playable edge.
 export function surface(site: Site, x: number, z: number) {
+  if (site === ravineBank) return ravineSurface(x, z)
   if (isRetreat(site)) return summitFloor(site, x, z)
   const u = Math.abs(x)
   if (site === lookout) {
@@ -234,7 +249,7 @@ function openSkyAt(site: Site, x: number, z: number) {
   if (isRetreat(site)) return openLedge(site, x, z)
   const u = Math.abs(x)
   if (site === lookout) return aboveLookout(site.x+x,site.z+z)
-  if (site === bough || site === cave) return true
+  if (site === bough || site === cave || site === ravineBank) return true
   if (onPeak(site)) return peakClearance(site, x, z) <= 10 &&
     Math.max(Math.abs(site.x+x-teaHouse.x), Math.abs(site.z+z-teaHouse.z)) > 5.8
   if (site === mainHall) {
@@ -291,7 +306,13 @@ export class Visit {
     this.from = flight.position.clone()
     this.to = new Vector3()
     if (court.entry === undefined) return
+    if (court.site === herbs) {
+      const { x, y, z } = local(herbs, this.from, relative)
+      const trail = z >= gardenPathStart ? gardenSurface(x, z) : null
+      if (trail !== null && y >= trail) inPlace = true
+    }
     if (court.onBridge || court.onLane || court.site === lookout || court.site === bough || court.site === cave ||
+        court.site === ravineBank ||
         (isRetreat(court.site) && aboveCourt(court.site, this.from))) inPlace = true
     if (inPlace || court.site === glade ||
         (court.site === meadow && atGate(this.from.x, this.from.z) &&
@@ -362,6 +383,16 @@ export class Visit {
     for (let d = 0.25; d <= radius; d += 0.2) {
       const u = Math.abs(x + d * dx),
         v = z + d * dz
+      if (site === ravineBank) {
+        const s = x + d * dx
+        const hill = terrainHeight(bankX(s, v), bankZ(s, v))
+        if (ravineObstacle(s, v, 0, .21) || hill - y > .6 + d * .68) {
+          radius = Math.max(.24, d - .2)
+          break
+        }
+        rise = Math.max(rise, (hill - y - .35) / d)
+        continue
+      }
       if (summit && cavernWall(site, x + d * dx, v)) {
         radius = Math.max(.32, d - .18)
         break
@@ -397,6 +428,7 @@ export class Visit {
         break
       }
       const ground = surface(site, x + d * dx, v)
+        ?? (site === herbs && v >= gardenPathStart ? gardenPathGround(x + d * dx, v) : null)
       if (ground !== null) rise = Math.max(rise, (ground + 1.02 - y - 1.25) / d)
     }
     return { radius, rise }
@@ -420,6 +452,9 @@ export class Visit {
       return true
     }
     if (this.court.site === cave) this.to.y = 8
+    // The broad NPC clearance samples the giant tree even on the open
+    // path beside it. Lift into the same envelope as free flight.
+    if (this.court.site === ravineBank) this.to.y = Math.max(p.y + 8, riderFloor(p.x, p.z) + 4)
     if (this.court.site === lookout) this.to.y = lookout.y + 18
     if (isRetreat(this.court.site)) this.to.y = p.y + 20
     if (onPeak(this.court.site) || this.court.site === bough) this.to.y = Math.max(this.to.y, p.y + 10)

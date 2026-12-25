@@ -5,6 +5,7 @@ import { surface, world } from '../world/courtyard.ts'
 import { workshop, lecture, quarters, spans, laneCenter, laneStart, laneEnd, laneHeight } from '../world/peaks.ts'
 
 export interface ActorState {
+  site?: Site
   floor: number
   sword: number
   stride: number
@@ -243,6 +244,7 @@ export function shuttlePaths(random = Math.random) {
           0.8 * Math.sin(Math.PI * clamp((t - mount - 0.2) / 0.83, 0, 1))
         world(site, point, out)
         if (state) {
+          state.site = site
           state.sword = sword
           state.floor = out.y
           state.walk = Math.min(1, u * 7, (1 - u) * 7)

@@ -3,6 +3,22 @@ import { Cruise } from '../flight/cruise.ts'
 const axis = (value: number) => Math.abs(value) > 0.13 ? value : 0
 const clamp = (value: number) => Math.max(-1, Math.min(1, value))
 
+// When the browser stays in portrait, mobile.css rotates the game clockwise.
+// Pointer coordinates and drag deltas need the inverse transform.
+export function gameViewport(width: number, height: number, rotated: boolean) {
+  return {
+    width: rotated ? height : width,
+    height: rotated ? width : height,
+    rotated,
+    point(x: number, y: number) {
+      return rotated ? { x: y, y: width - x } : { x, y }
+    },
+    delta(x: number, y: number) {
+      return rotated ? { x: y, y: -x } : { x, y }
+    },
+  }
+}
+
 // Events update device state. Only the simulation step consumes a movement intent.
 export class MovementInput {
   readonly keys = new Set<string>()

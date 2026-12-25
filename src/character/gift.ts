@@ -44,9 +44,11 @@ export function giftCoat(panel: Panel, finish: Finish) {
   }
   panel(68, 24, dye.coat, cloth, (u, v) => outer(lerp(opening(v), tau - opening(v), u), v))
   for (const s of [-1, 1]) {
-    panel(8, 24, dye.lapel, woven, (u, v) => {
-      const [x, y, z, , bones] = outer(s * (opening(v) + 0.091 * u), v)
-      return [x, y, z - 0.002 - 0.0035 * sin(PI * u), 0.84 + 0.16 * sin(PI * u), bones]
+    panel(14, 32, dye.lapel, woven, (u, v) => {
+      const [x, y, z, , bones] = outer(s * (opening(v) + 0.109 * u), v)
+      const welts = exp(-310 * (abs(u - .5) - .43) ** 2)
+      const height = .002 + .0035 * sin(PI * u) + .0028 * welts
+      return [x + s * .65 * height, y, z - height, 0.84 + 0.16 * sin(PI * u) + .11 * welts, bones]
     })
     const arm = s < 0 ? 'LeftArm' : 'RightArm'
     panel(14, 24, dye.sleeve, cloth, (u, v) => {
@@ -61,13 +63,14 @@ export function giftCoat(panel: Panel, finish: Finish) {
 
   // A rolled scarf rests against the nape and opens over the V-neck.
   // The change in fold direction at the throat gives the two hanging layers.
-  panel(92, 38, dye.mantle, cloth, (u, row) => {
+  const scarf: Sample = (u, row) => {
     const v = Math.max(0, (38 * row - 4) / 34)
     const inner = Math.max(0, 1 - 9.5 * row)
     const a = (u - 0.5) * tau
     const front = Math.max(0, cos(a)), back = Math.max(0, -cos(a))
     const pleat = sin(12.4 * v + 1.2 * sin(2 * a + v) + 0.7 * sin(3 * a - v) - 0.68)
-    const ridge = 0.012 * pleat + 0.003 * sin(21 * v - 3 * a)
+    const drape = exp(-120 * (v - .64 - .18 * sin(a)) ** 2)
+    const ridge = 0.012 * pleat + 0.003 * sin(21 * v - 3 * a) + .012 * drape
     const sag = front ** 2.2 * (0.153 + 0.019 * v) + back ** 2 * (0.017 + 0.119 * v)
     const shoulder = (1 - abs(cos(a))) ** 2
     const height = 1.571 - 0.092 * v - sag + 0.016 * sin(2 * a - 2 * v) + 0.56 * ridge + 0.039 * sin(PI * v) * shoulder
@@ -76,10 +79,19 @@ export function giftCoat(panel: Panel, finish: Finish) {
     const lip = 1 - 0.32 * inner
     const x = sin(a) * width * lip
     const shadow = 0.33 * exp(-(((abs(x) - 0.103) / 0.035) ** 2)) * front
-    const tone = 1.03 + 0.137 * pleat - 0.14 * v ** 9 - 0.29 * inner - shadow
+    const tone = 1.03 + 0.137 * pleat - 0.14 * v ** 9 - 0.29 * inner - shadow + .052 * drape
     const arm = x < 0 ? 'LeftArm' : 'RightArm'
     return [x, height - 0.058 * inner ** 2, -depth * cos(a) * lip, tone,
       ['Chest', arm, 0.36 * smoothstep(abs(x), 0.145, 0.246)]]
+  }
+  panel(92, 38, dye.mantle, cloth, scarf)
+  // A turned-under binding gives the free edge thickness when viewed from below.
+  panel(92, 6, 0x95b9c8, cloth, (u, v) => {
+    const [x, y, z, shade, bones] = scarf(u, 1)
+    const a = (u - .5) * tau
+    const turn = PI * v
+    const r = -.01 * (1 - cos(turn))
+    return [x + r * sin(a), y - .008 * sin(turn), z - r * cos(a), shade * (1.03 - .43 * v), bones]
   })
   // Keep this cut replaceable by a fitted mantle supplied by the wardrobe.
   finish('mantle', 'shared')
@@ -273,7 +285,7 @@ export function silkSkirt(
         vec3 bent = normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition)));
         // Keep the shading normal on the visible side when a train folds over.
         float tilt = max(0.,-dot(normal,bent));
-        normal = normalize(mix(normal,bent,clamp(.73*t+.58*tilt,0.,1.)));
+        normal = normalize(mix(normal,bent,clamp(.48*t+.76*tilt,0.,1.)));
       `)
   }
   const skirt = new T.Mesh(geometry, material)

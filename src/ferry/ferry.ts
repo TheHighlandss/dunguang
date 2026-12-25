@@ -34,7 +34,11 @@ export const sections = [
 // solid. Moving the second sail aft leaves the boarding lane unobstructed.
 export const capstanX = 0.35, foremastX = 14.5
 
+export const noviceChest = { x: 3.85, z: 1.42, halfWidth: 1.03, halfDepth: .66 }
+
 export function deckHeightAt(x: number, z: number) {
+  if (Math.abs(x - noviceChest.x) < noviceChest.halfWidth &&
+    Math.abs(z - noviceChest.z) < noviceChest.halfDepth) return null
   if (x < -7.15 || x > 21.7) return null
   if (Math.abs(x - 7.1) < 0.4 && Math.abs(Math.abs(z) - 4.3) < 0.41) return null
   if (Math.abs(x - 19.1) < 0.4 && Math.abs(Math.abs(z) - 2.7) < 0.41) return null

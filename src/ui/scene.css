@@ -8,6 +8,31 @@
 
 #ui[inert] { visibility: hidden }
 
+#lookControls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .6em;
+  font: 17px var(--kai);
+  padding: 6px 0;
+  border-block: 1px solid #ffe7ae30;
+}
+#lookControls input { margin: 0; accent-color: var(--gold); cursor: pointer }
+#lookControls output { color: var(--gold); width: 2.9em; text-align: left; font: .92em Georgia, serif }
+#lookControls label { white-space: nowrap; display: flex; align-items: center; gap: .38em; min-height: 36px }
+#lookControls input[type=checkbox] { width: 1.05em; height: 1.05em }
+#sensitivity { width: 9.5em; min-width: 60px; height: 32px; touch-action: none }
+@media (max-width: 740px), (max-height: 520px) {
+  #lookControls { font-size: 14px; padding: 0; gap: .45em }
+  #screen button { font-size: 16px; padding: 9px 12px; margin: 4px; min-width: 92px }
+  #screen #settings button { margin: 0; font-size: 14px }
+}
+@media (pointer: coarse) and (max-height: 420px), (pointer: coarse) and (max-width: 420px) {
+  #screen { gap: 7px; padding: 8px }
+  #history { max-height: 4.6em; overflow-y: auto; scrollbar-width: thin }
+}
+
+
 #opening {
   --column: clamp(260px, min(30vw, 46vh), 520px);
   --row: clamp(50px, min(5.3vw, 8.45vh), 98px);
@@ -27,7 +52,7 @@
   pointer-events: none;
 }
 
-.entry-art, #rotateDevice::before {
+.entry-art {
   background: url("../assets/scene-entry.webp") 60% 44% / cover no-repeat;
   z-index: -3;
 }
@@ -49,14 +74,15 @@
   opacity: 0;
 }
 
-.scene-gallery img.city { width: 100%; object-position: 20% top }
-@media (min-aspect-ratio: 8/5) {
-  .scene-gallery img.city {
-    height: min(100%, 56.4vw);
-    object-position: right top;
-    mask-image: linear-gradient(black 80%, transparent);
-  }
+/* Keep the painted gate and courtyard in view throughout the crossfade.
+   The source frames carry channel marks in their outer margins. */
+.scene-gallery img.city, .scene-gallery img.clouds {
+  width: 114%;
+  right: -17%;
+  object-position: 50% 40%;
+  mask-image: linear-gradient(90deg, transparent 22%, black 34%);
 }
+.scene-gallery img.clouds { width: 103%; right: -9% }
 .scene-gallery img.current { z-index: 1; opacity: 1 }
 .scene-gallery::after {
   content: "";
@@ -374,8 +400,14 @@
 @media (orientation: portrait) {
   #opening { --column: min(82vw, 47vh); --row: clamp(44px, 7vh, 82px) }
   .entry-art { bottom: 35%; background-position: 71% center }
-  .scene-gallery { bottom: 35% }
-  .scene-gallery img, .scene-gallery img.city { width: 100%; object-position: 50% center }
+  .scene-gallery { bottom: 35%; overflow: hidden }
+  .scene-gallery img { width: 100%; object-position: 50% center }
+  .scene-gallery img.city, .scene-gallery img.clouds {
+    width: 176%;
+    right: -38%;
+    object-position: 50% 25%;
+    mask-image: none;
+  }
   .scene-gallery::after { background: linear-gradient(0deg, #0c232c 2%, #06152888 26%, transparent 50%) }
   .entry-title { transform-origin: top left }
   #entryPanel:has(.scene-inscription) .entry-title { transform: translateY(-3.5vh) scale(.65) }

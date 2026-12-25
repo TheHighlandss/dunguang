@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
+import { canSeeLake } from '../src/world/scenery.ts'
 import { fractureMap } from '../src/world/environment/rock.ts'
 import { cloudField } from '../src/world/environment/clouds.ts'
 import { easternSea, makeHighlands } from '../src/world/environment/highlands.ts'
@@ -106,4 +107,20 @@ test('the two crag pine batches fit all four atlas orientations', () => {
     part.geometry.dispose()
     part.material.dispose()
   }
+})
+
+test('lake reflections are skipped only when even the lowest view corner stays above water', () => {
+  const camera = new T.PerspectiveCamera(58, 1.95, .08, 2800)
+  camera.position.y = 165
+  for (const pitch of [-.65, 0, .35, .52, .63, .97]) {
+    for (const bank of [0, -.15, .42]) {
+      camera.rotation.set(pitch, .85, bank, 'YXZ')
+      camera.updateMatrixWorld()
+      const corners = [-1, 1].flatMap(x => [-1, 1].map(y => new T.Vector3(x, y, 1).unproject(camera)))
+      assert.equal(canSeeLake(camera), corners.some(point => point.y <= 0))
+    }
+  }
+  assert.equal(canSeeLake(camera), false)
+  camera.setViewOffset(1200, 600, 200, 0, 1200, 600)
+  assert.equal(canSeeLake(camera), true)
 })

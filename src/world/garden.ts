@@ -1,3 +1,8 @@
+import { MathUtils } from 'three'
+import { ground, herbs } from './valley.ts'
+import { gardenPathStart, gardenPathEnd, gardenPathWidth, gardenPathX } from './garden-path.ts'
+export { gardenPathStart, gardenPathEnd, gardenPathWidth, gardenPathX }
+
 // All dimensions are local to 百药园. The clear strip at z=9.98 is also
 // used by visiting disciples to land, walk in from the sides and depart.
 export const courses = [9.32, 2.82, -3.68]
@@ -27,7 +32,27 @@ export function gardenWall(x: number, z: number) {
   return Math.abs(x - porch.x) < porch.halfWidth + .28 && Math.abs(z - porch.z) < porch.halfDepth + .38
 }
 
+const cos = Math.cos(herbs.angle), sin = Math.sin(herbs.angle)
+
+// Sample the actual terrain triangles under both the grass and the paving.
+// The first few metres meet the raised last course of the garden steps.
+export function gardenPathGround(x: number, z: number) {
+  return ground(herbs.x + x * cos + z * sin, herbs.z - x * sin + z * cos) - herbs.y
+}
+
+export function gardenPathLevel(x: number, z: number) {
+  const { smoothstep } = MathUtils
+  const side = Math.abs(x - gardenPathX(z))
+  const lane = 1 - smoothstep(side, 1.21, 1.94)
+  const lift = .095 + .211 * (1 - smoothstep(z, gardenPathStart, 22))
+  return gardenPathGround(x, z) + lift * lane * (1 - smoothstep(z, 81, 89))
+}
+
 export function gardenSurface(x: number, z: number) {
+  if (z >= gardenPathStart && z <= gardenPathEnd && Math.abs(x - gardenPathX(z)) < gardenPathWidth(z)) {
+    const y = gardenPathLevel(x, z)
+    return z < 18.3 ? Math.max(terrace(0), y) : y
+  }
   const u = Math.abs(x)
   if (u > 19.68 || Math.abs(z) > 17.72 || gardenWall(x,z)) return null
   if (x > 5.35 && z > -9.16 && z < courses[0]) return null

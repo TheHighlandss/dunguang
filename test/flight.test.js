@@ -1225,6 +1225,21 @@ function embark() {
   return f
 }
 
+test('automatic disembarkation goes around the novice chest on either side', () => {
+  for (const [x, z] of [[3.85, .43], [3.85, 3], [12, 1.4], [16, 1.9], [19.1, 1.7]]) {
+    const f = embark()
+    const v = f.visit
+    v.point.set(x, deckHeightAt(x, z), z)
+    f.time = 0
+    assert.ok(f.ferry())
+    for (let i = 0; i < 540 && f.visit === v; i++) {
+      f.update(1 / 60, still)
+      if (v.point.x > 1.5) assert.notEqual(deckHeightAt(v.point.x, v.point.z), null)
+    }
+    assert.notEqual(f.visit, v)
+  }
+})
+
 test('walking across either pier preserves the step, permits backing out, and reaches the opposite shore', () => {
   for (const site of [meadow, mainHall]) {
     const f = new Flight()

@@ -15,6 +15,7 @@ export const cave = { x: bankX(caveS, spring.v), z: bankZ(caveS, spring.v),
   y: 2.4, width: 3.6, depth: 5.2, angle: ravine.angle }
 export const bough = { ...ravine, width: 1.65, depth: 8, y: 23.5 }
 export const boughTop = (v: number) => bough.y - .0305 * v * v
+export const ravineBank = { ...ravine, width: 240, depth: 180, y: 0 }
 
 export function stream(s: number) {
   if (s < -340) return -59 + 72 * smoothstep(s, -552, -340)
@@ -23,6 +24,68 @@ export function stream(s: number) {
   if (s < 113) return -49 * smoothstep(s, 35, 113)
   if (s < 148) return -49 + 9 * smoothstep(s, 113, 148)
   return -40 + (spring.v + 40) * smoothstep(s, 148, 232)
+}
+
+// Both banks bend away from the aerial roots. The east bank continues
+// around the widening pool to a view of the waterfall.
+export function ravineTrail(s: number, side: number) {
+  const roots = 1 - smoothstep(Math.abs(s), 8, 37)
+  const shore = 22.8 + 1.8 * Math.sin(s * .067) + 19 * smoothstep(s, 185, 228)
+  return stream(s) + side * lerp(shore, side > 0 ? 37 : 34, roots)
+}
+
+// Stone tops and the walking surface share the same stream coordinates.
+const stride = 1.6
+export const ravineSteps = Array.from({ length: 19 }, (_, i) => {
+  const v = (i - 9) * stride
+  return {
+    s: 26 + .62 * Math.sin(v * .27), v,
+    y: .44 + .99 * smoothstep(Math.abs(v), 3.2, 14.4),
+    width: 1.36 + .12 * Math.sin(i * 4.1), depth: .98 + .06 * Math.cos(i * 2.3),
+  }
+})
+
+export function steppingStone(s: number, v: number) {
+  if (Math.abs(s - 26) > 2.2 || Math.abs(v) > 15.2) return
+  const step = ravineSteps[Math.round(v / stride) + 9]
+  if (step && Math.abs(s - step.s) <= step.width - .36) return step.y
+}
+
+// Trunks are registered once with the visible trees. Keep only cells close
+// to the stream and duplicate boundary entries so each probe reads one bin.
+type Trunk = { s: number, v: number, radius: number, height: number }
+const trunks = new Map<number, Trunk[]>()
+const cell = (n: number) => Math.floor(n / 8)
+export function clearRavineTrunks() {
+  trunks.clear()
+}
+
+export function registerRavineTrunk(x: number, z: number, radius: number, height: number) {
+  const s = upstream(x, z), v = across(x, z)
+  if (s < -205 || s > 257 || Math.abs(v - stream(s)) > 87) return
+  const trunk = { s, v, radius, height }
+  const pad = radius + .6
+  for (let i = cell(s - pad); i <= cell(s + pad); i++)
+    for (let j = cell(v - pad); j <= cell(v + pad); j++) {
+      const key = i + 128 * j
+      const bin = trunks.get(key)
+      if (bin) bin.push(trunk)
+      else trunks.set(key, [trunk])
+    }
+}
+
+export function ravineObstacle(s: number, v: number, above = 0, margin = .5) {
+  const d = Math.abs(v)
+  if (Math.abs(s) < 16 && d > 11) {
+    if (above < 78 && s * s + (v - 25) ** 2 < (9 + margin) ** 2) return true
+    if (d < 30 && Math.abs(s) < Math.max(4.6, (d - 13) * .92) + margin && above < 30 - d) return true
+  }
+  if (above < 7 && (s - 78) ** 2 + (v - stream(78) - 15) ** 2 < (.85 + margin) ** 2) return true
+  const bin = trunks.get(cell(s) + 128 * cell(v))
+  if (bin) for (const tree of bin) {
+    if (above < tree.height && (s - tree.s) ** 2 + (v - tree.v) ** 2 < (tree.radius + margin) ** 2) return true
+  }
+  return false
 }
 
 export function woodland(x: number, z: number) {

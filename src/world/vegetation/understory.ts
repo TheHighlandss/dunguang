@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { bankX, bankZ, boughTop, stream } from '../ravine.ts'
+import { bankX, bankZ, boughTop, ravineTrail, stream } from '../ravine.ts'
 import { ground, noise } from '../valley.ts'
 
 const { sin, cos, PI } = Math
@@ -202,6 +202,7 @@ export function understory(parent: T.Group, time: T.IUniform<number>) {
   for(let i=0;i<260;i++) {
     const s = i*.94 - 82, v = stream(s)+(i%2 ? 1 : -1)*(19+5.4*noise(i,6))
     const y = ground(bankX(s,v),bankZ(s,v))
+    if (Math.abs(s-26) < 1.6 || Math.abs(v-ravineTrail(s,i%2 ? 1 : -1)) < 1.22) continue
     if(y>.24) fronds.add(s,y-.052,v,1.1+.57*noise(i,19))
   }
   for(let i=0;i<64;i++) {

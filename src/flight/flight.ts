@@ -1,6 +1,6 @@
 import type { FlightInput } from '../core/input.ts'
 import * as T from 'three'
-import { bough, cave } from '../world/ravine.ts'
+import { bough, cave, ravineBank } from '../world/ravine.ts'
 import { aboveLookout, cragAt, lookout, openLedge, retreatAt } from '../world/sky-crags.ts'
 import { Visit, canTouchDown, landingSite, piers } from '../world/courtyard.ts'
 import { ferryLanding, ferryStop, gateDepth } from '../ferry/ferry.ts'
@@ -8,6 +8,7 @@ import { atPier, Voyage, waitTime } from '../ferry/voyage.ts'
 import { Launch } from './launch.ts'
 import {
   type Site, meadow, mainHall, cliff, gate, start, boundary, basinZ, ceiling, bridgeDeck, riderFloor, flightFloor,
+  hitsRavineTree,
 } from '../world/valley.ts'
 
 const { clamp, damp, smoothstep } = T.MathUtils
@@ -16,6 +17,7 @@ export const dashCooldown = 4
 export const dashSpeed = 120
 const maxPitch = T.MathUtils.degToRad(85)
 export const cliffWarning = '山壁挡路 · 抬头上升或转向'
+const treeWarning = '前有树干 · 稍往旁边绕行'
 
 export class Flight {
   time = 0
@@ -192,10 +194,11 @@ export class Flight {
     this.speed = dt > 0 ? distance / dt : 0
     // The physical stop still cancels cruise immediately. A grazing contact
     // or climbing along a cliff should never interrupt the HUD.
-    this.warning = this.limit === cliffWarning ? '' : this.limit
-    if (this.limit === cliffWarning && this.speed < 1) {
+    const obstacle = this.limit === cliffWarning || this.limit === treeWarning
+    this.warning = obstacle ? '' : this.limit
+    if (obstacle && this.speed < 1) {
       if (this.blockedTime < 0.45 && this.blockedTime + dt >= 0.45 && this.time >= this.nextWarning) {
-        this.warning = cliffWarning
+        this.warning = this.limit
         this.nextWarning = this.time + 8
       }
       this.blockedTime += dt
@@ -247,6 +250,14 @@ export class Flight {
     let y = p.y + this.heading.y * d + this.lift * dt
     if (y > ceiling) this.limit = '已至御剑高度上限'
     let floor = riderFloor(x, z)
+    // Stop against the trunk, but allow a vertical escape without lifting
+    // the sword to the crown. The midpoint protects narrow trees at speed.
+    if (hitsRavineTree(x, Math.max(floor, y), z) ||
+        (d * d + side * side > .64 && hitsRavineTree((p.x + x) / 2, (p.y + y) / 2, (p.z + z) / 2))) {
+      this.limit = treeWarning
+      if (!hitsRavineTree(p.x, y, p.z)) p.y = clamp(y, riderFloor(p.x, p.z), ceiling)
+      return
+    }
     if (p.y >= lookout.y && aboveLookout(x,z)) floor = Math.max(floor, lookout.y+2)
     const summit = retreatAt(x,z)
     if (summit && p.y>=summit.y && openLedge(summit,x-summit.x,z-summit.z)) floor=Math.max(floor,summit.y+2)
@@ -285,7 +296,7 @@ export class Flight {
         if (court && (court.site === bough || court.site === cave) && canTouchDown(court.site, p)) this.land(court, true)
       } else if (deck === undefined && (atFloor || p.y <= flightFloor(x, z) + 0.35)) {
         const court = landingSite(p)
-        if (court && canTouchDown(court.site, p)) this.land(court, true)
+        if (court && (court.site !== ravineBank || atFloor) && canTouchDown(court.site, p)) this.land(court, true)
       }
     }
   }

@@ -11,11 +11,13 @@ export interface GameCommands {
   pause(value: boolean): void
   reset(): void
   switchView(): void
+  setLook(sensitivity: number, invertY: boolean): void
   setWeather(value: Weather): void
   toggleSound(): void
   toggleMap(): void
   toggleScout(): void
   toggleSword(): void
+  changeMount(): void
   ferry(): void
   dash(): void
   hold(button: TouchButton, down: boolean): void
@@ -39,7 +41,7 @@ export type GameEvent =
   | { type: 'sceneSelect', open: boolean }
   | { type: 'performance', sample: FrameSample | null }
   | { type: 'notice', source: string, text: string }
-  | { type: 'settings', weather: Weather, firstPerson: boolean, muted: boolean }
+  | { type: 'settings', weather: Weather, firstPerson: boolean, muted: boolean, sensitivity: number, invertY: boolean }
   | { type: 'pause', paused: boolean, day: number, court?: string }
   | { type: 'folio', page: FolioPage | null }
   | { type: 'progress', change: 'robe' | 'chapter' | 'companion' | 'secret', saved: boolean }
@@ -66,7 +68,7 @@ export type GameChannel = ReturnType<typeof createGameChannel>
 // the continuous meter arcs stay on the renderer's clock.
 export function createHud() {
   return {
-    hidden: false, launch: true, walking: false, aboard: false, showRobe: false,
+    hidden: false, launch: true, onLeaf: false, walking: false, aboard: false, showRobe: false,
     location: '黄枫谷', airborne: false, cruising: false, arriving: false,
     mapExpanded: false, scouting: false, showScout: false, overhead: false,
     scoutName: '', scoutRange: '', scoutHint: '',

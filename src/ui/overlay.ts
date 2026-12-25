@@ -35,7 +35,7 @@ export function createOverlay() {
       if (distance.textContent !== range) distance.textContent = range
       const anchor = Math.abs(point.x) < 0.14 ? Math.max(point.y, 0.32) : point.y
       node.style.left = 50 + 50 * point.x + '%'
-      node.style.top = 'max(' + (innerHeight < 521 ? 111 : 152) + 'px, ' + (50 - 50 * anchor) + '%)'
+      node.style.top = 'max(var(--marker-top, 152px), ' + (50 - 50 * anchor) + '%)'
     }
   }
 

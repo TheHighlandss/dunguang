@@ -8,12 +8,16 @@ const ui = useGameUI()
 function changeWeather(event: Event) {
   if (event.target instanceof HTMLSelectElement) commands.setWeather(event.target.value as Weather)
 }
+
+function adjustLook(event: Event) {
+  if (event.target instanceof HTMLInputElement) commands.setLook(event.target.valueAsNumber, ui.settings.invertY)
+}
 </script>
 
 <template>
   <section id="screen" :hidden="!ui.pause.paused || !!ui.folio">
     <h2 id="title">暂歇片刻</h2>
-    <p id="summary">黄枫谷　·　{{ ui.pause.court ?? '自由御剑' }}</p>
+    <p id="summary">黄枫谷　·　{{ ui.pause.court ?? (ui.hud.onLeaf ? '踏叶御风' : '自由御剑') }}</p>
     <div id="settings">
       <span id="date">入谷第 {{ ui.pause.day }} 日</span>
       <select id="weather" :value="ui.settings.weather" @change="changeWeather" aria-label="选择时景">
@@ -27,6 +31,19 @@ function changeWeather(event: Event) {
       <button id="view" @click="commands.switchView()" title="切换视角 (B)">
         {{ ui.settings.firstPerson ? '第一人称' : '第三人称' }}
       </button>
+      <button v-if="ui.hud.walking" id="changeMount" title="切换飞行法器 (L)" @click="commands.changeMount()">
+        {{ ui.hud.onLeaf ? '换回飞剑' : '换用青叶' }}
+      </button>
+    </div>
+    <div id="lookControls">
+      <label for="sensitivity">视角灵敏度</label>
+      <input id="sensitivity" type="range" min="50" max="180" step="5"
+        :value="ui.settings.sensitivity" :aria-valuetext="ui.settings.sensitivity + '%'" @input="adjustLook" />
+      <output for="sensitivity">{{ ui.settings.sensitivity }}%</output>
+      <label>
+        <input type="checkbox" :checked="ui.settings.invertY"
+          @change="commands.setLook(ui.settings.sensitivity, !ui.settings.invertY)" />反转上下
+      </label>
     </div>
     <ol id="history" aria-label="最近传讯">
       <li v-for="(item, index) in ui.history" :key="index">{{ item.source }}　{{ item.text }}</li>
@@ -34,7 +51,7 @@ function changeWeather(event: Event) {
     <small>
       双击 W 巡航，再按 W 或 S 停下　·　B 视角　·　M 舆图
       <br />
-      N 声音　·　H 隐藏界面　·　Esc 释放鼠标
+      L 切换法器　·　N 声音　·　H 隐藏界面　·　Esc 释放鼠标
     </small>
     <div>
       <button id="play" @click="commands.pause(false)">{{ ui.pause.court ? '继续游历' : '继续飞行' }}</button>

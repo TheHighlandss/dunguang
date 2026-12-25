@@ -1,5 +1,6 @@
 import * as T from 'three'
-import { capstanX, ferryPose, foremastX, legTime, sections, stopTime } from './ferry.ts'
+import { leafGeometry } from '../character/leaf.ts'
+import { noviceChest, capstanX, ferryPose, foremastX, legTime, sections, stopTime } from './ferry.ts'
 
 interface ShipTools {
   box(x: number, y: number, z: number, w: number, h: number, d: number, color: number, angle?: number): void
@@ -383,12 +384,35 @@ export function makeAirship(tools: ShipTools, time: T.IUniform<number>, silkMap:
     [0.84, 0.44, 0.16, brass], [1, 0.25, 0.2, dark]]) {
     paint(new T.CylinderGeometry(r, r, h, 14).translate(capstanX, y, 0).toNonIndexed(), color)
   }
+  // A box of entry gifts beside the boarding lane. Keep the floor, lid,
+  // hinges and the folded yellow robes in the hull's static batch.
+  const { x, z } = noviceChest
+  box(x,.31,z,1.68,.57,.88,wood)
+  box(x,.63,z+.42,1.7,.18,.09,dark)
+  box(x,1.07,z+.42,1.72,.78,.085,lacquer)
+  box(x,1.06,z+.355,1.5,.58,.045,wood)
+  box(x,.603,z-.03,1.59,.04,.71,0x1f473e)
+  for (const y of [.065,.56,1.44]) box(x,y,z+(y>1?.42:0),1.75,.066,y>1?.13:.95,brass)
+  for (const side of [-1,1]) {
+    box(x+side*.75,.32,z,.085,.61,.93,brass)
+    box(x+side*.77,1.04,z+.35,.08,.8,.065,trim)
+    box(x+side*.64,.68,z+.34,.18,.16,.1,brass)
+    for(let i=0;i<3;i++) box(x+side*.4,.624+.044*i,z,.76,.044,.63,i%2 ? 0xad661e : 0xe8aa46)
+  }
+  box(x,.48,z-.49,.19,.27,.07,trim)
+  box(x,.46,z-.53,.09,.105,.04,dark)
   const ship = finish()
+  const gift = new T.Mesh(leafGeometry(true), new T.MeshLambertMaterial({vertexColors:true,emissive:0x153712}))
+  gift.position.set(x,.929,z-.07)
+  gift.rotation.set(-.53,Math.PI/2,.09)
+  gift.scale.setScalar(.365)
+  ship.add(gift)
   ship.castShadow = false
   ship.add(sails, oars)
   function update(t: number) {
     ferryPose(t, ship)
     row(t)
+    gift.position.y = .929 + .032*Math.sin(2*t)
     return ship
   }
   update(0)

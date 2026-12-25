@@ -4,9 +4,9 @@ import * as T from 'three'
 import { cragPine } from './crag-pine.ts'
 import { abode, abodeRoof, cragTrees, eastPeak, eastPeakCover } from '../sky-crags.ts'
 import { world } from '../courtyard.ts'
-import { maple as gardenMaple, terrace } from '../garden.ts'
+import { gardenPathX, gardenPathWidth, maple as gardenMaple, terrace } from '../garden.ts'
 import { spanAt, peakTrees, laneCenter, laneWidth, laneStart, laneEnd, teaHouse } from '../peaks.ts'
-import { across, bankX, bankZ, stream, upstream, wooded } from '../ravine.ts'
+import { across, bankX, bankZ, stream, upstream, wooded, ravineTrail, clearRavineTrunks, registerRavineTrunk } from '../ravine.ts'
 import { type Terrain, boundary, basinZ, cliff, courtyard, ground, halls, herbs, mainHall, nearBridge, noise, ancientTree, random, sun, gateTrees } from '../valley.ts'
 
 // Both levels use the same crown, lighting and wind. The atlas stores leaf
@@ -303,8 +303,8 @@ export function plantForest(
         float pitch=clamp(dir.y/max(dist,.1),0.,1.);
         vec2 base=right*position.x*1.3*width()-forward*(y-.41)*pitch*.79;
         tc=(vec2(angle(),anchor.w)+uv)/vec2(4.,${models.length}.);
-        visibility=1.-smoothstep(480.,665.,dist);
-        place(vec3(base.x,y,base.y),nearby);
+        visibility=nearby<0.?1.-smoothstep(720.,1120.,dist):1.-smoothstep(480.,665.,dist);
+        place(vec3(base.x,y,base.y),max(nearby,0.));
         // The detailed mesh completely replaces this card at close range.
         if(detail>=1. || visibility<=0.)gl_Position=vec4(2.,2.,2.,1.);
       }`,
@@ -339,6 +339,34 @@ export function plantForest(
         const index = ix + a + (iy + b) * dimension
         shadeField[index] = Math.max(shadeField[index], Math.floor(f * f * 254))
       }
+  }
+  const cos = Math.cos(herbs.angle), sin = Math.sin(herbs.angle)
+  function gardenApproach(x: number, z: number) {
+    const dx = x - herbs.x, dz = z - herbs.z
+    if (Math.abs(dx) > 116 || Math.abs(dz) > 116) return false
+    const u = dx*cos - dz*sin, v = dx*sin + dz*cos
+    if (dz > 7 && Math.abs(u) < 10 && dz < 46) return true
+    return v > 17 && v < 101 && Math.abs(u - gardenPathX(v)) < gardenPathWidth(v) + 2.5
+  }
+  // Thin whole copses in the walking band. Keep the high forest on the
+  // shoulders and a few tall trunks over the path, with no shrubs at eye level.
+  clearRavineTrunks()
+  function keepTree(x: number, z: number, height: number, seed: number) {
+    if (gardenApproach(x,z)) return false
+    const s = upstream(x,z)
+    if (s < -207 || s > 280) return true
+    const v = across(x,z), offset = v - stream(s)
+    if (Math.abs(offset) > 110) return true
+    const d = Math.abs(v - ravineTrail(s, Math.sign(offset) || 1))
+    if (d < 4.6 || (Math.abs(s - 26) < 8 && Math.abs(offset) < 35)) return false
+    if (d < 42) {
+      const patch = noise(x*.075,z*.075)
+      const keep = T.MathUtils.smoothstep(d, 4, 45)
+      const minHeight = height < 6 ? .79 : height < 20 ? .52 : -.16
+      if (noise(seed,73) + patch*.49 + keep*.87 < minHeight) return false
+    }
+    registerRavineTrunk(x, z, Math.max(.27, height*.027), height)
+    return true
   }
   const onRunway = (x: number, z: number) => Math.abs(x) < 19 && z > cliff.z - 9 && z < cliff.z + 34
   const leaves = []
@@ -398,19 +426,15 @@ export function plantForest(
     if (maple && x * x + (z - basinZ) ** 2 < boundary * boundary && i % 9 === 0) {
       leaves.push(x - 2, y + h * 0.87, z, 0.5 + 0.5 * noise(i, 8))
     }
-    shadow(x, z, h)
     const key = Math.floor(x / 130) + 24 * Math.floor(z / 130)
     if (!groups.has(key)) groups.set(key, { anchors: [], tints: [] })
     const group = groups.get(key)!
     const k = (maple ? .93 + .29 * shade : .83 + .45 * shade) * (.82 + .31 * random())
     const species = (maple || wild ? 0 : 2) + Math.floor(random() * 2)
     const exposed = !maple && (slope > .97 || y > 132) && species === 3
-    // Reserve the line of sight through the garden gate without changing
-    // the random sequence for trees in distant valleys.
-    const gardenLane = Math.abs(x-herbs.x) < 46 && Math.abs(z-herbs.z) < 46 &&
-      Math.abs((x-herbs.x)*Math.cos(herbs.angle)-(z-herbs.z)*Math.sin(herbs.angle)) < 10 &&
-      (z-herbs.z) > 7
-    if (!gardenLane) {
+    // Filter after the seeded rolls, preserving the rest of the valley.
+    if (keepTree(x,z,h,i)) {
+      shadow(x,z,h)
       group.anchors.push(x, y - 0.5, z, exposed ? models.length - 1 : species)
       group.tints.push(color.r * k, color.g * k, color.b * k + (1 - shade) * .018, h)
     }
@@ -420,7 +444,7 @@ export function plantForest(
         g = ground(u, v)
       if (g > 0.2 && !onRunway(u, v) && !courtyard(u, v, 1.2)) {
         const brush = Math.floor(random() * 2), height = 2.45 + random() * 3.3
-        if (!gardenLane) {
+        if (keepTree(u,v,height,i+436)) {
           group.anchors.push(u, g - 0.64, v, brush)
           group.tints.push(0.168 * k, 0.228 * k, 0.109 * k, height)
         }
@@ -428,6 +452,7 @@ export function plantForest(
     }
   }
   function plant(x: number, z: number, h: number, tint: number, species: number, base = ground(x, z)) {
+    if (!keepTree(x,z,h,x+z)) return
     const key = Math.floor(x / 130) + 24 * Math.floor(z / 130)
     if (!groups.has(key)) groups.set(key, { anchors: [], tints: [] })
     const group = groups.get(key)!
@@ -513,6 +538,25 @@ export function plantForest(
     if (!wooded(x, z) || ground(x,z) < 1 || Math.abs(v - stream(s)) < 26 + height * .62) continue
     plant(x, z, height, [0x405e39,0x627334,0x396148,0x658342,0x456a35][i % 5], i % 2)
   }
+  // A high canopy at the outer edge of the walk gives shade without a
+  // wall of foliage across the stream or through the stag's drinking spots.
+  for (const side of [-1, 1]) {
+    for (let i=0; i<19; i++) {
+      const s = -156 + 18*i + 5*noise(i,side*104)
+      if (Math.abs(s) < 35 || Math.abs(s-78) < 9) continue
+      const v = ravineTrail(s,side) + side*(8+1.95*noise(i,59))
+      const x=bankX(s,v), z=bankZ(s,v)
+      if (ground(x,z) > 18) continue
+      plant(x,z,24+7*noise(i,63),i%3 ? 0x667c39 : 0x43633a,i%2)
+    }
+  }
+  // Short groves on the water side arch over the trail between open views.
+  for (const s of [-151,-137,-123,-115,-94,-83,105,116,130,148,161]) {
+    const side = s < 0 ? 1 : -1
+    const v = ravineTrail(s,side) - side*(5.8+.75*noise(s,71))
+    const x = bankX(s,v), z = bankZ(s,v)
+    if (ground(x,z) > 1) plant(x,z,23+3*noise(s,17),s%2 ? 0x63813f : 0x486334,Math.abs(s%2))
+  }
   shadow(bankX(0,25), bankZ(0,25), 87)
   // The narrow strips outside the paved court are deliberately excluded
   // from the scatter pass. Keep the approach and both mooring lines open.
@@ -559,9 +603,7 @@ export function plantForest(
   canopy.magFilter = canopy.minFilter = T.LinearFilter
   canopy.needsUpdate = true
   uniforms.canopy = { value: canopy }
-  const patches: Tile[] = []
-  for (const group of groups.values()) {
-    const anchors = new Float32Array(group.anchors), tints = new Float32Array(group.tints)
+  function patch(anchors: Float32Array, tints: Float32Array, distant: boolean) {
     const count = anchors.length / 4
     const sphere = new T.Sphere().setFromPoints(
       Array.from({ length: count }, (_, i) => new T.Vector3().fromArray(anchors, i * 4))
@@ -569,17 +611,31 @@ export function plantForest(
     let tallest = 20
     for (let i = 3; i < tints.length; i += 4) tallest = Math.max(tallest, tints[i] * 1.15)
     sphere.radius += tallest
-    patches.push(chunks.add(mat, sphere.center, 665 + sphere.radius, () => {
+    function geometry() {
       const geo = new T.InstancedBufferGeometry()
       geo.setIndex(plane.index!.clone())
       for (const name of ['position', 'uv']) geo.setAttribute(name, plane.attributes[name].clone())
       geo.setAttribute('anchor', new T.InstancedBufferAttribute(anchors, 4))
       geo.setAttribute('tint', new T.InstancedBufferAttribute(tints, 4))
-      geo.setAttribute('nearby', new T.InstancedBufferAttribute(new Float32Array(count), 1))
+      const flags = new Float32Array(count)
+      if (distant) flags.fill(-1)
+      geo.setAttribute('nearby', new T.InstancedBufferAttribute(flags, 1))
       geo.instanceCount = count
       geo.boundingSphere = sphere
       return geo
-    }))
+    }
+    return { sphere, geometry }
+  }
+  const patches: Tile[] = []
+  for (const group of groups.values()) {
+    const { sphere, geometry } = patch(new Float32Array(group.anchors), new Float32Array(group.tints), false)
+    patches.push(chunks.add(mat, sphere.center, 665 + sphere.radius, geometry))
+  }
+  // Beyond the boundary only the atlas is needed. Keep these few distant
+  // stands resident without entering the detailed-tree candidate list.
+  function distantGrove(anchors: number[], tints: number[]) {
+    const { geometry } = patch(new Float32Array(anchors), new Float32Array(tints), true)
+    scene.add(new T.Mesh(geometry(), mat))
   }
   const frustum = new T.Frustum(), view = new T.Matrix4(), crown = new T.Sphere()
   const direction = new T.Vector3(), facing = new T.Vector3()
@@ -646,5 +702,5 @@ export function plantForest(
     target.dispose()
     mat.dispose()
   }
-  return { cull, dispose }
+  return { cull, dispose, distantGrove }
 }
