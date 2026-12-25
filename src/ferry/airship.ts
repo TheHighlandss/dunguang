@@ -1,469 +1,396 @@
 import * as T from 'three'
-import { ferryPose, sections } from './ferry.ts'
+import { capstanX, ferryPose, foremastX, legTime, sections, stopTime } from './ferry.ts'
 
 interface ShipTools {
   box(x: number, y: number, z: number, w: number, h: number, d: number, color: number, angle?: number): void
-  paint(geo: T.BufferGeometry, color: number): void
+  paint(geo: T.BufferGeometry, color: number, surface?: number): void
   line(points: T.Vector3[], radius: number, color: number): void
-  roof(x: number, y: number, z: number, w: number, d: number, h: number, straw?: boolean): void
   finish(): T.Mesh
+  atmosphere: T.Material['onBeforeCompile']
 }
 
-// Built in the ship's own frame. The keel, planking, cabin and rigging
-// are merged into one rigid mesh, with separate wind-driven cloth and lights.
-export function makeAirship({ box, paint, line, roof, finish }: ShipTools, time: T.IUniform<number>, silkMap: T.Texture) {
-  const wood = 0x613223,
-    dark = 0x302023,
-    gold = 0xe5ab50,
-    jade = 0x237074,
-    bronze = 0xab6634
-  function orb(x: number, y: number, z: number, r: number, color: number, h = r) {
-    paint(
-      new T.SphereGeometry(r, 10, 8)
-        .scale(1, h / r, 1)
-        .translate(x, y, z)
-        .toNonIndexed(),
-      color
-    )
-  }
-  const cord = (points: number[][], r = 0.035, c = dark) =>
-    line(
-      points.map((p) => new T.Vector3(...p)),
-      r,
-      c
-    )
-  // A strip between successive longitudinal strakes.
-  function contour([x, w, rise]: number[], s: number, f: number, height: number) {
-    return [x * (1 + 0.034 * Math.min(0, height)), rise + height, w * s * f]
-  }
-  function strake(s: number, a: number[], b: number[], color: number) {
-    const vertices = []
-    for (let i = 1; i < sections.length; i++) {
-      const u = sections[i - 1],
-        v = sections[i]
-      const p = contour(u, s, a[0], a[1]),
-        q = contour(v, s, a[0], a[1]),
-        r = contour(v, s, b[0], b[1]),
-        t = contour(u, s, b[0], b[1])
-      vertices.push(...p, ...q, ...t, ...q, ...r, ...t)
-      if (i === 1 || i === sections.length - 1) {
-        const [j, k] = i === 1 ? [p, t] : [q, r]
-        vertices.push(...j, ...k, j[0], j[1], 0, ...k, k[0], k[1], 0, j[0], j[1], 0)
-      }
-    }
-    const g = new T.BufferGeometry()
-    g.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
-    g.computeVertexNormals()
-    paint(g, color)
-  }
+const wood = 0x643823, dark = 0x351f1b, brass = 0xbd8c47, trim = 0xe0b66a
+const lacquer = 0x73261b, tile = 0xc66335
+const { lerp, smoothstep } = T.MathUtils
+
+function hull({ box, paint, line }: ShipTools) {
+  // Each band joins successive frames, sharing the exact deck profile
+  // used by deckHeightAt. The belly narrows to a continuous keel below.
   const belts = [
-    [0, -5.8, bronze],
-    [0.26, -5.42, dark],
-    [0.36, -5.23, gold],
-    [0.42, -4.99, jade],
-    [0.59, -4.36, dark],
-    [0.68, -4.05, gold],
-    [0.7, -3.94, wood],
-    [0.81, -3.32, bronze],
-    [0.84, -3.17, dark],
-    [0.94, -2.4, jade],
-    [0.96, -2.25, gold],
-    [0.965, -2.06, wood],
-    [0.995, -1.38, 0x824127],
-    [1, -0.66, dark],
-    [1.013, -0.45, gold],
-    [1.018, -0.23, wood],
-    [1, 0, 0x9e6039],
-    [0, 0],
+    [0, -5.55, dark], [0.26, -5.53, brass], [0.3, -5.46, wood],
+    [0.54, -5.09, brass], [0.56, -5.02, wood], [0.76, -4.11, brass],
+    [0.78, -4.02, wood], [0.916, -2.94, brass], [0.93, -2.83, wood],
+    [0.97, -2.09, 0x603324], [1, -1.28, brass], [1.006, -1.18, wood],
+    [1.012, -0.46, brass], [1.018, -0.36, dark], [1.022, -0.26, trim],
+    [1.024, -0.18, brass], [1, 0, 0x9e6039], [0, 0],
   ]
+  const point = ([x, w, rise]: number[], [factor, y]: number[], s: number) =>
+    [x * (1 + 0.035 * y), rise + y, w * s * factor]
   for (const s of [-1, 1]) {
-    for (let j = 1; j < belts.length; j++) strake(s, belts[j - 1], belts[j], belts[j - 1][2])
-    for (const [x, w, y] of sections.slice(1, -1)) {
-      cord(
-        [
-          [x, y - 0.2, s * w],
-          [x * 0.921, y - 2.34, s * w * 0.976],
-          [x * 0.858, y - 4.1, s * w * 0.687],
-          [x * 0.819, y - 5.23, s * w * 0.38],
-        ],
-        0.071,
-        bronze
-      )
+    for (let b = 1; b < belts.length; b++) {
+      const vertices = []
+      for (let i = 1; i < sections.length; i++) {
+        const p = point(sections[i - 1], belts[b - 1], s), q = point(sections[i], belts[b - 1], s)
+        const r = point(sections[i], belts[b], s), t = point(sections[i - 1], belts[b], s)
+        vertices.push(...p, ...q, ...t, ...q, ...r, ...t)
+        if (i === 1 || i === sections.length - 1) {
+          const [j, k] = i === 1 ? [p, t] : [q, r]
+          vertices.push(...j, ...k, j[0], j[1], 0, ...k, k[0], k[1], 0, j[0], j[1], 0)
+        }
+      }
+      const g = new T.BufferGeometry()
+      g.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
+      g.computeVertexNormals()
+      const color = belts[b - 1][2]
+      paint(g, color, color === wood || color === 0x603324 ? 8 : undefined)
     }
-    // Deck guard rails, brackets and hanging silk lanterns.
     for (let i = 1; i < sections.length; i++) {
-      const [x, w, h] = sections[i - 1],
-        [u, v, k] = sections[i]
-      if (x === -6) continue
-      for (const y of [0.33, 0.96]) {
-        cord(
-          [
-            [x, h + y, s * w],
-            [(x + u) / 2, (h + k) / 2 + y, (s * (w + v)) / 2],
-            [u, k + y, s * v],
-          ],
-          y > 0.5 ? 0.079 : 0.055,
-          y > 0.5 ? gold : wood
-        )
+      const [x, w, h] = sections[i - 1], [u, v, k] = sections[i]
+      if (x === -6) continue // boarding openings on both sides
+      const raised = x < -15 || x >= 12
+      const rail = raised ? 0.91 : 0.65
+      const n = Math.ceil((u - x) / 2)
+      for (let j = 0; j <= n; j++) {
+        const t = j / n, z = lerp(w, v, t) * s
+        box(lerp(x, u, t), lerp(h, k, t) + rail * 0.48, z, 0.15, rail, 0.19, dark)
       }
-      const n = Math.ceil((u - x) / 1.5)
-      for (let j = 0; j < n; j++) {
-        const t = j / n,
-          px = x + (u - x) * t,
-          py = h + (k - h) * t,
-          pz = s * (w + (v - w) * t)
-        box(px, py + 0.56, pz, 0.14, 1.18, 0.14, wood)
-        orb(px, py + 1.15, pz, 0.117, gold)
+      for (const y of [0.16, rail - 0.14, rail]) {
+        line([new T.Vector3(x, h + y, w * s), new T.Vector3((x + u) / 2, (h + k) / 2 + y, (w + v) * s / 2),
+          new T.Vector3(u, k + y, v * s)], y === rail ? 0.108 : 0.072, y === rail ? trim : wood)
       }
-      if (i % 2 === 0) {
-        box(x, h - 0.34, s * (w + 0.48), 0.17, 0.22, 1.12, gold)
-        box(x, h - 1.12, s * (w + 1), 0.058, 1.53, 0.058, dark)
-        orb(x, h - 2.02, s * (w + 1), 0.36, 0xf28c37, 0.53)
-        for (const d of [-0.45, 0.45]) box(x, h - 2.02 + d, s * (w + 1), 0.38, 0.105, 0.38, gold)
-        box(x, h - 2.9, s * (w + 1), 0.06, 0.84, 0.06, 0xc53419)
-      }
-    }
-    // A carved upswept bow and a smaller countercurve at the stern.
-    for (let j = 0; j < 3; j++) {
-      cord(
-        [
-          [12, -2 + j * 0.39, 5 * s],
-          [19, 0.37 + j * 0.36, 4.1 * s],
-          [25, 3.2 + j * 0.34, 1.32 * s],
-          [28 + j * 0.53, 6.8 + j * 0.21, s * 0.46],
-          [29.2 + j * 0.85, 8.7 - j * 0.22, s * 0.21],
-        ],
-        0.24 - j * 0.043,
-        j === 1 ? jade : gold
-      )
-      cord(
-        [
-          [-13, -1.95 + j * 0.43, s * 5.47],
-          [-20, 0.43 + j * 0.54, s * 4.14],
-          [-25, 3.46 + j * 0.52, s * 2.92],
-          [-26.4 - j * 0.69, 6.86, s * 2.56],
-        ],
-        0.156,
-        j === 1 ? jade : gold
-      )
-    }
-    for (let i = 0; i < 5; i++) {
-      const x = 13 - i * 5.3
-      cord(
-        [
-          [x, -1.55, 5.84 * s],
-          [x - 2.4, -0.7, 6.15 * s],
-          [x - 4.9, -1.52, 6.1 * s],
-        ],
-        0.063,
-        gold
-      )
-      orb(x - 2.4, -1.09, 6.09 * s, 0.23, 0xa5f7db)
-    }
-    for (const x of [-13, -8, -3, 2, 7, 12]) {
-      cord(
-        [
-          [x, -3.8, 4 * s],
-          [x - 1, -5.12, 3.5 * s],
-          [x - 3.1, -6.14, 2.56 * s],
-        ],
-        0.154,
-        gold
-      )
-    }
-  }
-  // Lacquered two-storey stern pavilion.
-  for (const [y, w, d, h] of [
-    [0.28, 11.6, 7.55, 3.5],
-    [5.69, 8.14, 5.6, 2.88],
-  ]) {
-    const x = -13.55
-    box(x, y + 0.14, 0, w + 0.85, 0.44, d + 0.78, wood)
-    box(x, y + h * 0.5, 0, w - 0.56, h, d - 0.54, 0x9b4921)
-    for (const s of [-1, 1]) {
-      for (let j = 0; j <= 7; j++) {
-        const px = x + w * (j / 7 - 0.5)
-        box(px, y + h * 0.52, d * 0.5 * s, 0.18, h, 0.24, wood)
-        box(px, y + h - 0.27, d * 0.5 * s, 0.31, 0.26, 0.37, gold)
-        if (j < 7) {
-          box(px + w / 14, y + h * 0.52, (d * 0.5 - 0.22) * s, w / 7 - 0.17, h * 0.59, 0.09, 0xffc971)
-          for (let k = 1; k <= 3; k++)
-            box(px + (w * k) / 28, y + h * 0.52, (d * 0.5 - 0.15) * s, 0.055, h * 0.6, 0.055, wood)
-        }
-      }
-      for (const k of [-1, 0, 1]) box(x, y + h * (0.53 + k * 0.16), (d * 0.5 - 0.11) * s, w, 0.08, 0.08, wood)
-      for (let j = -2; j <= 2; j++) box(x + w * 0.5 * s, y + h * 0.5, d * 0.192 * j, 0.2, h, 0.2, wood)
-    }
-    box(x, y + h - 0.15, 0, w + 0.94, 0.34, d + 0.92, wood)
-    box(x, y + h + 0.065, 0, w + 1.18, 0.13, d + 1.17, gold)
-    roof(x, y + h + 0.18, 0, w + 3.3, d + 3.14, 2.51)
-  }
-  for (const s of [-1, 1]) {
-    // Fine bronze scrolls following the sheer of the hull.
-    for (let j = -3; j <= 2; j++) {
-      const x = j * 3.8 + 0.9
-      const points = []
-      for (let i = 0; i < 30; i++) {
-        const t = i / 29,
-          angle = t * 8.1
-        const u = x + 0.99 * (1 - t) * Math.cos(angle)
-        const z = 6 - Math.max(u - 4, 0) * 0.076 - Math.max(-u - 6, 0) * 0.063
-        points.push([u, -2.93 + 0.46 * (1 - t) * Math.sin(angle), s * (z * 0.936)])
-      }
-      cord(points, 0.037, gold)
-    }
-    for (const x of [7.1, 19.1]) {
-      const y = x > 10 ? 1.57 : 0,
-        z = x > 10 ? 2.7 : 4.3
-      box(x, y + 1.94, s * z, 0.13, 4.28, 0.13, wood)
-      box(x, y + 3.66, s * z, 1.8, 0.16, 0.18, bronze)
-      orb(x, y + 4.1, s * z, 0.21, gold, 0.36)
-      for (const dx of [-0.71, 0.71]) {
-        orb(x + dx, y + 2.99, s * z, 0.235, 0xcb411b, 0.39)
-        for (const end of [-1, 1]) {
-          orb(x + dx, y + 2.99 + end * 0.331, s * z, 0.149, gold, 0.056)
-          orb(x + dx, y + 2.99 + end * 0.238, s * z, 0.189, bronze, 0.035)
-        }
-        box(x + dx, y + 2.34, s * z, 0.05, 0.61, 0.06, 0xc02c17)
-        box(x + dx, y + 3.5, s * z, 0.046, 0.35, 0.046, wood)
+      if (raised) {
+        const face = new T.BufferGeometry()
+        face.setAttribute('position', new T.Float32BufferAttribute([
+          x, h, w * s, u, k, v * s, x, h + rail, w * s,
+          u, k, v * s, u, k + rail, v * s, x, h + rail, w * s,
+        ], 3))
+        face.computeVertexNormals()
+        paint(face, wood, 8)
       }
     }
   }
-  const masts = [
-    [0.35, 25.8, 8.25],
-    [14.5, 17.8, 5.07],
-  ]
-  for (const [x, h] of masts) {
-    box(x, h / 2, 0, 0.33, h, 0.33, wood)
-    for (const y of [0.63, 0.78, 1.76, 2.32, 2.44]) box(x, y, 0, 0.394, 0.065, 0.394, bronze)
-    box(x, 0.32, 0, 0.69, 0.6, 0.69, dark)
-    for (let k = 1; k <= 5; k++) box(x, (h * k) / 5, 0, 0.46, 0.26, 0.46, gold)
-    orb(x, h + 0.45, 0, 0.31, gold, 0.61)
-    for (const s of [-1, 1]) {
-      for (const end of [
-        [x - 6, 0.95, s * 5.5],
-        [x + 6, 1.42, s * 3.2],
-      ]) {
-        cord([[x, h - 0.24, 0], [(x + end[0]) / 2, (h + end[1]) / 2 - 1, s * 2.12], end])
-      }
-    }
+  for (const [x, w, y] of [sections[0], sections.at(-1)!]) {
+    box(x, y + 0.43, 0, 0.21, 0.91, w * 2, wood)
+    box(x, y + 0.91, 0, 0.29, 0.11, w * 2 + 0.2, trim)
   }
-  cord([
-    [-24, 4.28, 0],
-    [-12, 12.77, 0],
-    [0.35, 25.6, 0],
-    [7.3, 20, 0],
-    [14.5, 17.7, 0],
-    [23, 9.22, 0],
-    [28, 7.2, 0],
-  ])
-  const ship = finish()
-  ferryPose(0, ship)
-  ship.castShadow = false
-
-  // Battened sails belly out between ribs. The tips of the pennants move
-  // farther than the sewn edge, with a travelling wave along the fabric.
-  const positions = [],
-    uv = [],
-    indices = [],
-    flags = []
-  for (const [x, h, w] of masts) {
-    for (const flag of [0, 1]) {
-      const count = flag ? 30 : 20,
-        rows = flag ? 4 : 48
-      for (let j = 0; j <= rows; j++) {
-        const t = j / rows
-        for (let i = 0; i <= count; i++) {
-          const u = i / count,
-            a = u * 2 - 1,
-            n = positions.length / 3
-          const f = 0.75 + 0.31 * Math.sin(t * Math.PI) - 0.27 * t
-          if (flag)
-            positions.push(
-              x - u * (8.7 + 1.3 * Math.abs(2 * t - 1)),
-              h - 0.29 - (1 - t) * (1.1 - 0.83 * u),
-              0.15
-            )
-          else
-            positions.push(
-              x + w * a * f - 0.17 * w * t,
-              h * (0.19 + 0.73 * t) - a * 1.29 + 1.21 * a * a * (1 - t),
-              0.21 + 0.105 * w * a + (1 - a * a) * 1.45
-            )
-          flags.push(flag)
-          uv.push(u, t)
-          if (i && j) indices.push(n - count - 2, n - count - 1, n, n - count - 2, n, n - 1)
-        }
-      }
-    }
-  }
-  const g = new T.BufferGeometry()
-  g.setIndex(indices)
-  g.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
-  g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
-  g.setAttribute('pennant', new T.Float32BufferAttribute(flags, 1))
-  const sails = new T.Mesh(
-    g,
-    new T.ShaderMaterial({
-      uniforms: { time, silkMap: { value: silkMap } },
-      side: T.DoubleSide,
-      vertexShader: `
-      uniform float time;
-      attribute float pennant;
-      varying vec2 v;
-      varying float flag,shade;
-      void main(){
-        v=uv; flag=pennant;
-        vec3 p=position;
-        float wave=uv.x*9.-time*4.+position.x*.16;
-        float batten=sin(uv.y*8.*3.14159);
-        if(flag>.5){
-          p.z+=.97*uv.x*sin(wave);p.y+=uv.x*(.54*sin(wave*.9)+.26*sin(1.8*wave));
-        }else p.z+=batten*batten*(.34+.091*sin(time*2.+v.x*3.));
-        shade=.93+.073*sin(uv.y*50.26)+.12*sin(uv.x*3.14)+.028*sin(uv.x*116.);
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
-      }`,
-      fragmentShader: `
-      varying vec2 v;
-      varying float flag,shade;
-      uniform sampler2D silkMap;
-      void main(){
-        vec2 d=abs(v-.5);
-        vec2 face=gl_FrontFacing?v:vec2(1.-v.x,v.y);
-        vec3 silk=texture2D(silkMap,face).rgb;
-        float rib=abs(fract(v.y*8.+.5)-.5);
-        silk*=.64+.36*smoothstep(.0,.15,rib);
-        if(max(d.x,d.y)>.489||rib<.026)silk=vec3(.31,.15,.074);
-        if(flag>.5)silk=d.y>.38?vec3(.98,.64,.26):vec3(.79,.155,.065);
-        gl_FragColor=vec4(silk*shade,1.);
-      }`,
-    })
-  )
-  ship.add(sails)
-  const glow = new T.Mesh(
-    new T.PlaneGeometry(52, 9),
-    new T.ShaderMaterial({
-      uniforms: { time },
-      transparent: true,
-      blending: T.AdditiveBlending,
-      depthWrite: false,
-      side: T.DoubleSide,
-      vertexShader: `varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader: `
-      uniform float time;varying vec2 v;
-      void main(){
-        float x=abs(v.x-.5)*2.,y=v.y-.48-.78*x*x*x;
-        float intensity=(.26+.04*cos(v.x*51.+time*2.))*exp(-abs(y)*8.)+.59*exp(-abs(y)*96.);
-        gl_FragColor=vec4(.31,.91,1.,intensity*(1.-smoothstep(.52,.96,x)));
-      }`,
-    })
-  )
-  glow.position.y = -5.82
-  ship.add(glow)
-  return (t: number) => ferryPose(t, ship)
 }
 
-// A single brush painting printed on both sails. The ribs, wind and folds
-// are evaluated on the actual sail mesh rather than baked into the image.
+function pavilion({ box, paint, line }: ShipTools) {
+  const center = -15.3
+  // The upper roof has a long gable above a flared skirt. Bake the
+  // corrugation into the slopes, keeping both roofs in the hull batch.
+  function roof(y: number, half: number, depth: number, height: number, upper: boolean) {
+    const columns = 104, rows = 10
+    for (const side of [-1, 1]) {
+      const plane = new T.PlaneGeometry(1, 1, columns, rows)
+      const pos = plane.attributes.position
+      const lip = []
+      for (let i = 0; i < pos.count; i++) {
+        const j = i % (columns + 1), u = 2 * j / columns - 1, v = Math.floor(i / (columns + 1)) / rows
+        const end = upper ? smoothstep(v, 0, 0.49) * 2.15 : 1.52 * v
+        const x = center + (half - end) * u
+        const arch = (upper ? 0.86 : 0.54) * Math.abs(u) ** 6 * (1 - v)
+        const top = y + arch + height * (0.34 * v + 0.66 * v * v)
+        pos.setXYZ(i, x, top + 0.093 * (j % 2), side * depth * (1 - v))
+        if (v === 0 && !(j % 4)) lip.push(new T.Vector3(x, top - 0.065, side * depth))
+      }
+      plane.computeVertexNormals()
+      paint(plane.toNonIndexed(), tile, 2)
+      line(lip, 0.1, 0x93411e)
+      for (const end of [-1, 1]) {
+        const hip = []
+        const gable = []
+        // Close the gable along the same curved edge as the tiles. In
+        // particular the stepped ends should not show through from below.
+        const x = center + end * (half - (upper ? 2.28 : 1.69))
+        for (let j = 0; j <= rows; j++) {
+          const p = new T.Vector3().fromBufferAttribute(pos, j * (columns + 1) + (end < 0 ? 0 : columns))
+          hip.push(p)
+          if (!j) continue
+          const q = hip[j - 1]
+          gable.push(x, y, q.z, x, q.y, q.z, x, p.y, p.z, x, y, q.z, x, p.y, p.z, x, y, p.z)
+        }
+        const panel = new T.BufferGeometry()
+        panel.setAttribute('position', new T.Float32BufferAttribute(gable, 3))
+        panel.computeVertexNormals()
+        paint(panel, dark, 8)
+        line(hip, 0.135, 0x89371e)
+      }
+      plane.dispose()
+    }
+    box(center, y + height, 0, 2 * (half - 2), 0.29, 0.36, 0xa84623)
+    if (!upper) return
+    for (const s of [-1, 1]) {
+      const x = center + (half - 2.15) * s, top = y + height
+      // Dark ceramic ridge ornaments curl inwards at the two ends.
+      line([new T.Vector3(x, top, 0), new T.Vector3(x + s * 0.05, top + 0.48, 0),
+        new T.Vector3(x - s * 0.32, top + 0.83, 0), new T.Vector3(x - s * 0.68, top + 0.89, 0)], 0.15, 0x383635)
+      box(x, top + 0.25, 0, 0.47, 0.55, 0.44, 0x453c34)
+      box(x, top - 1.26, 0, 0.16, 2.47, 0.22, lacquer)
+      box(x, y + 0.18, 0, 0.17, 0.19, depth * 1.85, wood)
+    }
+  }
+  for (const [y, half, depth, h] of [[0.05, 6.69, 3.09, 3.27], [3.78, 6.16, 2.88, 2.68]]) {
+    box(center, y + h / 2, 0, half * 2, h, depth * 2, dark)
+    box(center, y + 0.12, 0, half * 2 + 0.63, 0.37, depth * 2 + 0.62, wood)
+    box(center, y + h - 0.17, 0, 2 * half + 1.8, 0.36, 2 * depth + 1.55, wood)
+    for (const s of [-1, 1]) {
+      for (let i = 0; i <= 7; i++) {
+        const x = center + half * (i / 3.5 - 1)
+        box(x, y + h / 2, s * (depth + 0.08), 0.16, h, 0.16, lacquer)
+        if (i === 7) continue
+        const middle = x + half / 7
+        box(middle, y + h * 0.52, s * (depth + 0.02), half / 3.5 - 0.24, h * 0.53, 0.03, y < 1 ? 0xc1a182 : 0x7c4b35)
+        for (let k = -3; k <= 3; k++)
+          box(middle + k * 0.2, y + h * 0.52, s * (depth + 0.06), 0.091, h * 0.54, 0.08, wood)
+      }
+      for (let i = -2; i <= 2; i++) {
+        const z = i * 1.16, x = center + (half + 0.06) * s
+        box(x, y + h * 0.47, z, 0.12, h * 0.91, 1.07, lacquer)
+        box(x + s * 0.07, y + h * 0.58, z, 0.05, h * 0.49, 0.88, 0x9d7150)
+        for (let j = -2; j <= 2; j++) box(x + s * 0.12, y + h * 0.58, z + j * 0.16, 0.07, h * 0.51, 0.064, dark)
+      }
+    }
+  }
+  for (const s of [-1, 1]) {
+    for (let j = 0; j < 8; j++) {
+      const x = center + (j - 3.5) * 1.92, z = s * 3.72
+      box(x, 1.63, z, 0.18, 3.26, 0.18, wood)
+      box(x, 3.03, z, 0.68, 0.22, 0.49, dark)
+      box(x, 6, z, 0.045, 0.62, 0.045, dark)
+      paint(new T.SphereGeometry(1, 10, 8).scale(0.255, 0.39, 0.255).translate(x, 5.48, z).toNonIndexed(), 0xb51b12, -2)
+      for (const y of [5.11, 5.85]) box(x, y, z, 0.26, 0.09, 0.26, brass)
+      box(x, 4.97, z, 0.036, 0.24, 0.036, lacquer)
+    }
+    for (let i = -16; i <= 16; i++) {
+      box(center + i * 0.46, 3.13, s * 4.12, 0.13, 0.12, 2.26, dark)
+      box(center + i * 0.46, 6.14, s * 4.06, 0.13, 0.12, 2.5, dark)
+    }
+  }
+  roof(3.21, 8.63, 5.33, 1.81, false)
+  roof(6.22, 8.97, 5.58, 2.46, true)
+  // A small red seal on the forward face, below the eave.
+  box(-8.31, 2.59, 0, 0.12, 1.04, 1.03, dark)
+  box(-8.23, 2.59, 0, 0.055, 0.94, 0.93, 0x9f301c)
+  const stroke = (points: number[][]) =>
+    line(points.map(([u, v]) => new T.Vector3(-8.19, 2.59 - v, -u)), 0.022, trim)
+  stroke([[-0.37,-0.15],[-0.24,-0.15],[-0.12,-0.15]])
+  stroke([[-0.24,-0.34],[-0.24,0],[-0.24,0.36]])
+  stroke([[-0.38,0.15],[-0.24,-0.09],[-0.14,0.035]])
+  stroke([[-0.16,0.33],[-0.08,0.11],[-0.07,-0.28],[0.28,-0.3],[0.31,0.18],[0.36,0.31],[0.4,0.19]])
+  stroke([[-0.025,-0.14],[0.094,-0.17],[0.2,-0.21]])
+  stroke([[0.09,-0.16],[0.09,0.08],[0.09,0.26]])
+  stroke([[0,0.085],[0,-0.045],[0.185,-0.045],[0.185,0.086],[0,0.085]])
+  stroke([[-0.05,0.29],[0.2,0.22],[0.235,0.29]])
+}
+
 export function paintedSilk() {
   const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = 1024
+  canvas.width = canvas.height = 512
   const ink = canvas.getContext('2d')!
-  const color = ink.createLinearGradient(0, 0, 0, 1024)
-  color.addColorStop(0, '#d69c5b')
-  color.addColorStop(0.31, '#ffedbf')
-  color.addColorStop(0.68, '#ead19d')
-  color.addColorStop(1, '#cf8f41')
-  ink.fillStyle = color
-  ink.fillRect(0, 0, 1024, 1024)
+  ink.fillStyle = '#eadabe'
+  ink.fillRect(0, 0, 512, 512)
   let seed = 574
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647
-  const circle = (x: number, y: number, r: number) => {
-    ink.beginPath()
-    ink.arc(x, y, r, 0, Math.PI * 2)
+  for (let i = 0; i < 4200; i++) {
+    ink.fillStyle = rand() > 0.48 ? '#6c3d2413' : '#fffcee38'
+    const n = rand() * 41
+    ink.fillRect(rand() * 512, rand() * 512, i % 2 ? 1 : n, i % 2 ? n : 1)
   }
-  ink.fillStyle = '#b54223'
-  circle(602, 330, 154)
-  ink.fill()
-  ink.strokeStyle = '#a44d24'
-  for (const r of [163, 172]) {
-    circle(602, 330, r)
-    ink.lineWidth = 2
-    ink.stroke()
+  for (let i = 0; i <= 8; i++) {
+    ink.fillStyle = '#77533836'
+    ink.fillRect(i * 64, 0, 1.7, 512)
+    const y = i * 64, shade = ink.createLinearGradient(0, y - 6, 0, y + 8)
+    shade.addColorStop(0, '#743d1a00')
+    shade.addColorStop(0.48, '#47291685')
+    shade.addColorStop(1, '#743d1a00')
+    ink.fillStyle = shade
+    ink.fillRect(0, y - 6, 512, 14)
   }
-  for (let j = 0; j < 3; j++) {
-    ink.beginPath()
-    ink.moveTo(0, 1024)
-    for (let x = 0; x <= 1024; x += 3) {
-      const t = x * 0.015 + j * 4
-      ink.lineTo(
-        x,
-        754 + 92 * j - 74 * Math.cos(t * 0.4) - 44 * Math.sin(t) - 18 * Math.sin(t * 3.4) - rand() * 16
-      )
+  ink.strokeStyle = '#886e51'
+  ink.lineWidth = 4
+  ink.strokeRect(0, 0, 512, 512)
+  const map = new T.CanvasTexture(canvas)
+  map.colorSpace = T.SRGBColorSpace
+  return map
+}
+
+function rigging({ box, paint, line, atmosphere }: ShipTools, time: T.IUniform<number>, silkMap: T.Texture) {
+  const positions = [], uv = [], indices = []
+  // Both ends of every batten meet the same row of sail vertices.
+  // The mast is off centre and the luff and leech taper at different rates.
+  for (const [x, height, bottom, width, angle] of [
+    [-26.5, 24.5, 7.46, 15.3, 0.69],
+    [foremastX, 26.6, 6.91, 16.3, 0.79],
+  ]) {
+    const mast = new T.CylinderGeometry(0.147, 0.254, height, 12).translate(x, height / 2, 0)
+    paint(mast.toNonIndexed(), dark)
+    box(x, 0.93, 0, 0.74, 0.7, 0.74, wood)
+    for (const y of [1.26, 1.45, height - 0.3]) box(x, y, 0, 0.48, 0.086, 0.48, brass)
+    const sin = Math.sin(angle), cos = Math.cos(angle)
+    const battens = [0.92, 0.96, 0.988, 1, 1, 0.969, 0.931, 0.89, 0.85]
+    const columns = 20, rows = 48
+    for (let j = 0; j <= rows; j++) {
+      const t = j / rows, strip = Math.min(7, Math.floor(j / 6))
+      const span = lerp(battens[strip], battens[strip + 1], j / 6 - strip)
+      const beam = []
+      for (let i = 0; i <= columns; i++) {
+        const u = i / columns, along = (u - 0.61) * width * span
+        const belly = 0.31 + 0.53 * Math.sin(Math.PI * u) * Math.sin(Math.PI * t)
+        const px = x + along * sin + belly * cos, pz = along * cos - belly * sin
+        const y = lerp(bottom, height - 1.48, t) + 0.82 * (u - 0.6)
+        const n = positions.length / 3
+        positions.push(px, y, pz)
+        uv.push(u, t)
+        if (i && j) indices.push(n - columns - 2, n - columns - 1, n, n - columns - 2, n, n - 1)
+        if (j % 6 || i % 5) continue
+        const p = new T.Vector3(px, y, pz)
+        if (j === rows && (i === 0 || i === columns)) {
+          const head = new T.Vector3(x, height, 0)
+          const mid = head.clone().lerp(p, 0.5)
+          mid.y -= 0.11
+          line([head, mid, p], 0.028, dark)
+        }
+        beam.push(p)
+      }
+      if (beam.length) line(beam, j === 0 || j === rows ? 0.092 : 0.067, dark)
     }
-    ink.lineTo(1024, 1024)
-    ink.fillStyle = ['#b79b6f9c', '#866f49a1', '#483d34bb'][j]
-    ink.fill()
   }
-  // The crest sits high above the crane. Turn the UV on the reverse
-  // face of the cloth so the seal reads correctly from either pier.
-  ink.fillStyle = '#fff1c4'
-  ink.textAlign = 'center'
-  ink.textBaseline = 'middle'
-  ink.font = 'bold 221px STKaiti, KaiTi, "Kaiti SC", serif'
-  ink.fillText('枫', 602, 338)
-  // A long-necked crane gliding in front of the sun, with ink-tipped feathers.
-  const stroke = (d: string, c: string) => {
-    ink.fillStyle = c
-    ink.fill(new Path2D(d))
+  const cloth = new T.BufferGeometry()
+  cloth.setIndex(indices)
+  cloth.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  cloth.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+  cloth.computeVertexNormals()
+  const material = new T.MeshLambertMaterial({ map: silkMap ?? null, side: T.DoubleSide, emissive: 0x423829 })
+  material.onBeforeCompile = (shader, renderer) => {
+    atmosphere(shader, renderer)
+    shader.uniforms.time = time
+    shader.vertexShader = 'uniform float time;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      float pocket=sin(uv.y*25.132741);
+      float gust=sin(time*2.17-uv.x*5.1+position.x*.2+uv.y*7.);
+      float bow=pocket*pocket*(.166+.072*gust+.024*sin(uv.x*102.+gust));
+      transformed+=vec3(.74,0.,-.67)*bow;
+    `).replace('#include <beginnormal_vertex>', `
+      #include <beginnormal_vertex>
+      objectNormal.y+=.27*sin(uv.y*50.26548);
+      objectNormal.x+=.038*sin(uv.x*102.+time*1.4);
+    `)
   }
-  const black = '#382f28'
-  stroke('M462 542 Q390 479 366 375 Q351 312 203 203 Q278 311 286 383 Q307 504 410 582Z', '#67513e')
-  stroke(
-    'M321 627 Q462 503 547 507 C665 510 685 415 749 430 Q788 434 810 456 C696 406 710 560 533 578 Q443 573 321 627Z',
-    black
-  )
-  stroke('M427 551 Q520 509 576 522 Q674 508 700 462 Q673 533 544 561 Q487 556 427 551', '#f4e4c1')
-  stroke('M765 437 L908 422 L782 448Z', black)
-  stroke('M338 605 L104 746 L361 619Z', black)
-  stroke('M382 600 L210 758 L398 606Z', black)
-  for (let i = 0; i < 11; i++) {
-    const x = 103 + i * 15,
-      y = 355 + 24 * i - 1.3 * i * i
-    stroke(
-      'M473 545 Q315 ' +
-        (420 + i * 12) +
-        ' ' +
-        x +
-        ' ' +
-        y +
-        ' Q' +
-        (244 + i * 4) +
-        ' ' +
-        (533 + i * 7) +
-        ' 425 586Z',
-      i % 2 ? '#342b27' : '#48382a'
-    )
+  return new T.Mesh(cloth, material)
+}
+
+
+// One shared paddle, tapered from a round shaft to a flattened hardwood blade.
+function paddle() {
+  const positions = [], colors = [], indices = []
+  const rings = [
+    [-0.36, 0.12, 0.12, wood], [0.5, 0.146, 0.146, wood], [3.82, 0.114, 0.114, 0x81382a],
+    [3.9, 0.132, 0.132, brass], [4.06, 0.132, 0.132, brass], [4.12, 0.121, 0.121, 0x713326],
+    [6.76, 0.116, 0.114, 0x793727], [7.38, 0.41, 0.098, 0x873e2d],
+    [8.32, 0.47, 0.091, 0x8d422f], [11.6, 0.522, 0.064, 0x763529], [11.67, 0.48, 0.01, 0x613023],
+  ]
+  for (const [z, w, h, paint] of rings) {
+    const color = new T.Color(paint)
+    for (let i = 0; i < 10; i++) {
+      const angle = i * Math.PI / 5
+      const j = positions.length / 3, k = i === 9 ? j - 9 : j + 1
+      positions.push(w * Math.cos(angle), h * Math.sin(angle), z)
+      const grain = i % 2 ? 0.79 : 1
+      colors.push(color.r * grain, color.g * grain, color.b * grain)
+      if (j >= 10) indices.push(j - 10, k - 10, k, j - 10, k, j)
+    }
   }
-  stroke('M464 552 C413 456 290 388 182 395 Q318 428 345 480 Q388 559 464 552Z', '#efe0c5')
-  ink.strokeStyle = '#fff2bfad'
-  for (let i = 0; i < 80; i++) {
-    const x = rand() * 1024,
-      y = rand() * 800 + 99
-    ink.lineWidth = rand() * 5
-    ink.beginPath()
-    ink.moveTo(x, y)
-    ink.lineTo(x + 12 + rand() * 202, y)
-    ink.stroke()
+  const geo = new T.BufferGeometry()
+  geo.setIndex(indices)
+  geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+  geo.computeVertexNormals()
+  return geo
+}
+
+function sweeps({ box, atmosphere }: ShipTools) {
+  const ports: T.Vector3[] = []
+  const count = 9
+  for (let i = 0; i < count; i++) {
+    const x = -17.4 + 3.87 * i
+    const j = sections.findIndex(([end]) => end >= x)
+    const [a, w, low] = sections[j - 1], [b, v, high] = sections[j]
+    const t = (x - a) / (b - a), width = lerp(w, v, t)
+    const u = x * (1 - 0.035 * 1.94), y = lerp(low, high, t) - 1.94
+    for (const s of [-1, 1]) {
+      const z = (width * 0.978 + 0.145) * s
+      ports.push(new T.Vector3(u, y, z))
+      box(u, y, z, 1.21, 1.19, 0.29, 0x1e1514)
+      for (const edge of [-1, 1]) {
+        box(u + 0.597 * edge, y, z, 0.106, 1.24, 0.43, brass)
+        box(u, y + 0.578 * edge, z, 1.29, 0.106, 0.43, brass)
+      }
+    }
   }
-  for (let i = 0; i < 5400; i++) {
-    ink.fillStyle = rand() > 0.5 ? '#46220c14' : '#ffffd823'
-    ink.fillRect(rand() * 1024, rand() * 1024, rand() * 2, rand() * 46)
+  const material = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
+  const stowed = { value: 0 }
+  material.onBeforeCompile = (shader, renderer) => {
+    atmosphere(shader, renderer)
+    shader.uniforms.stowed = stowed
+    shader.vertexShader = 'uniform float stowed;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      transformed.z=max(-.24,position.z-stowed);
+    `)
   }
-  for (const d of [19, 35, 42]) {
-    ink.lineWidth = d === 19 ? 19 : 3
-    ink.strokeStyle = d === 19 ? '#863e20' : '#ac6729'
-    ink.strokeRect(d, d, 1024 - 2 * d, 1024 - 2 * d)
+  const oars = new T.InstancedMesh(paddle(), material, ports.length)
+  oars.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  oars.boundingSphere = new T.Sphere(new T.Vector3(0, -3.4, 0), 33)
+  const pivot = new T.Object3D()
+  function row(time: number) {
+    const t = T.MathUtils.euclideanModulo(time, legTime)
+    // Pull the blades through their sockets before the turn into either pier.
+    const reach = smoothstep(t, stopTime + 1.9, stopTime + 5.2) * (1 - smoothstep(t, legTime - 5.2, legTime - 1.9))
+    oars.visible = reach > 0
+    if (!oars.visible) return
+    stowed.value = 11.86 * (1 - reach)
+    for (let i = 0; i < count; i++) {
+      const phase = time * 1.68 - i * 0.092
+      const sweep = -0.27 + 0.431 * Math.cos(phase)
+      const dip = 0.198 + 0.19 * Math.sin(phase)
+      const feather = 0.25 + 0.66 * Math.sin(phase)
+      for (let j = 0; j < 2; j++) {
+        const k = 2 * i + j
+        pivot.position.copy(ports[k])
+        pivot.rotation.set(dip, j ? sweep : Math.PI - sweep, j ? feather : -feather, 'YXZ')
+        pivot.updateMatrix()
+        oars.setMatrixAt(k, pivot.matrix)
+      }
+    }
+    oars.instanceMatrix.needsUpdate = true
   }
-  return new T.CanvasTexture(canvas)
+  return { oars, row }
+}
+
+export function makeAirship(tools: ShipTools, time: T.IUniform<number>, silkMap: T.Texture) {
+  const { box, finish, paint } = tools
+  hull(tools)
+  pavilion(tools)
+  const sails = rigging(tools, time, silkMap)
+  const { oars, row } = sweeps(tools)
+  for (const side of [-1, 1]) {
+    for (const [x, y, z] of [[7.1, 0.08, 4.3], [19.1, 1.13, 2.7]]) {
+      box(x, y + 0.54, z * side, 0.34, 1.18, 0.34, wood)
+      box(x, y + 1.12, z * side, 0.51, 0.15, 0.51, brass)
+    }
+  }
+  for (const [y, r, h, color] of [[0.48, 0.35, 0.96, wood], [0.17, 0.44, 0.15, dark],
+    [0.84, 0.44, 0.16, brass], [1, 0.25, 0.2, dark]]) {
+    paint(new T.CylinderGeometry(r, r, h, 14).translate(capstanX, y, 0).toNonIndexed(), color)
+  }
+  const ship = finish()
+  ship.castShadow = false
+  ship.add(sails, oars)
+  function update(t: number) {
+    ferryPose(t, ship)
+    row(t)
+    return ship
+  }
+  update(0)
+  return update
 }

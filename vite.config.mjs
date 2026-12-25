@@ -5,7 +5,6 @@ import { gamePage } from './page.mjs'
 export default defineConfig({
   root: 'src',
   base: './',
-  publicDir: false,
   build: {
     outDir: '../dist',
     emptyOutDir: true,

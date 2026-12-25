@@ -1,0 +1,14 @@
+{
+  "name": "云游 · 凡人世界",
+  "short_name": "云游",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#08242a",
+  "theme_color": "#08242a",
+  "icons": [
+    { "src": "./yunyou.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

@@ -1,13 +1,14 @@
 import type { WorldUniforms } from '../scenery.ts'
 import * as T from 'three'
 import { ancientTree, ground, noise } from '../valley.ts'
+import { bankX, bankZ, boughTop } from '../ravine.ts'
 
 // One tapered mesh for the roots, bole and forks. The canopy uses the
 // same cutout texture as the other deciduous trees, in a single draw.
-export function makeAncientTree(scene: T.Scene, uniforms: WorldUniforms, common: string, trees: T.Group) {
-  let seed = 4811
+export function makeAncientTree(scene: T.Scene, uniforms: WorldUniforms, common: string, trees: T.Group, byStream = false) {
+  let seed = byStream ? 763 : 4811
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
-  const { x, z } = ancientTree
+  const { x, z } = byStream ? { x: bankX(0, 25), z: bankZ(0, 25) } : ancientTree
   const base = ground(x, z)
   const root = new T.Group()
   root.position.set(x, base, z)
@@ -51,6 +52,58 @@ export function makeAncientTree(scene: T.Scene, uniforms: WorldUniforms, common:
     tip.y += ground(x + tip.x, z + tip.z) - base
     limb([point(-0.5,5 + random() * 4,0), offset(p,a,3.1,2.4), offset(p,a + 0.18,5.4,0.27), tip],
       [1.42,1.14,0.61,0.035], 9)
+  }
+  if (byStream) {
+    // Work in the same metres as the rider surface, then express the knots
+    // in the scaled trunk's coordinates to share its bark and wind passes.
+    root.scale.set(1.45, 1.51, 1.45)
+    const knot = (s: number, y: number, v: number) => point(
+      (bankX(s, v) - x) / root.scale.x, (y - base) / root.scale.y, (bankZ(s, v) - z) / root.scale.z)
+    const start = vertices.length / 3
+    const span = 54, sides = 22
+    for (let j = 0; j <= span; j++) {
+      const v = j - 27
+      const top = boughTop(v)
+      const spread = 1 + Math.pow(v / 26, 4)
+      for (let k = 0; k <= sides; k++) {
+        const a = k * Math.PI * 2 / sides
+        const s = 3.2 * spread * Math.sin(a) + .26 * Math.sin(.36 * v)
+        const lower = Math.min(0, Math.cos(a) * 1.22 - 1)
+        const y = top + lower * (2.5 + .35 * noise(k % sides, v * .27)) * spread
+        const p = knot(s, y, v)
+        vertices.push(p.x, p.y, p.z)
+        uv.push(k * .34, j * .23)
+        if (j && k) {
+          const b = start + j * (sides + 1) + k, a = b - sides - 1
+          indices.push(a - 1, b, a, a - 1, b - 1, b)
+        }
+      }
+    }
+    // Buttresses and fine aerial roots meet different points on the banks.
+    for (const sign of [-1, 1]) {
+      for (let j = 0; j < 7; j++) {
+        const end = (j - 3) * 4
+        limb([knot(0, 20, sign * 10), knot(end * .2, 16, sign * 15),
+          knot(end * .54, 6, sign * 19), knot(end, 1.8, sign * 26), knot(end * 1.3, -.5, sign * 31)],
+          [1.25,1.5,.95,.6,.08],9)
+      }
+    }
+    for (let i = 0; i < 10; i++) {
+      const sign = i % 2 ? -1 : 1
+      const knots = Array.from({length: 10}, (_, j) => {
+        const v = -25 + j * 5.6
+        return knot(sign * (3.2 + .66 * Math.sin(i * 6 + j * 1.1)),
+          boughTop(v) - 1.93 + Math.sin(j + i * 4.54) * 1.53, v)
+      })
+      limb(knots, knots.map((_, j) => .24 + .45 * Math.abs(noise(i,j))), 7)
+    }
+    for (let i = 0; i < 76; i++) {
+      const v = (random() - .5) * 39, s = (i % 2 ? -1 : 1) * (1.7 + random())
+      const y = boughTop(v) - 1.5
+      const length = 2 + random() * (Math.abs(v) > 10 ? 9 : 4)
+      limb([knot(s, y, v), knot(s - .3, y - length * .6, v + .18),
+        knot(s, y - length, v + .45)], [.091,.059,.014], 4)
+    }
   }
   const clusters = []
   for (let i = 0; i < 18; i++) {
@@ -143,12 +196,13 @@ export function makeAncientTree(scene: T.Scene, uniforms: WorldUniforms, common:
         gl_FragColor=vec4(haze(color,p),1.);
       }`,
   })
-  const leaves = new T.InstancedMesh(new T.PlaneGeometry(1,1), leaf, clusters.length * 62)
+  const density = byStream ? 29 : 62
+  const leaves = new T.InstancedMesh(new T.PlaneGeometry(1,1), leaf, clusters.length * density)
   const dummy = new T.Object3D(), col = new T.Color()
   let i = 0
   for (const tip of clusters) {
     const green = random() * 0.45 + 0.009 * tip.y
-    for (let j = 0; j < 62; j++) {
+    for (let j = 0; j < density; j++) {
       const a = random() * 2 * Math.PI
       const r = Math.sqrt(random()) * 6.4
       const h = (random() * 2 - 0.7) * Math.sqrt(42 - r * r) * 0.63

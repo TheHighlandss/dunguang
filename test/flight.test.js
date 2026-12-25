@@ -29,6 +29,7 @@ import {
   deckHeight,
   nearBridge,
   boundary,
+  basinZ,
   ceiling,
   cliff,
   gate,
@@ -47,6 +48,8 @@ import { shuttlePaths, residentPaths } from '../src/npc/disciples.ts'
 import { visitorPaths } from '../src/npc/visitors.ts'
 import { makeLandmarks } from '../src/world/landmarks.ts'
 import { makeHalls } from '../src/world/halls.ts'
+import { workshop, lecture, quarters, spans, spanHeight } from '../src/world/peaks.ts'
+import { bankX, bankZ, bough, cave, ravine, spring, stream, upstream } from '../src/world/ravine.ts'
 
 terrain(new T.Scene(), new T.MeshBasicMaterial())
 
@@ -54,7 +57,7 @@ function run(flight, frames, controls = {}, dt = 1 / 60) {
   for (let i = 0; i < frames; i++) {
     flight.update(dt, { forward: 0, turn: 0, up: 0, boost: false, ...controls })
     const { x, y, z } = flight.position
-    assert.ok(Math.hypot(x, z) <= boundary + 1e-6)
+    assert.ok(Math.hypot(x, z - basinZ) <= boundary + 1e-6)
     assert.ok(y <= ceiling && y >= floorAt(x, z) - 1e-6)
   }
 }
@@ -227,9 +230,9 @@ test('air wall holds all headings, including a dash at low frame rates', () => {
   for (let i = 0; i < 16; i++) {
     const f = new Flight()
     f.yaw = (Math.PI * i) / 8
-    f.position.set(0, ceiling, 0)
+    f.position.set(0, ceiling, basinZ)
     run(f, Math.ceil((boundary / 68 + 1) / 0.06), { forward: 1, boost: true }, 0.06)
-    assert.ok(Math.abs(Math.hypot(f.position.x, f.position.z) - boundary) < 0.01)
+    assert.ok(Math.abs(Math.hypot(f.position.x, f.position.z - basinZ) - boundary) < 0.01)
     assert.ok(f.limit.includes('边界'))
     assert.ok(f.dash())
     assert.equal(f.dash(), false)
@@ -238,7 +241,7 @@ test('air wall holds all headings, including a dash at low frame rates', () => {
     assert.equal(f.dashRemaining, 0)
     assert.equal(f.dash(), false)
     run(f, 60, { forward: -1 }, 0.06)
-    assert.ok(Math.hypot(f.position.x, f.position.z) < boundary - 25)
+    assert.ok(Math.hypot(f.position.x, f.position.z - basinZ) < boundary - 25)
     assert.equal(f.dash(), false)
     run(f, 7, {}, 0.06)
     assert.ok(f.dash())
@@ -271,6 +274,72 @@ test('courtyards meet the hillside and flight clears every roof and ridge', () =
       clearance = Math.min(clearance, floorAt(p.x, p.z) - p.y)
     }
     assert.ok(clearance > 0)
+  }
+})
+
+test('the main hall walking axis follows the rendered quay, stairs, gate, aisle and dais', () => {
+  const { palace } = makeLandmarks(new T.Scene())
+  const ray = new T.Raycaster()
+  palace.updateMatrixWorld()
+  for (const z of [71, 63, 53.6, 43, 27.8, 18, 11, 3, -12, -15, -18, -23, -39, -41]) {
+    const y = surface(mainHall, 0, z)
+    assert.notEqual(y, null)
+    const origin = world(mainHall, new T.Vector3(0, y + 1.75, z), new T.Vector3())
+    ray.set(origin, new T.Vector3(0, -1, 0))
+    const first = ray.intersectObject(palace)[0]
+    assert.ok(first && Math.abs(first.distance - 1.75) < 0.08, `paving at ${z}`)
+  }
+  for (const [x, z] of [[9.45, 29], [11, 6.6], [21, -4], [8, -18], [7.5, -22], [0, -43.6]]) {
+    assert.equal(surface(mainHall, x, z), null)
+  }
+})
+
+test('the cliff shoulder stays below the main court and exposes the landing beams', () => {
+  const p = new T.Vector3()
+  for (let z = 4; z <= 72; z += 0.5) {
+    for (let x = -53; x <= 53; x += 0.5) {
+      const y = surface(mainHall, x, z)
+      if (y === null) continue
+      world(mainHall, p.set(x, y, z), p)
+      assert.ok(ground(p.x, p.z) < p.y, `rock through paving at ${x}, ${z}`)
+    }
+  }
+  for (let x = -38; x <= 38; x += 7.6) {
+    world(mainHall, p.set(x, -14, 66.2), p)
+    assert.ok(ground(p.x, p.z) < p.y)
+  }
+})
+
+test('the three eastern summits and both spans clear the terrain and match the walkable surfaces', () => {
+  const { peaks } = makeLandmarks(new T.Scene())
+  const p = new T.Vector3()
+  for (const mesh of [peaks.forge, peaks.school, peaks.homes]) {
+    const vertices = mesh.geometry.attributes.position
+    for (let i = 0; i < vertices.count; i++) {
+      p.fromBufferAttribute(vertices, i).add(mesh.position)
+      assert.ok(floorAt(p.x, p.z) > p.y)
+    }
+  }
+  for (const [i, span] of spans.entries()) {
+    const { from, to, cross, start, end, east } = span
+    const bridge = peaks.bridges[i]
+    bridge.updateMatrixWorld()
+    const ray = new T.Raycaster()
+    for (let a = start; a <= end; a += .25) {
+      const y = spanHeight(span, a)
+      for (const offset of [-1.6, 0, 1.6]) {
+        const x = east ? a : cross + offset, z = east ? cross + offset : a
+        assert.ok(ground(x, z) < y - .15)
+        for (const site of [from, to])
+          assert.ok(Math.abs(site.y + surface(site, x - site.x, z - site.z) - y) < 1e-6)
+      }
+    }
+    for (const t of [.18, .42, .67, .86]) {
+      const a = start + (end - start) * t, y = spanHeight(span, a)
+      ray.set(p.set(east ? a : cross, y + 1.7, east ? cross : a), new T.Vector3(0, -1, 0))
+      const deck = ray.intersectObject(bridge)[0]
+      assert.ok(deck && Math.abs(deck.distance - 1.7) < .06)
+    }
   }
 })
 
@@ -400,7 +469,7 @@ test('travellers follow smooth routes above the terrain and away from the player
         sample(t, p)
         assert.ok(p.y > flightFloor(p.x, p.z) + 8 && p.y < ceiling)
         if (nearBridge(p.x, p.z)) assert.ok(p.y > deckHeight(p.x) + 8)
-        assert.ok(Math.hypot(p.x, p.z) < boundary)
+        assert.ok(Math.hypot(p.x, p.z - basinZ) < boundary)
         sample(t + 0.1, next)
         assert.ok(p.distanceTo(next) > 0.65 && p.distanceTo(next) < 3.9)
       }
@@ -412,6 +481,57 @@ test('travellers follow smooth routes above the terrain and away from the player
 })
 
 const still = { forward: 0, turn: 0, up: 0, boost: false }
+
+test('a continuous walk from the workshop to the lecture court, then to the well and back', () => {
+  const f = new Flight()
+  f.position.set(workshop.x, workshop.y + 42, workshop.z + 15)
+  assert.ok(f.toggleSword())
+  f.update(6, still)
+  const walk = (x, z, site) => {
+    const dx = x - f.position.x, dz = z - f.position.z, distance = Math.hypot(dx, dz)
+    f.update(distance / 5.4, { ...still, boost: true, forward: -dz / distance, strafe: dx / distance })
+    assert.equal(f.visit.court.site, site)
+    assert.equal(f.visit.phase, 'walking')
+    assert.ok(Math.hypot(x - f.position.x, z - f.position.z) < .01)
+  }
+  const turnX = spans[1].cross, turnZ = spans[0].cross
+  walk(workshop.x, turnZ, workshop)
+  walk(turnX, turnZ, lecture)
+  walk(turnX, quarters.z - 9, quarters)
+  walk(quarters.x, quarters.z - 9, quarters)
+  walk(quarters.x, quarters.z + 16, quarters)
+  walk(quarters.x, quarters.z - 9, quarters)
+  walk(turnX, quarters.z - 9, quarters)
+  walk(turnX, turnZ, lecture)
+  walk(workshop.x, turnZ, workshop)
+  assert.ok(f.toggleSword())
+})
+
+test('suspension bridges allow manual sword landing, stop at the rail and preserve the lower flight corridor', () => {
+  for (const span of spans) {
+    const mid = (span.start + span.end) / 2, y = spanHeight(span, mid)
+    const x = span.east ? mid : span.cross, z = span.east ? span.cross : mid
+    const f = new Flight()
+    f.position.set(x, y + 16, z)
+    assert.ok(f.destination.onBridge)
+    assert.ok(f.toggleSword())
+    f.update(4, still)
+    assert.ok(Math.abs(f.position.y - y) < 1e-6)
+    f.update(1, { ...still, boost: true, strafe: +!span.east, forward: +span.east })
+    const offset = Math.hypot(f.position.x - x, f.position.z - z)
+    assert.ok(offset > 1.5 && offset < 1.67)
+    assert.ok(f.toggleSword())
+    f.update(4, still)
+    assert.ok(f.airborne && f.position.y > y + 6)
+    for (const sign of [-1, 1]) {
+      const pilot = new Flight()
+      pilot.position.set(x, y + sign * 10, z)
+      if (sign < 0) assert.equal(pilot.destination, null)
+      pilot.update(1.6, { ...still, up: -sign })
+      assert.ok(pilot.airborne && (pilot.position.y - y) * sign >= 3.99)
+    }
+  }
+})
 
 test('the gate opens on foot, with no automatic run or forced facing', () => {
   const f = new Flight()
@@ -478,6 +598,10 @@ test('the monument and pillars are solid, with a walkable pass and an open path 
   const height = (x, z) => surface(meadow, x - meadow.x, z - meadow.z)
   assert.equal(height(stele.x, stele.z), null)
   assert.ok(floorAt(stele.x, stele.z) >= cliff.y + stele.height)
+  const snout = new T.Vector3(0, 0, 2.63).applyAxisAngle(new T.Vector3(0, 1, 0), stele.angle)
+  assert.equal(height(stele.x + snout.x, stele.z + snout.z), null)
+  assert.ok(floorAt(stele.x + snout.x, stele.z + snout.z) < cliff.y + 3)
+  assert.notEqual(height(stele.x + snout.x + 1.44, stele.z + snout.z), null)
   assert.equal(height(3.36, archZ), null)
   assert.notEqual(height(0, archZ), null)
   const f = new Flight()
@@ -515,8 +639,8 @@ function approach(site) {
   // The public courts are now behind mountain passes. Cross at altitude,
   // then descend until the landing envelope is reached.
   f.yaw = Math.atan2(site.x, start.z - site.z)
-  run(f, 228, { up: 1, boost: true })
-  for (let i = 0; i < 600 && !f.destination; i++) {
+  run(f, 615, { up: 1, boost: true })
+  for (let i = 0; i < 2310 && !f.destination; i++) {
     const near = Math.hypot(site.x - f.position.x, site.z - f.position.z) < 31
     run(f, 1, near ? { up: -1, boost: true } : { forward: 1, boost: true })
   }
@@ -723,6 +847,41 @@ test('the entrance leads into a separate reception valley and leaves the origina
   f.startOnCliff()
   f.update(0.5, { ...still, forward: 1 })
   assert.equal(f.enterMeadow(), false)
+})
+
+test('the flared hull clears both berths and the sweeping oars retract before docking', () => {
+  const { sail } = makeLandmarks(new T.Scene())
+  const ship = sail(0)
+  const oars = ship.children.find(mesh => mesh.isInstancedMesh)
+  const p = new T.Vector3(), stroke = new T.Matrix4()
+  const hull = ship.geometry.attributes.position
+  oars.geometry.computeBoundingBox()
+  const length = oars.geometry.boundingBox.max.z
+  let clearance = Infinity, strokes = 0
+  for (let i = 0; i < ferryPeriod * 10; i++) {
+    const t = i / 10
+    sail(t)
+    ship.updateMatrix()
+    for (let j = 0; j < hull.count; j++) {
+      if (hull.getY(j) > 0.25) continue
+      p.fromBufferAttribute(hull, j).applyMatrix4(ship.matrix)
+      clearance = Math.min(clearance, p.y - ground(p.x, p.z))
+    }
+    if (t % legTime <= stopTime) assert.equal(oars.visible, false)
+    if (!oars.visible) continue
+    strokes++
+    for (let j = 0; j < oars.count; j++) {
+      oars.getMatrixAt(j, stroke)
+      stroke.premultiply(ship.matrix)
+      // Test full extension even while the blade is being drawn in.
+      for (let k = 0; k <= 12; k++) {
+        p.set(0, 0, length * k / 12).applyMatrix4(stroke)
+        clearance = Math.min(clearance, p.y - ground(p.x, p.z))
+      }
+    }
+  }
+  assert.ok(strokes > 0)
+  assert.ok(clearance > 0.55)
 })
 
 test('the ferry completes its trip, loads four novices and leaves them on the hall side', () => {
@@ -1045,6 +1204,30 @@ test('the player can run to the bow, slide against rails and leave through the g
   assert.equal(f.visit.phase, 'walking')
 })
 
+test('walk through the gallery and hall, return outside and summon the sword', () => {
+  const f = new Flight()
+  world(mainHall, new T.Vector3(0, 33, 50), f.position)
+  assert.ok(f.toggleSword())
+  f.update(6, still)
+  assert.equal(f.visit.court.site, mainHall)
+  const walkTo = z => {
+    const delta = f.visit.point.z - z
+    f.update(Math.abs(delta) / 5.4, { ...still, forward: Math.sign(delta), boost: true })
+    assert.ok(Math.abs(f.visit.point.z - z) < 0.01)
+    assert.ok(Math.abs(f.position.y - mainHall.y - surface(mainHall, 0, z)) < 0.001)
+  }
+  for (const z of [12, -16, -28, -41]) {
+    walkTo(z)
+    assert.equal(f.toggleSword(), false)
+  }
+  walkTo(4)
+  assert.equal(f.visit.openSky, true)
+  walkTo(44)
+  assert.ok(f.toggleSword())
+  f.update(4, still)
+  assert.ok(f.airborne)
+})
+
 test('late arrivals can wait, walk away, or explicitly skip to the next boarding window', () => {
   const f = new Flight()
   f.startOnCliff()
@@ -1099,13 +1282,14 @@ test('pouch summon leaves a moving vessel clear of the deck and returns to a sta
 })
 
 test('scouting follows the view through complete turns and never points to the hidden field', () => {
-  assert.deepEqual(new Set(waypoints.map((w) => w.site)), new Set([mainHall, assembly, herbs, meadow]))
+  assert.deepEqual(new Set(waypoints.map((w) => w.site)), new Set([mainHall, assembly, herbs, meadow, workshop, lecture, quarters]))
   assert.equal(facingPlace(start, 0).site, mainHall)
   for (const target of waypoints) {
     const yaw = bearing(start, 0, target)
     for (const turns of [-3, 0, 4]) {
       const angle = yaw + turns * 2 * Math.PI
       assert.equal(facingPlace(start, angle), target)
+      for (const previous of waypoints) assert.equal(facingPlace(start, angle, previous), target)
       assert.ok(Math.abs(bearing(start, angle, target)) < 1e-10)
     }
     assert.notEqual(facingPlace(glade, yaw).site, glade)
@@ -1152,7 +1336,12 @@ test('scouting recommends a climb across ridges, a descent over the court and no
 
 test('public sites are separated by mountain passes, and the glade only reveals itself locally', () => {
   const f = new Flight()
-  for (const site of [meadow, assembly, herbs]) {
+  // The council court is now the first stop beyond the palace. The
+  // residential peaks and the herb beds are past the snow pass.
+  assert.equal(assembly.x, -490)
+  assert.equal(assembly.z, -690)
+  assert.ok(Math.hypot(assembly.x - meadow.x, assembly.z - meadow.z) > 1000)
+  for (const site of [meadow, workshop, lecture, quarters, herbs]) {
     assert.ok(Math.hypot(site.x - mainHall.x, site.z - mainHall.z) > 500)
     assert.ok(Math.hypot(site.x - glade.x, site.z - glade.z) > 240)
   }
@@ -1196,11 +1385,12 @@ test('the glade can be reached from the cliff and explored on foot up to the clo
   f.startOnCliff()
   f.update(0.1, { ...still, forward: 1 })
   f.update(3.1, still)
-  f.aim(T.MathUtils.degToRad(58), 0)
-  f.update(7.5, { ...still, up: 1, boost: true })
+  const dx = ancientTree.x + 60 - f.position.x, dz = f.position.z - ancientTree.z - 48
+  f.aim(Math.atan2(dx, dz) - f.yaw, 0)
+  f.update(11, { ...still, up: 1, boost: true })
   f.level()
-  f.update(20.7, { ...still, forward: 1 })
-  f.update(2.9, { ...still, up: -1 })
+  f.update(Math.hypot(dx, dz) / 68 + .17, { ...still, forward: 1, boost: true })
+  f.update(4.2, { ...still, up: -1, boost: true })
   assert.equal(f.destination.site, glade)
   const position = f.position.clone()
   assert.ok(f.toggleSword())
@@ -1229,15 +1419,81 @@ test('the glade can be reached from the cliff and explored on foot up to the clo
   assert.ok(f.airborne)
 })
 
-test('the outer range includes a high headwater, deep pool, snow line and southern lake', () => {
+test('the lake feeds a continuous flight channel under the root arch all the way to the waterfall', () => {
+  for (let s = -570; s <= 237; s++) {
+    for (const offset of [-3, 0, 3]) {
+      const v = stream(s) + offset
+      const x = bankX(s,v), z = bankZ(s,v)
+      assert.ok(ground(x,z) < 0, 'dry riverbed at ' + s)
+      assert.ok(riderFloor(x,z) < 1.1, 'blocked stream at ' + s)
+    }
+  }
+  const f = new Flight()
+  f.position.set(bankX(-24,0), 2, bankZ(-24,0))
+  f.yaw = Math.PI / 2 - ravine.angle
+  assert.ok(f.dash())
+  run(f, 32, { forward: 1 })
+  assert.ok(upstream(f.position.x,f.position.z) > 15)
+  assert.equal(f.position.y, 2)
+  assert.equal(f.destination, null)
+})
+
+test('the high bough and the shelf behind the veil support landing, walking and takeoff', () => {
+  const point = new T.Vector3()
+  for (let i = -10; i <= 10; i++) {
+    for (let j = -10; j <= 10; j++) {
+      world(cave, point.set(i * cave.width / 10, 0, j * cave.depth / 10), point)
+      assert.ok(Math.abs(ground(point.x, point.z) - cave.y) < .05)
+    }
+  }
+  for (const site of [bough, cave]) {
+    const f = new Flight()
+    if (site === cave) {
+      f.position.set(bankX(219, spring.v), 6, bankZ(219, spring.v))
+      f.yaw = Math.PI / 2 - ravine.angle
+      run(f, 66, {forward: 1})
+    } else f.position.set(site.x, site.y+7, site.z)
+    assert.equal(f.destination?.site, site)
+    assert.ok(f.toggleSword())
+    f.update(2,still)
+    assert.equal(f.visit.phase, 'walking')
+    const p = f.position.clone()
+    f.yaw = -site.angle
+    f.update(.6,{ ...still, forward:1 })
+    assert.ok(f.position.distanceTo(p)>1)
+    assert.ok(f.toggleSword())
+    f.update(4,still)
+    assert.ok(f.airborne)
+    assert.ok(f.position.y > riderFloor(f.position.x,f.position.z))
+    if (site === cave) {
+      assert.ok(f.position.y < 11)
+      f.yaw = -Math.PI/2 - ravine.angle
+      f.update(1,{ ...still, forward:1 })
+      assert.ok(upstream(f.position.x,f.position.z) < 235)
+    }
+    f.position.set(site.x,site.y+6,site.z)
+    f.update(.75,{ ...still, up:-1 })
+    assert.equal(f.visit?.court.site,site)
+  }
+  assert.equal(landingSite(new T.Vector3(bough.x, 4, bough.z)), null)
+  assert.equal(landingSite(new T.Vector3(cave.x, 45, cave.z)), null)
+})
+
+test('the outer range includes a high headwater, deep pool, snow line and northern gorge', () => {
   assert.ok(ground(falls.x - 45, falls.z) < falls.y)
   assert.ok(flightFloor(falls.x - 45, falls.z) >= falls.y + 2)
   assert.ok(ground(falls.x + 25, falls.z) < 0)
   assert.ok(ground(-150, -880) > 300)
-  assert.ok(ground(135, 574) < 0)
-  for (let z = -boundary; z <= boundary; z += 19)
+  assert.ok(ground(135, 492) > 0)
+  assert.ok(ground(0, -1490) < 0)
+  assert.ok(ground(0, -1990) > 180)
+  const behind = boundary - Math.hypot(meadow.x, meadow.z - basinZ)
+  assert.ok(behind > meadow.depth && behind < 125)
+  for (const place of [gate, meadow, falls, mainHall, herbs, glade, assembly])
+    assert.ok(Math.hypot(place.x, place.z - basinZ) < boundary - 50)
+  for (let z = basinZ - boundary; z <= basinZ + boundary; z += 19)
     for (let x = -boundary; x <= boundary; x += 19)
-      if (Math.hypot(x,z) < boundary) assert.ok(flightFloor(x,z) < ceiling)
+      if (Math.hypot(x, z - basinZ) < boundary) assert.ok(flightFloor(x,z) < ceiling)
 })
 
 test('steering on deck keeps the chosen view relative to the rail during docking', () => {

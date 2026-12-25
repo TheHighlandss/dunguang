@@ -1,6 +1,8 @@
 import * as T from 'three'
 import { loadValleyAssets } from './core/assets.ts'
 import { makeWorld } from './world/scenery.ts'
+import { lecture, workshop, quarters } from './world/peaks.ts'
+import { wooded } from './world/ravine.ts'
 import {
   assembly,
   ceiling,
@@ -14,8 +16,7 @@ import {
   floorAt,
   atGate,
   cameraReach,
-  nearBridge,
-  deckHeight,
+  bridgeDeck,
 } from './world/valley.ts'
 import { ferryLanding, ferryStop, legTime, stopTime, ferryPeriod } from './ferry/ferry.ts'
 import { waitTime } from './ferry/voyage.ts'
@@ -560,7 +561,8 @@ function update(dt: number) {
   if (flight.speed > 1) lastInput = time
 }
 function makePlace({ site, name, point }: Waypoint) {
-  const height = site === mainHall ? 69 : site === assembly ? 30 : site === meadow ? 9 : 8
+  const height = site === mainHall ? 43 : site === assembly || site === lecture ? 30 :
+    site === workshop ? 22 : site === quarters ? 15 : site === meadow ? 9 : 8
   return { site, name, point, height, marker: overlay.marker(name) }
 }
 const places = waypoints.map(makePlace)
@@ -607,6 +609,7 @@ function scout(destination: Flight['destination']) {
 // Predict a landing opportunity without changing the player's heading or speed.
 function approachHint(available: Flight['destination']) {
   if (available?.onDeck) return touchDevice.matches ? '贴近甲板自动收剑 · 也可点击落上飞舟' : '贴近甲板自动收剑 · 按 F 提前落舟'
+  if (available?.onBridge) return touchDevice.matches ? '点击落在悬桥上' : '按 F 落在悬桥上'
   if (flight.launch || flight.visit || flight.dashRemaining || flight.drive < 8 || Math.abs(flight.turn) > 0.24)
     return ''
   if (available) return touchDevice.matches ? '贴地自动收剑 · 也可点击落地' : '贴地自动收剑 · 按 F 提前落地'
@@ -615,7 +618,7 @@ function approachHint(available: Flight['destination']) {
     point.y += flight.lift * seconds
     if (ferryLanding(time + seconds, point)) return '接引飞舟 · 靠近后可落上甲板'
     const court = landingSite(point)
-    if (court && (court.site !== glade || foundGlade)) return court.name + ' · 贴地自动收剑'
+    if (court && !court.onBridge && (court.site !== glade || foundGlade)) return court.name + ' · 贴地自动收剑'
   }
   return ''
 }
@@ -751,8 +754,9 @@ function draw(dt: number) {
       const x = player.x + (cx - player.x) * a
       const z = player.z + (cz - player.z) * a
       // Keep the view on the rider's side of the span when pitching the camera.
-      if (nearBridge(x, z)) {
-        const gap = deckHeight(x) - targetY
+      const deck = bridgeDeck(x, z)
+      if (deck !== undefined) {
+        const gap = deck - targetY
         if (gap > 1) cameraY = Math.min(cameraY, targetY + (gap - 1) / a)
         if (gap < -3) cameraY = Math.max(cameraY, targetY + (gap + 3) / a)
       }
@@ -879,7 +883,8 @@ function draw(dt: number) {
     : destination
     ? destination.name + ' · 落地'
     : ''
-  hud.location = entrance ? '黄枫谷 · 山门' : visit ? '黄枫谷 · ' + visit.court.name : '黄枫谷'
+  hud.location = entrance ? '黄枫谷 · 山门' : visit ? '黄枫谷 · ' + visit.court.name :
+    wooded(player.x, player.z) ? '黄枫谷 · 古木涧' : '黄枫谷'
   hud.arriving = !!entrance && time < arrivalUntil
   hud.freeLook = freeLook
   hud.dimHelp = active && time - lastInput < 3 && (walking || freeLook)

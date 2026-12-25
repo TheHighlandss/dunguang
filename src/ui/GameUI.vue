@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onUnmounted, ref, useTemplateRef } from 'vue'
 import Ability from './Ability.vue'
 import FlightStats from './FlightStats.vue'
 import Folio from './Folio.vue'
@@ -17,7 +17,19 @@ const soundLabel = computed(() => (ui.settings.muted ? '开启声音 (N)' : '静
 const mouseHint = computed(() =>
   hud.freeLook ? (hud.walking ? '移鼠环顾 · Esc 释放' : '移鼠控向 · Esc 释放') : '单击画面 · 鼠标控向'
 )
-const canFullscreen = document.fullscreenEnabled
+const touch = matchMedia('(pointer: coarse)').matches
+const appleMobile = 'standalone' in navigator || /iPhone|iPad|iPod/.test(navigator.userAgent)
+const installed = matchMedia('(display-mode: standalone)').matches ||
+  ('standalone' in navigator && navigator.standalone === true)
+const canFullscreen = document.fullscreenEnabled && !!document.documentElement.requestFullscreen
+const full = ref(!!document.fullscreenElement)
+const guide = useTemplateRef<HTMLDialogElement>('guide')
+const fullLabel = computed(() => full.value ? '退出全屏' : canFullscreen ? '全屏' : '全屏指南')
+function fullChanged() {
+  full.value = !!document.fullscreenElement
+}
+document.addEventListener('fullscreenchange', fullChanged)
+onUnmounted(() => document.removeEventListener('fullscreenchange', fullChanged))
 // Browsers omit click for a second finger while the first is steering.
 function secondaryTap(event: PointerEvent) {
   if (event.isPrimary || event.pointerType !== 'touch' || !(event.target instanceof Element)) return
@@ -25,21 +37,55 @@ function secondaryTap(event: PointerEvent) {
   if (button?.contains(document.elementFromPoint(event.clientX, event.clientY))) button.click()
 }
 
-const orientation = screen.orientation as ScreenOrientation & { lock?(mode: 'landscape'): Promise<void> }
-async function fullscreen(landscape = false) {
+let resumeAfterGuide = false
+function showGuide() {
+  resumeAfterGuide = !ui.selecting && !ui.pause.paused
+  if (resumeAfterGuide) commands.pause(true)
+  guide.value?.showModal()
+}
+function closeGuide() {
+  if (resumeAfterGuide && !document.hidden) commands.pause(false)
+  resumeAfterGuide = false
+}
+async function fullscreen(automatic = false) {
+  if (automatic && (!touch || installed || !canFullscreen || document.fullscreenElement)) return
+  if (!canFullscreen) return showGuide()
   try {
-    if (document.fullscreenElement && !landscape) return await document.exitFullscreen()
-    if (!document.fullscreenElement) await document.documentElement.requestFullscreen()
-    if (landscape) await orientation.lock?.('landscape')
+    if (document.fullscreenElement) return await document.exitFullscreen()
+    await document.documentElement.requestFullscreen({ navigationUI: 'hide' })
   } catch {
-    // Some mobile browsers grant fullscreen but still require a physical rotation.
+    if (!automatic) showGuide()
+    return
+  }
+  if (touch) {
+    const orientation = screen.orientation as ScreenOrientation & { lock?(mode: 'landscape'): Promise<void> }
+    try { await orientation?.lock?.('landscape') } catch { /* Physical rotation remains available. */ }
   }
 }
 </script>
 
 <template>
   <Teleport v-if="ui.selecting" to="#entryPanel">
-    <SceneSelect @enter="commands.enterValley" />
+    <SceneSelect @start="fullscreen(true)" @enter="commands.enterValley" />
+  </Teleport>
+  <Teleport v-if="ui.selecting && touch && !installed && !canFullscreen" to="#opening">
+    <button id="fullHelp" @click="showGuide">全屏指南</button>
+  </Teleport>
+  <Teleport to="body">
+    <dialog ref="guide" id="fullGuide" aria-labelledby="guideTitle" @keydown.stop @close="closeGuide">
+      <h2 id="guideTitle">全屏游玩</h2>
+      <template v-if="appleMobile && !installed">
+        <p>从主屏幕打开游戏，就能隐藏 Safari 的地址栏和标签页。</p>
+        <ol>
+          <li>用 Safari 打开游戏，点「共享」。</li>
+          <li>选「添加到主屏幕」，如有「作为网页 App 打开」选项，请开启。</li>
+          <li>点「添加」，回到主屏幕点「云游」，横过手机。</li>
+        </ol>
+        <small>主屏幕版可能使用独立存档。</small>
+      </template>
+      <p v-else>当前浏览器未允许全屏。可在浏览器菜单中选择「安装应用」或「添加到主屏幕」，再从桌面启动。</p>
+      <form method="dialog"><button>知道了</button></form>
+    </dialog>
   </Teleport>
   <div
     id="hud"
@@ -84,7 +130,7 @@ async function fullscreen(landscape = false) {
       <button id="pause" @click="commands.pause(true)" title="暂停 (P)" aria-label="暂停">
         <svg viewBox="0 0 24 24"><path stroke-width="3" d="M8 5v14M16 5v14" /></svg>
       </button>
-      <button id="full" :hidden="!canFullscreen" @click="fullscreen()" title="全屏" aria-label="全屏">
+      <button id="full" :hidden="installed || (!canFullscreen && !touch)" @click="fullscreen()" :title="fullLabel" :aria-label="fullLabel">
         <svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5" /></svg>
       </button>
     </nav>
@@ -185,6 +231,6 @@ async function fullscreen(landscape = false) {
     </svg>
     <h2>请横屏游玩</h2>
     <p>将手机横过来，继续游历黄枫谷</p>
-    <button v-if="canFullscreen && orientation?.lock" @click="fullscreen(true)">全屏横玩</button>
+    <button v-if="!installed && !full" @click="fullscreen()">{{ canFullscreen ? '全屏横玩' : '全屏指南' }}</button>
   </section>
 </template>

@@ -2,6 +2,7 @@ import { clearFerry, ferryPeriod, legTime } from '../ferry/ferry.ts'
 import * as T from 'three'
 import { type Site, assembly, meadow, herbs, mainHall, flightFloor } from '../world/valley.ts'
 import { surface, world } from '../world/courtyard.ts'
+import { workshop, lecture, quarters, spans } from '../world/peaks.ts'
 
 export interface ActorState {
   floor: number
@@ -13,7 +14,7 @@ export interface ActorState {
   size: number
 }
 
-export type Topic = 'pier' | 'hall' | 'register' | 'books' | 'beds' | 'basket'
+export type Topic = 'pier' | 'hall' | 'register' | 'books' | 'beds' | 'basket' | 'forge' | 'lesson' | 'well'
 
 export interface Resident {
   site: Site
@@ -102,27 +103,27 @@ function neighbours(site: Site, topic: Topic, left: [number, number, number], ri
 export function apprenticePost(path?: string) {
   if (path === 'garden') return patrol(herbs, -3.2, 3.32, -3.2, 3.32, Math.PI, 1)
   if (path === 'lecture') return patrol(assembly, -3, 12.8, -3, 12.8, Math.PI, 1)
-  return patrol(mainHall, 4.8, 52.5, 4.8, 52.5, 2.1, 1)
+  return patrol(mainHall, 4.8, 45, 4.8, 45, 2.1, 1)
 }
 
 export function residentPaths(): Resident[] {
   return [
-    duty(mainHall, 10, 54.5, -Math.PI / 2, 'practice'),
-    duty(mainHall, 14, 54.5, Math.PI / 2, 'practice', 2.8),
-    duty(mainHall, -8, 37, Math.PI, 'sit'),
-    duty(mainHall, -6, 37, Math.PI, 'sit', 0.6),
+    duty(mainHall, 14, 40, -Math.PI / 2, 'practice'),
+    duty(mainHall, 18, 40, Math.PI / 2, 'practice', 2.8),
+    duty(mainHall, -16, -3, Math.PI, 'sit'),
+    duty(mainHall, -14, -3, Math.PI, 'sit', 0.6),
     duty(mainHall, -2.5, 62.6, Math.PI, 'welcome'),
     { ...duty(herbs, 3.7, 3.37, Math.PI, 'gather'), topic: 'beds' },
     { ...duty(herbs, -6.7, 9.98, 0, 'gather', 2.5), topic: 'basket' },
-    ...neighbours(mainHall, 'hall', [-4.2, 54, -1.57], [-2.8, 54, 1.57]),
-    patrol(mainHall, 3.4, 58, 3.4, 6, 0, 8),
-    patrol(mainHall, -5.8, 49, -5.8, 8, 0, 27),
-    patrol(mainHall, 22, 57, 5, 57, 0, 0),
-    patrol(mainHall, 49, 48, 8, 48, 0, 3.2),
-    patrol(mainHall, -41, 57, -8, 57, 0, 11),
-    patrol(mainHall, -24, 9, 24, 9, 0, 4),
-    patrol(mainHall, -30, 34.5, -16, 34.5, 0, 1),
-    patrol(mainHall, 12, 60, 38, 60, 0, 6),
+    ...neighbours(mainHall, 'hall', [-4.2, 48, -1.57], [-2.8, 48, 1.57]),
+    patrol(mainHall, 2.4, 58, 2.4, -9, 0, 8),
+    patrol(mainHall, -5, 49, -5, 4, 0, 27),
+    patrol(mainHall, 22, 49, 5, 49, 0, 0),
+    patrol(mainHall, 32, 37, 8, 37, 0, 3.2),
+    patrol(mainHall, -23, 43, -8, 43, 0, 11),
+    patrol(mainHall, -24, 4, 24, 4, 0, 4),
+    patrol(mainHall, -30, 32.7, -7, 32.7, 0, 1),
+    patrol(mainHall, 10, -8, 28, -8, 0, 6),
     ...neighbours(assembly, 'register', [-3.18, 22.97, -1.32], [-1.91, 22.45, 1.91]),
     ...neighbours(assembly, 'books', [2.18, 12.91, -1.39], [3.63, 12.78, 1.88]),
     patrol(assembly, -14.5, 4.13, 10.8, 4.13, 0, 7),
@@ -133,6 +134,20 @@ export function residentPaths(): Resident[] {
     patrol(meadow, 4, 9.9, 12.35, -9.26, 0, 3.1),
     patrol(meadow, 14.1, -12, 27.78, -29.27, 0, 2.5),
     ...neighbours(meadow, 'pier', [-10.4, 1.45, -1.34], [-8.91, 1.17, 1.62]),
+    ...neighbours(workshop, 'forge', [7.1, 7.6, -1.4], [8.5, 7.4, 1.7]),
+    patrol(workshop, -15, 12.3, 21, 12.3, 0, 7),
+    duty(workshop, -7.5, 5.4, 1.65, 'gather'),
+    ...neighbours(lecture, 'lesson', [-15.4, 14, -1.4], [-13.9, 14.4, 1.6]),
+    patrol(lecture, -2.7, -1.89, -2.7, -1.89, Math.PI, 1),
+    ...[-8.1, -3.8, 5.95, 8.1, 10.25].map((x, i) =>
+      duty(lecture, x, i % 2 ? 9.4 : 6.1, Math.atan2(x + 2.7, 9), 'sit')),
+    patrol(lecture, 25, 21, 25, -4, 0, 2),
+    ...neighbours(quarters, 'well', [-6.5, .5, -1.7], [-5.1, .8, 1.4]),
+    patrol(quarters, 24, -23, 24, 21, 0, 16),
+    patrol(quarters, 1.4, -10, 1.4, 24, 0, 3),
+    ...spans.map(({ from: site, east, start, end, cross }) =>
+      patrol(site, (east ? start + 1 : cross) - site.x, (east ? cross : start + 1) - site.z,
+        (east ? end - 1 : cross) - site.x, (east ? cross : end - 1) - site.z, 0, east ? 21 : 44)),
     { ...apprenticePost(), apprentice: true },
   ]
 }
@@ -155,8 +170,8 @@ function berth(site: Site, x: number, z: number, walkX: number, walkZ: number) {
 // destination. Generate choices once so wake sampling never rolls new dice.
 export function shuttlePaths(random = Math.random) {
   const slots = [
-    [berth(mainHall, 8.7, 52.5, 2.8, 1.2), berth(assembly, 8.6, 24, 3.5, 0.3)],
-    [berth(mainHall, -9.2, 57, -2.88, 1.5), berth(mainHall, -13, 49, -4.7, -0.4)],
+    [berth(mainHall, 8.7, 47.5, 2.8, 1.2), berth(assembly, 8.6, 24, 3.5, 0.3)],
+    [berth(mainHall, -9.2, 40, -2.88, 1.5), berth(mainHall, -13, 49, -4.7, -0.4)],
     [berth(assembly, 6.48, 20.08, -0.91, -2.86), berth(assembly, 5.14, 23.12, 4.28, 0)],
     [berth(assembly, -6.31, 19.32, -4.7, 0.1), berth(meadow, 8.7, 8.1, 1.86, -3.9)],
     [berth(meadow, -5.42, 6.54, 2.88, -2.85), berth(assembly, -12.64, 22.33, 4.43, 0)],

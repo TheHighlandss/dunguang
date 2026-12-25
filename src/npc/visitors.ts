@@ -5,7 +5,8 @@ import { makeDialogue } from './dialogue.ts'
 import { faceGeometry, portraitShader } from '../character/portraits.ts'
 import { type Resident, type ActorState, residentPaths, shuttlePaths } from './disciples.ts'
 import * as T from 'three'
-import { deckHeight, nearBridge, flightFloor } from '../world/valley.ts'
+import { bridgeDeck, flightFloor } from '../world/valley.ts'
+import { local, surface, world } from '../world/courtyard.ts'
 
 // World coordinates (x, altitude, z). The first two crossings are over the
 // main lake, the others connect the terraces and passes farther afield.
@@ -38,9 +39,9 @@ const routes = [
   [
     [-96, 59, 237],
     [21, 24, 302],
-    [78, 47, 426],
-    [-151, 73, 481],
-    [-234, 94, 369],
+    [72, 47, 341],
+    [-136, 73, 325],
+    [-234, 94, 298],
     [-199, 67, 215],
   ],
   [
@@ -98,14 +99,15 @@ export function visitorPaths(random = Math.random) {
     const count = Math.ceil(curve.getLength() / 3)
     const points = curve.getSpacedPoints(count)
     points.pop()
-    const altitude = points.map((p) =>
-      Math.max(
+    const altitude = points.map((p) => {
+      const deck = bridgeDeck(p.x, p.z)
+      return Math.max(
         p.y,
         flightFloor(p.x, p.z) + 19,
-        nearBridge(p.x, p.z) ? deckHeight(p.x) + 18 : 0,
+        deck == null ? p.y : deck + 18,
         ...lane.map((stop) => stop.y + 31 - Math.max(0, Math.hypot(p.x - stop.x, p.z - stop.z) - 18) * 0.53)
       )
-    )
+    })
     for (const sign of [-1, 1]) {
       for (let n = 0; n < 2 * count; n++) {
         const i = sign > 0 ? n % count : count - 1 - (n % count)
@@ -450,13 +452,14 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
   const colors = pilots.map(() => costumes.splice(Math.floor(Math.random() * costumes.length), 1)[0])
   for (let i = 0; i < locals.length; i++) colors.push(palette[(3 * i + 1) % palette.length])
   const clothing = new T.ShaderMaterial({
-    uniforms: { ...uniforms, portraits: { value: portraits }, inDialogue: { value: false } },
+    uniforms: { ...uniforms, portraits: { value: portraits } },
     side: T.DoubleSide,
     vertexShader: `
       uniform float time;
       attribute vec3 baseTint;
       attribute vec3 portrait;
-      attribute vec2 outfit;
+      attribute vec3 outfit;
+      varying float opacity;
       varying vec4 visage;
       attribute vec2 motion;
       attribute float part;
@@ -466,6 +469,7 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
       void main(){
         vec3 pos=position;
         float costume=outfit.x;
+        opacity=outfit.z;
         bool slender=costume==1. || costume==3.;
         bool bracers=abs(part)==2. && (costume==0. || costume==2. || costume==4.);
         visage=vec4(portrait,costume==5.?3.:(slender?2.:1.));
@@ -557,16 +561,13 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
       common +
       portraitShader +
       `
-      uniform vec3 rider;
       varying vec4 visage;
-      uniform bool inDialogue;
+      varying float opacity;
       varying vec3 shade,n;
       void main(){
-        vec3 sight=rider+vec3(0.,1.1,0.)-cameraPosition;
-        vec3 ray=p-cameraPosition;
-        if(length(ray)<1.4) discard;
-        float t=dot(ray,sight)/max(.01,dot(sight,sight));
-        if(!inDialogue && t<.99 && length(ray-t*sight)<.18+.81*t)discard;
+        // All parts share one coverage value, including the blade. Screen
+        // dithering preserves depth writes and the single instanced draw.
+        if(opacity<1. && opacity<=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584)))))discard;
         vec3 norm=normalize(n);
         vec3 view=normalize(cameraPosition-p);
         if(dot(norm,view)<0.)norm=-norm;
@@ -585,7 +586,7 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
     roles.setXYZW(i + pilots.length, +(role === 'practice'), +(role === 'sit'), +(role === 'gather'), +(role === 'welcome'))
   })
   const duties = roles.clone().setUsage(T.DynamicDrawUsage)
-  const outfits = new T.InstancedBufferAttribute(new Float32Array(total * 2), 2).setUsage(T.DynamicDrawUsage)
+  const outfits = new T.InstancedBufferAttribute(new Float32Array(total * 3), 3).setUsage(T.DynamicDrawUsage)
   geometry.setAttribute('duty', duties)
   geometry.setAttribute('outfit', outfits)
   const styles = Float32Array.from({ length: total }, (_, i) => {
@@ -632,7 +633,38 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
     sphere.radius = 3.5 * scale
     return main.intersectsSphere(sphere) || (reflecting && mirror.intersectsSphere(sphere))
   }
-  function submit(i: number, sword: number, stride: number, walk: number, gesture: number) {
+  const sight = new T.Vector3(), delta = new T.Vector3(), step = new T.Vector3()
+  const rider = uniforms.rider.value
+  let sightLength = 0
+  // Test the body centre against a finite camera boom, never individual
+  // fragments. First person has no boom, only near-eye clearance.
+  function coverage(p: T.Vector3, eye: T.Vector3, focus: boolean) {
+    delta.subVectors(p, eye)
+    delta.y += 1.08
+    const near = T.MathUtils.smoothstep(delta.lengthSq(), .72 ** 2, 1.28 ** 2)
+    if (focus || sightLength < 1) return near
+    const along = delta.dot(sight)
+    if (along < 0 || along > sightLength + .4) return near
+    const gap = delta.addScaledVector(sight, -Math.min(along, sightLength)).lengthSq()
+    return near * T.MathUtils.smoothstep(gap, .39 ** 2, .81 ** 2)
+  }
+  function giveWay(actor: Resident, p: T.Vector3) {
+    if (actor.role === 'sit' || actor.role === 'gather' || Math.abs(p.y - rider.y) > .6) return
+    const dx = p.x - rider.x, dz = p.z - rider.z
+    const d = Math.hypot(dx, dz)
+    if (d >= 1.15 || d < .08) return
+    // Follow the patrol's own deck or stair. Don't push anyone through a rail.
+    const shift = .6 * T.MathUtils.smoothstep(d, .08, .28) * (1 - T.MathUtils.smoothstep(d, .28, 1.15)) / d
+    step.set(p.x + dx * shift, p.y, p.z + dz * shift)
+    local(actor.site, step, step)
+    const height = surface(actor.site, step.x, step.z)
+    if (height == null || Math.abs(height - step.y) > .26) return
+    step.y = height
+    world(actor.site, step, p)
+    state.floor = p.y
+  }
+  function submit(i: number, sword: number, stride: number, walk: number, gesture: number, opacity: number) {
+    if (!opacity) return
     const slot = people.count++
     body.updateMatrix()
     people.setMatrixAt(slot, body.matrix)
@@ -640,7 +672,7 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
     poses.setXYZW(slot, sword, stride, walk, gesture)
     duties.copyAt(slot, roles, i)
     // Packed slots change with the camera. The animation phase belongs to the actor.
-    outfits.setXY(slot, styles[i], i)
+    outfits.setXYZ(slot, styles[i], i, opacity)
   }
   function updateVisitors(
     time: number, listening: boolean, talking: TalkTarget, camera: T.PerspectiveCamera,
@@ -650,7 +682,10 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
     reflecting = !!reflected
     if (reflected) mirror.setFromProjectionMatrix(view.multiplyMatrices(reflected.projectionMatrix, reflected.matrixWorldInverse))
     people.count = shadows.count = 0
-    clothing.uniforms.inDialogue.value = !!talking
+    sight.subVectors(rider, camera.position)
+    sight.y += 1.08
+    sightLength = sight.length()
+    sight.normalize()
     for (const [i, pilot] of pilots.entries()) {
       const p = pilot.sample(time, body.position)
       pilot.sample(time - 0.33, before)
@@ -666,8 +701,9 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
         'YXZ'
       )
       body.scale.setScalar(0.95 + 0.01 * (pilot.speed - 15))
-      if (visible(p, body.scale.x)) submit(i, 1, 0, 0, 0)
-      trails(i, pilot, time)
+      const opacity = coverage(p, camera.position, false)
+      if (visible(p, body.scale.x)) submit(i, 1, 0, 0, 0, opacity)
+      trails(i, pilot, time, opacity)
     }
     const line = converse(time, listening ? uniforms.rider.value : null, uniforms.weather.value)
     speaker.text = ''
@@ -676,6 +712,12 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
       const pilot = locals[j]
       state.size = 1
       const p = pilot.sample(time, body.position, state)
+      const resident = residents[j - arrivals.length]
+      if (listening && resident && pilot !== talking) giveWay(resident, p)
+      // Lower the practice sword while someone crosses the sparring lane.
+      if (pilot.role === 'practice')
+        state.gesture = T.MathUtils.lerp(-.32, state.gesture, T.MathUtils.smoothstep(p.distanceToSquared(rider), 2.25 ** 2, 3.35 ** 2))
+      const opacity = coverage(p, camera.position, pilot === talking)
       if (pilot === talking) {
         const listener = uniforms.rider.value
         state.face = Math.atan2(p.x - listener.x, p.z - listener.z)
@@ -685,7 +727,7 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
           state.gesture = 0.44 * state.gesture + 0.46 * line.emphasis
           state.face += 0.07 * line.emphasis
         }
-        speaker.text = line.text
+        if (opacity > .5) speaker.text = line.text
         speaker.position.copy(p)
         speaker.position.y += pilot.role === 'gather' ? 2.06 - 0.46 * state.gesture : 2.1
       } else if (pilot.topic && !pilot.role) state.gesture *= 0.17
@@ -697,14 +739,14 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
         arrivals[j].sample(time + 0.11, after)
         const delta = Math.atan2(before.x - after.x, before.z - after.z) - state.face
         angle += air * Math.atan2(Math.sin(delta), Math.cos(delta))
-        trails(i, arrivals[j], time, air)
+        trails(i, arrivals[j], time, air * opacity)
       }
       body.rotation.set(air * 0.07, angle, 0, 'YXZ')
       body.scale.setScalar(state.size * (0.932 + 0.021 * (j % 5)))
       if (state.size > 0 && visible(p, body.scale.x)) {
-        submit(i, state.sword, state.stride, state.walk, state.gesture)
+        submit(i, state.sword, state.stride, state.walk, state.gesture, opacity)
       }
-      const size = state.size * (1 - T.MathUtils.smoothstep(altitude, 0, 3))
+      const size = state.size * opacity * (1 - T.MathUtils.smoothstep(altitude, 0, 3))
       if (size > 0 && visible(before.set(p.x, state.floor + 0.023, p.z + 0.061), size)) {
         shadow.makeScale(size, 1, size).setPosition(before)
         shadows.setMatrixAt(shadows.count++, shadow)

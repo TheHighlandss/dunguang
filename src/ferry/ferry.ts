@@ -17,24 +17,28 @@ export const valleyPier = berth(meadow)
 export const hallPier = berth(mainHall)
 
 export const sections = [
-  [-24, 2.9, 2.6],
-  [-22, 3.4, 1.9],
-  [-18, 4.6, 0.4],
-  [-14, 5.5, 0],
+  [-30, 3.8, 1.58],
+  [-27, 4.43, 0.83],
+  [-24, 5.14, 0.19],
+  [-21, 5.65, 0],
+  [-15, 5.96, 0],
   [-6, gateDepth, 0],
   [4, gateDepth, 0],
   [12, 5.4, 0.2],
   [18, 4.3, 0.86],
   [22, 2.7, 1.84],
-  [25, 1.13, 3.02],
-  [28, 0.095, 5.54],
+  [25, 1.55, 2.87],
 ]
+
+// The forward mast and the old midships mast step (now a capstan) are
+// solid. Moving the second sail aft leaves the boarding lane unobstructed.
+export const capstanX = 0.35, foremastX = 14.5
 
 export function deckHeightAt(x: number, z: number) {
   if (x < -7.15 || x > 21.7) return null
   if (Math.abs(x - 7.1) < 0.4 && Math.abs(Math.abs(z) - 4.3) < 0.41) return null
   if (Math.abs(x - 19.1) < 0.4 && Math.abs(Math.abs(z) - 2.7) < 0.41) return null
-  if (Math.abs(z) < 0.55 && (Math.abs(x - 0.35) < 0.56 || Math.abs(x - 14.5) < 0.56)) return null
+  if (Math.abs(z) < 0.55 && (Math.abs(x - capstanX) < 0.56 || Math.abs(x - foremastX) < 0.56)) return null
   return hullHeight(x, z, Math.abs(x) <= 3.5 ? 0 : -0.48)
 }
 
@@ -96,12 +100,12 @@ export function ferryLanding(time: number, position: T.Vector3, maxDeckGap?: num
   ferryPose(time, landingFrame)
   const { x, y, z } = deckPosition(landingFrame, position, relative)
   // Allow a few metres of drift while the rider catches a moving ship.
-  if (x < -26 || x > 30 || Math.abs(z) > 9 || y < 0.5 || y > landingHeight) return null
+  if (x < sections[0][0] - 2 || x > 30 || Math.abs(z) > 9 || y < 0.5 || y > landingHeight) return null
   if (maxDeckGap !== undefined) {
     const deck = deckHeightAt(x, z)
     return deck !== null && y >= deck + 0.5 && y <= deck + maxDeckGap ? ferryDeck : null
   }
-  const deck = hullHeight(clamp(x, -24, 28), z, 3)
+  const deck = hullHeight(clamp(x, sections[0][0], sections.at(-1)![0]), z, 3)
   return deck !== null && y >= deck + 0.5 ? ferryDeck : null
 }
 
@@ -119,7 +123,7 @@ export function clearFerry(time: number, p: T.Vector3, weight = 1) {
     s = Math.sin(a)
   const side = Math.abs(dx * c - dz * s),
     depth = Math.abs(dx * s + dz * c)
-  const edge = Math.max(side - 28, depth - 7)
+  const edge = Math.max(side - 30, depth - 7)
   const top = traffic.position.y + 31
   p.y += Math.max(0, top - p.y) * (1 - smoothstep(edge, 0, 26)) * weight
   return p
@@ -164,10 +168,12 @@ export function passengers() {
       }
       if (!captain && leaving > crossing) {
         // Continue across the stone court after the empty boat leaves.
-        const route = Math.min(38, (leaving - crossing) * 1.93)
-        local.set(-route, 0.295, 65.5 - 1.12 * smoothstep(route, 0, 2.4))
+        const route = (leaving - crossing) * 1.93
+        const turn = smoothstep(route, 13, 17)
+        local.set(-Math.min(15, route), 0.295, 65.5 - 1.12 * smoothstep(route, 0, 2.4)
+          - Math.min(8, Math.max(0, route - 15)))
         world(mainHall, local, out)
-        face = mainHall.angle + Math.PI * 0.5
+        face = mainHall.angle + Math.PI * 0.5 * (1 - turn)
       } else {
         out.copy(local).applyQuaternion(frame.quaternion).add(frame.position)
         face += frame.rotation.y

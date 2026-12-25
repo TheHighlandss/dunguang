@@ -4,7 +4,7 @@ import * as T from 'three'
 import { ChunkStream } from '../src/core/chunks.ts'
 import { disposeScene } from '../src/core/dispose.ts'
 import { FrameMonitor } from '../src/core/performance.ts'
-import { ground, sun, terrain } from '../src/world/valley.ts'
+import { basinZ, ground, sun, terrain } from '../src/world/valley.ts'
 import { makeVisitors } from '../src/npc/visitors.ts'
 
 test('120 m/s dash, immediate reversal and re-entry keep continuous terrain without late builds', () => {
@@ -76,7 +76,7 @@ test('the mist shadow ceiling follows the sun over the ridges and preserves lake
   for (let j = 1; j < width; j += 9) {
     for (let i = 1; i < width - 1; i += 9) {
       const k = i + j * width
-      const x = i * step - land.width / 2, z = j * step - land.width / 2
+      const x = i * step - land.width / 2, z = basinZ + j * step - land.width / 2
       assert.equal(data[4 * k], Math.round(land.lightAt(x, z) * 255))
       const level = Math.max(0, ground(x, z))
       const incoming = T.MathUtils.lerp(ceiling(k - width), ceiling(k - width + 1), sun.x / -sun.z)
@@ -165,6 +165,43 @@ test('reflections add visible disciples without changing pose, outfit, colour or
   assert.ok(both.size > first.size)
   assert.deepEqual(both, new Map([...first, ...second]))
   assert.deepEqual(actors(north), first)
+})
+
+test('sparring disciples keep one coverage for body and blade, yield and resume practice', () => {
+  const scene = new T.Scene()
+  const rider = new T.Vector3()
+  const uniforms = { weather: { value: new T.Vector4() }, rider: { value: rider } }
+  const { updateVisitors, residents } = makeVisitors(scene, uniforms, '', null)
+  const people = scene.children.find(o => o.geometry?.attributes.pose)
+  const { duty, pose, outfit } = people.geometry.attributes
+  const partner = residents.find(actor => actor.role === 'practice')
+  const origin = partner.sample(2.5, new T.Vector3())
+  const camera = new T.PerspectiveCamera(65, 1.5, .08, 500)
+  function frame(dx, dz, x, z, talking = null) {
+    rider.copy(origin).add(new T.Vector3(dx, 0, dz))
+    camera.position.copy(origin).add(new T.Vector3(x, 1.08, z))
+    camera.lookAt(origin.x, origin.y + 1.08, origin.z)
+    camera.updateMatrixWorld()
+    updateVisitors(2.5, true, talking, camera, null)
+    const position = new T.Vector3()
+    for (let i = 0; i < people.count; i++) {
+      if (!duty.getX(i)) continue
+      position.fromArray(people.instanceMatrix.array, i * 16 + 12)
+      if (position.distanceTo(origin) < 1)
+        return { opacity: outfit.getZ(i), swing: pose.getW(i), space: rider.distanceTo(position) }
+    }
+  }
+  assert.equal(frame(0, -2, 0, 4), undefined)
+  const between = frame(.9, -2, 0, 4)
+  assert.ok(between.opacity > 0 && between.opacity < 1)
+  assert.equal(frame(0, -2, 0, 4, partner).opacity, 1)
+  const near = frame(.48, 0, 0, 4)
+  assert.ok(near.space > .8 && near.swing < 0)
+  const far = frame(4, 0, 0, 4)
+  assert.equal(far.opacity, 1)
+  assert.ok(far.swing > .9)
+  assert.equal(frame(0, -2, 0, 4), undefined)
+  assert.deepEqual(frame(4, 0, 0, 4), far)
 })
 
 test('teardown releases shared GPU resources once and leaves target textures to their owner', () => {

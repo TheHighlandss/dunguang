@@ -1,10 +1,11 @@
 import { makeAirship } from '../ferry/airship.ts'
-import type { WorldUniforms } from './scenery.ts'
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { beds, stairs, greatSteps, tread, rise, stepCount } from './courtyard.ts'
+import { makePalace, palaceSurfaces } from './palace.ts'
+import { makePeakBuildings } from './peak-buildings.ts'
+import { beds, stairs } from './courtyard.ts'
 import {
-  type Site, assembly, mainHall, herbs, meadow, bridge, deckHeight, archZ, cliff, stele, trailLights, noise, ground,
+  type Site, assembly, herbs, meadow, bridge, deckHeight, archZ, cliff, trailLights, noise, ground,
 } from './valley.ts'
 
 const stone = 0xb7a891,
@@ -66,7 +67,31 @@ function architecture(stoneMap: T.IUniform<T.Texture>, rider: T.IUniform<T.Vecto
       float coarse=texture2D(patina,st*.046).r;
       float close=1.-smoothstep(88.,250.,length(vViewPosition));
       diffuseColor.rgb*=.57+.93*grit+.64*coarse;
-      if(surfaceType<-.5){
+      if(surfaceType>14.5){
+        vec2 p=localPoint.xz;
+        vec2 uv=p*vec2(.73,1.14);
+        uv.x+=.5*mod(floor(uv.y),2.);
+        vec2 cell=abs(fract(uv)-.5);
+        float gap=smoothstep(.474,.499,max(cell.x,cell.y));
+        float block=fract(32.1*fract(dot(floor(uv),vec2(.367,.218))));
+        float shadow=1.-smoothstep(-.4,4.,p.y+.08*p.x);
+        if(surfaceType>16.5){
+          float castRing=length(p-vec2(-11.,6.)) - 3.1;
+          float kiln=length(p-vec2(12.,5.7)) - 2.;
+          shadow=max(shadow,1.-smoothstep(-.25,.88,min(castRing,kiln)));
+        }else if(surfaceType>15.5){
+          float lane=min(abs(p.x+20.),min(abs(p.x-13.),abs(p.x+3.)+max(0.,p.y+11.)));
+          float row=abs(mod(p.y+6.5,18.)-9.);
+          shadow=1.-smoothstep(0.,1.7,max(lane-6.6,row-5.4));
+          float path=min(abs(p.x+6.),min(abs(p.x-24.),abs(abs(p.y)-9.)));
+          diffuseColor.rgb*=mix(vec3(1.19,1.12,1.),vec3(.63,.76,.49),smoothstep(1.55,2.7,path+grit));
+        }
+        diffuseColor.rgb*=(.8+.25*block+.41*coarse-.42*gap*close)*mix(vec3(1.),vec3(.45,.49,.58),shadow);
+      }else if(surfaceType>8.5){
+        ${palaceSurfaces}
+      }else if(surfaceType<-1.5){
+        totalEmissiveRadiance+=vec3(.91,.068,.009)*(.075+.64*weather.z+.24*weather.y);
+      }else if(surfaceType<-.5){
         totalEmissiveRadiance+=vec3(1.,.46,.096)*(.86*weather.z+.23*weather.y+.14*weather.w);
       }else if(surfaceType>.5&&surfaceType<1.5){
         vec2 cell=st*vec2(.65,1.22);
@@ -82,6 +107,10 @@ function architecture(stoneMap: T.IUniform<T.Texture>, rider: T.IUniform<T.Vecto
         diffuseColor.rgb+=vec3(.032,.037,.041)*pow(max(0.,flute),4.)*close;
       }else if(surfaceType>2.5&&surfaceType<3.5){
         diffuseColor.rgb*=.72+.63*texture2D(patina,st*vec2(1.18,.092)).r;
+      }else if(surfaceType>7.5){
+        float wood=texture2D(patina,st*vec2(.093,1.93)).r;
+        float joint=smoothstep(.455,.495,abs(fract(st.y*2.32)-.5));
+        diffuseColor.rgb*=.56+.88*wood+.29*coarse-.24*joint*close;
       }else if(surfaceType>6.5){
         vec2 uv=worldPoint.xz;
         float broken=texture2D(patina,uv*.78).r;
@@ -99,11 +128,16 @@ function architecture(stoneMap: T.IUniform<T.Texture>, rider: T.IUniform<T.Vecto
         float board=fract(sin(dot(floor(uv),vec2(11.3,17.1)))*238.41);
         float grain=texture2D(patina,st*vec2(.105,2.25)+board).r;
         float varnish=.62+.28*board+.64*grain+.049*sin(st.y*103.+grain*11.);
-        float seam=max(smoothstep(.494,.499,joint.x),smoothstep(.456,.5,joint.y));
-        diffuseColor.rgb*=mix(1.,varnish*(1.-.72*seam),close);
-        float inset=abs(abs(st.y)-1.82);
-        float edge=1.-smoothstep(.018,.032,min(inset,abs(inset-.087)));
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.55,.29,.064),edge*.62*close);
+        // Filter the seams at oblique angles instead of resolving them as
+        // dots. The soft eave shadow moves with the cabin on both crossings.
+        vec2 pixel=max(fwidth(st)*vec2(.222,2.94),vec2(.001));
+        vec2 lines=smoothstep(vec2(.494,.456)-.5*pixel,vec2(.5)+.5*pixel,joint);
+        lines*=min(vec2(1.),vec2(.014,.084)/pixel);
+        float seam=max(lines.x,lines.y);
+        vec2 distanceToRoof=abs(st+vec2(15.3,0.))-vec2(8.25,4.79);
+        float eaves=1.-smoothstep(-.84,1.2,max(distanceToRoof.x,distanceToRoof.y));
+        float foot=min(length(st-vec2(14.5,0.)),length(st-vec2(.35,0.)));
+        diffuseColor.rgb*=mix(1.,varnish*(1.-.7*seam),close)*(1.-.53*eaves)*(.65+.35*smoothstep(.37,1.26,foot));
       }else if(surfaceType>4.5){
         vec2 straw=localPoint.xz*vec2(3.7,.27);
         float fibers=texture2D(patina,straw).r;
@@ -273,7 +307,8 @@ export function makeLandmarks(
       gold
     )
   }
-  function wing(y: number, w: number, d: number, h: number, cap: number, z = -9, doors = y < 10) {
+  function wing(y: number, w: number, d: number, h: number, cap: number) {
+    const z = -9, doors = y < 10
     box(0, y + 0.31, z, w + 0.4, 0.62, d + 0.6, dark)
     box(0, y + h * 0.5, z, w - 3, h, d - 3, beams)
     for (const s of [-1, 1]) {
@@ -334,103 +369,8 @@ export function makeLandmarks(
   wing(21.4, 26, 13, 4.62, 5.24)
   const hall = finish(assembly)
 
-  // Mountain sanctuary. A broad ceremonial axis runs from the ferry gate
-  // up three separate flights of steps to the doors of the great hall.
-  box(0, -0.54, 0, 160, 1.62, 136, stone)
-  box(0, -0.076, 69.65, 7.8, 0.692, 4.7, stone)
-  for (let i = 0; i < greatSteps.length; i++) {
-    const edge = greatSteps[i]
-    const end = edge - stepCount * tread
-    const top = 0.27 + rise * stepCount * (i + 1)
-    const width = 116 - 4 * i
-    box(0, top - 1.84, (end - 60) / 2, width, 3.68, end + 60, 0x978c7e)
-    box(0, top - 0.22, (end - 60) / 2, width + 0.8, 0.44, end + 60, stone)
-    for (let j = 0; j < stepCount; j++) {
-      const z = edge - (j + 0.5) * tread,
-        y = top - (stepCount - 1 - j) * rise
-      box(0, y - 0.13, z, 22.5, 0.26, tread + 0.012, stone)
-      for (const side of [-1, 1]) {
-        box(11.87 * side, y - 0.83, z, 1.29, 2.95, tread + 0.016, 0x9b8a70)
-        box(11.87 * side, y + 0.68, z, 1.42, 0.116, tread + 0.03, gold)
-      }
-    }
-    for (const side of [-1, 1]) {
-      lantern(12.45 * side, top, end - 0.7, 2.53)
-      for (let j = 0; j < 13; j++) {
-        const x = side * (14 + j * 3.2)
-        box(x, top + 0.86, end - 0.5, 0.46, 1.72, 0.46, stone)
-        box(x, top + 1.74, end - 0.5, 0.64, 0.24, 0.64, gold)
-      }
-      box(side * 33, top + 1.22, end - 0.5, 39, 0.32, 0.34, stone)
-    }
-  }
-  for (const side of [-1, 1]) {
-    for (const x of [17, 43])
-      for (const z of [51, 62]) {
-        const u = side * x
-        const h = x === 17 ? 6.4 : 4.7
-        box(u, 0.87, z, 2.24, 1.2, 2.24, stone)
-        paint(new T.CylinderGeometry(0.49, 0.8, h, 12).translate(u, 1.47 + h / 2, z).toNonIndexed(), red)
-        for (const y of [1.61, 2.02, h + 0.63, h + 1.06]) box(u, y, z, 1.53, 0.18, 1.53, gold)
-        lantern(u, h + 1.24, z, 1.14)
-      }
-    const x = side * 65
-    gallery(x, -26, 22, 2.6)
-    for (const z of [27, -6]) {
-      box(x, 2.46, z, 19, 4.4, 19, stone)
-      for (let i = 0; i < 3; i++) {
-        const w = 17 - 3 * i,
-          y = 4.66 + i * 6.2
-        box(x, y + 3, z, w - 1, 6, w - 1, beams)
-        for (let j = -2; j <= 2; j++) {
-          const u = x + (j * (w - 1)) / 4
-          box(u, y + 3, z + w / 2, 0.56, 6, 0.56, red)
-          if (j < 2) box(u + (w - 1) / 8, y + 3.2, z + w / 2 - 0.42, (w - 1) / 4 - 0.45, 3.8, 0.17, paper)
-        }
-        box(x, y + 5.8, z, w + 1, 0.56, w + 1, gold)
-        roof(x, y + 6, z, w + 6, w + 6, i === 2 ? 7 : 4)
-      }
-    }
-    for (let j = 0; j <= 24; j++) {
-      const u = side * (5 + j * 3.07)
-      box(u, 1.08, 67, 0.42, 1.62, 0.42, stone)
-      box(u, 1.94, 67, 0.56, 0.2, 0.56, gold)
-    }
-    box(side * 42, 1.43, 67, 74, 0.34, 0.37, stone)
-    for (const x of [3.1, 14.7]) box(side * x, 0.286, 55, 0.21, 0.032, 25, gold)
-  }
-  for (const r of [5.6, 6.14, 8.24])
-    paint(
-      new T.RingGeometry(r, r + 0.16, 96)
-        .rotateX(-Math.PI / 2)
-        .translate(0, 0.31, 55)
-        .toNonIndexed(),
-      gold
-    )
-  wing(10.83, 88, 43, 14.8, 8.6, -18, true)
-  wing(28.1, 73, 35, 11.6, 7.5, -18)
-  wing(41.8, 59, 29, 9.8, 7.2, -18)
-  wing(53.7, 48, 24, 8.36, 9.3, -18)
-  // Double gates, bosses, and flanking vermilion standards.
-  for (const sign of [-1, 1]) {
-    box(sign * 8.53, 17.44, 3.2, 0.79, 13.2, 1, red)
-    box(sign * 0.14, 16.7, 2.54, 0.22, 11.8, 0.27, gold)
-    for (let row = 0; row < 7; row++)
-      for (let j = 0; j < 6; j++) {
-        const x = sign * (1 + j * 1.26)
-        paint(new T.SphereGeometry(0.114, 6, 4).translate(x, 12.6 + row * 1.32, 2.32).toNonIndexed(), gold)
-      }
-    paint(new T.TorusGeometry(0.48, 0.08, 7, 24).translate(sign * 1.09, 14.19, 2.59).toNonIndexed(), gold)
-    for (const x of [18, 35]) {
-      const u = x * sign
-      box(u, 18.13, 4.12, 2.6, 12.24, 0.085, 0x922b1b)
-      for (const v of [-1.14, 1.14]) box(u + v, 18.13, 4.18, 0.075, 12.24, 0.05, gold)
-      for (const y of [12.38, 12.77, 23.31]) box(u, y, 4.18, 2.55, 0.12, 0.05, gold)
-      for (const r of [0.66, 0.86])
-        paint(new T.TorusGeometry(r, 0.059, 5, 28).translate(u, 20.9, 4.23).toNonIndexed(), gold)
-    }
-  }
-  const palace = finish(mainHall)
+  const { palace, furnishings } = makePalace({ box, paint, line, finish })
+  const peaks = makePeakBuildings({ box, paint, line, roof, finish })
 
   // Channels divide the herb beds around a pair of bamboo cottages.
   box(0, 0.02, 0, 41, 0.19, 37, 0x795636)
@@ -646,156 +586,7 @@ export function makeLandmarks(
   }
   roof(0, y + 6.38, archZ, 10.4, 4.82, 2.25)
   finish()
-  const sail = makeAirship({ box, paint, line, roof, finish }, time, silkMap)
+  const sail = makeAirship({ box, paint, line, finish, atmosphere }, time, silkMap)
   cube.dispose()
-  return { hall, palace, garden, sail }
-}
-
-export function inscription(parent: T.Object3D, name: string, y: number, z: number, w: number) {
-  const canvas = document.createElement('canvas')
-  canvas.width = 512
-  canvas.height = 128
-  const ink = canvas.getContext('2d')!
-  ink.fillStyle = '#232021'
-  ink.fillRect(0, 0, 512, 128)
-  ink.strokeStyle = '#c99f63'
-  ink.lineWidth = 6
-  ink.strokeRect(5, 5, 502, 118)
-  ink.fillStyle = '#f5d08c'
-  ink.font = 'bold 90px STKaiti, KaiTi, serif'
-  ink.textAlign = 'center'
-  ink.textBaseline = 'middle'
-  ink.fillText(name, 256, 69)
-  const map = new T.CanvasTexture(canvas)
-  map.colorSpace = T.SRGBColorSpace
-  const sign = new T.Mesh(new T.PlaneGeometry(w, w / 4), new T.MeshBasicMaterial({ map }))
-  sign.position.set(0, y, z)
-  parent.add(sign)
-}
-
-// Sample the brush strokes once, while building the mesh. The lettering is
-// cut into the rock itself, so the lips and recesses occlude at grazing angles.
-export function valleyStele(scene: T.Scene, uniforms: WorldUniforms, common: string) {
-  const cols = 144, rows = 306, back = 16
-  const canvas = document.createElement('canvas')
-  canvas.width = cols + 1
-  canvas.height = rows + 1
-  const ink = canvas.getContext('2d')!
-  ink.textAlign = 'center'
-  ink.textBaseline = 'middle'
-  ink.font = '74px STKaiti,KaiTi,"Kaiti SC",serif'
-  ink.lineWidth = 0.86
-  for (const [i, glyph] of Array.from('黄枫谷').entries()) {
-    ink.save()
-    ink.translate(cols / 2 + [1, -2, 1][i], 76 + i * 71)
-    ink.rotate([-0.06, -0.025, -0.09][i])
-    ink.fillText(glyph, 0, 0)
-    ink.strokeText(glyph, 0, 0)
-    ink.restore()
-  }
-  const mask = ink.getImageData(0, 0, canvas.width, canvas.height).data
-  const stride = cols + back
-  const positions = new Float32Array((stride * (rows + 1) + 2) * 3)
-  const cuts = new Float32Array(positions.length / 3)
-  const { smoothstep } = T.MathUtils
-  for (let j = 0; j <= rows; j++) {
-    const t = j / rows
-    const y = (stele.height + 0.23) * t - 0.23
-    const left = 1.76 - 0.49 * t + 0.26 * noise(13, y * 0.88) + 0.074 * noise(19, y * 5)
-    const right = 1.74 - 0.57 * t + 0.17 * noise(39, y) + 0.072 * noise(51, y * 3.9)
-    for (let i = 0; i < stride; i++) {
-      const index = j * stride + i
-      const angle = Math.PI * (i - cols) / back
-      const front = i <= cols
-      const u = front ? i / cols * 2 - 1 : Math.cos(angle)
-      const shoulder = smoothstep(Math.abs(u), 0.57, 1)
-      const x = u * (1.18 + shoulder * ((u < 0 ? left : right) - 1.18)) - 0.105 * t
-      const crest = smoothstep(t, 0.79, 1)
-      const height = y - crest * (0.66 * Math.abs(u + 0.21) + 0.153 * noise(u * 5, 15) + 0.065 * noise(u * 19, 1))
-      const vein = noise(x * 3 - y * 0.62, y * 1.5)
-      const breakage = 0.15 * vein + 0.072 * noise(x * 7.4, y * 5.4) + 0.022 * noise(x * 29, y * 20)
-      const cut = front ? mask[((rows - j) * (cols + 1) + i) * 4 + 3] / 255 : 0
-      const wear = 0.14 + 0.82 * shoulder + 0.64 * crest + 0.75 * (1 - smoothstep(t, 0, 0.16))
-      const depth = front ? 0.79 - 0.19 * t - shoulder * 0.62 - crest * 0.25 - cut * 0.045
-        : 0.17 - 0.19 * t - crest * 0.25 - 1.12 * Math.sin(angle)
-      positions.set([x, height, depth + breakage * (front ? wear : 1)], index * 3)
-      cuts[index] = cut
-    }
-  }
-  const cap = cuts.length - 2
-  positions.set([0, -0.23, 0, -0.3, stele.height - 0.08, -0.16], 3 * cap)
-  // Distant passes use a coarser index buffer over the very same vertices.
-  const position = new T.BufferAttribute(positions, 3), cut = new T.BufferAttribute(cuts, 1)
-  function surface(stepX: number, stepY: number) {
-    const indices = new Uint16Array(6 * (stride / stepX) * (rows / stepY + 1))
-    let k = 0
-    for (let i = 0; i < stride; i += stepX) {
-      const next = (i + stepX) % stride, up = stepY * stride
-      for (let row = 0; row < rows; row += stepY) {
-        const a = row * stride + i, b = row * stride + next
-        indices.set([a, b, a + up, b, b + up, a + up], k)
-        k += 6
-      }
-      indices.set([cap, next, i, cap + 1, i + rows * stride, next + rows * stride], k)
-      k += 6
-    }
-    const rock = new T.BufferGeometry()
-    rock.setIndex(new T.BufferAttribute(indices, 1))
-    rock.setAttribute('position', position)
-    rock.setAttribute('cut', cut)
-    rock.computeVertexNormals()
-    return rock
-  }
-  const material = new T.ShaderMaterial({
-    uniforms,
-    vertexShader: `
-      attribute float cut;
-      varying vec3 p,n,v;
-      varying float depth;
-      void main(){
-        v=position;
-        p=(modelMatrix*vec4(position,1.)).xyz;
-        n=mat3(modelMatrix)*normal;
-        depth=cut;
-        gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
-      }`,
-    fragmentShader: common + `
-      uniform sampler2D stone,crevices;
-      varying vec3 n,v;
-      varying float depth;
-      void main(){
-        vec2 uv=vec2(v.x+.72*v.z,v.y+.21*v.x);
-        vec3 grain=texture2D(stone,uv*.27).rgb;
-        float chip=texture2D(stone,uv*1.37).g;
-        vec2 bevel=texture2D(crevices,uv*.43).rg-.5;
-        vec3 face=normalize(n+vec3(bevel,.0)*.66);
-        vec3 eye=normalize(cameraPosition-p);
-        float up=max(face.y,0.);
-        float sunlit=max(dot(face,sun),0.);
-        float side=max(0.,dot(face,normalize(vec3(.87,.68,-.08))));
-        float lichen=smoothstep(.51,.79,.49*chip+.57*grain.g+.36*up+.29*(1.-smoothstep(.2,1.47,v.y)));
-        vec3 slate=mix(vec3(.18,.216,.232),vec3(.43,.41,.34),grain.r);
-        slate=mix(slate,vec3(.275,.313,.123),lichen);
-        slate*=.36+grain.g*.93+chip*.62;
-        vec3 light=vec3(.72,.825,.94)+vec3(.97,.76,.46)*(side*.56+up*.43+1.43*sunlit);
-        vec3 color=slate*light;
-        color+=vec3(.58,.43,.27)*pow(1.-max(0.,dot(face,eye)),3.)*(.12+sunlit);
-        // Dark walls, worn gilding in the cuts and a small glint on the lip.
-        float gold=smoothstep(.48,.96,depth);
-        color*=1.-.79*smoothstep(.045,.44,depth);
-        vec3 inlay=mix(vec3(.44,.22,.098),vec3(1.,.82,.49),smoothstep(.12,.66,chip*.56+grain.g*.56));
-        color=mix(color,inlay*(.87+.38*side+.18*up),gold);
-        color*=.38+.62*smoothstep(0.,.95,v.y);
-        gl_FragColor=vec4(haze(color,p),1.);
-      }`,
-  })
-  const marker = new T.LOD()
-  for (const [distance, sx, sy] of [[0, 1, 1], [58, 4, 6]]) {
-    const mesh = new T.Mesh(surface(sx, sy), material)
-    mesh.castShadow = true
-    marker.addLevel(mesh, distance, 0.14)
-  }
-  marker.position.set(stele.x, cliff.y, stele.z)
-  marker.rotation.y = stele.angle
-  scene.add(marker)
+  return { hall, palace, furnishings, peaks, garden, sail }
 }

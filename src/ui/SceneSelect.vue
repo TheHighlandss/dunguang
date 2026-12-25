@@ -4,7 +4,7 @@ import city from '../assets/scene-city.webp'
 import clouds from '../assets/scene-clouds.webp'
 import lotus from '../assets/scene-lotus.webp'
 
-const emit = defineEmits<{ enter: [] }>()
+const emit = defineEmits<{ start: [], enter: [] }>()
 const previews = [
   { id: 'city', name: '天星城', suffix: '', art: city },
   { id: 'clouds', name: '落云宗', suffix: '', art: clouds },
@@ -24,6 +24,8 @@ async function choose(scene: Scene) {
   if (scene.id !== 'valley') return
 
   leaving.value = true
+  // Fullscreen needs the original tap, before awaiting the cover transition.
+  emit('start')
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
     const screen = document.getElementById('opening')!
     const exit = screen.animate([

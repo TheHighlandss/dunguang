@@ -1,11 +1,12 @@
 import type { FlightInput } from '../core/input.ts'
 import * as T from 'three'
+import { bough, cave } from '../world/ravine.ts'
 import { Visit, canTouchDown, landingSite, piers } from '../world/courtyard.ts'
 import { ferryLanding, ferryStop, gateDepth } from '../ferry/ferry.ts'
 import { atPier, Voyage, waitTime } from '../ferry/voyage.ts'
 import { Launch } from './launch.ts'
 import {
-  type Site, meadow, mainHall, cliff, gate, start, boundary, ceiling, deckHeight, nearBridge, riderFloor, flightFloor,
+  type Site, meadow, mainHall, cliff, gate, start, boundary, basinZ, ceiling, bridgeDeck, riderFloor, flightFloor,
 } from '../world/valley.ts'
 
 const { clamp, damp, smoothstep } = T.MathUtils
@@ -235,22 +236,23 @@ export class Flight {
     const p = this.position
     let x = p.x + this.heading.x * d + cos * side,
       z = p.z + this.heading.z * d + sin * side
-    const dist = Math.hypot(x, z)
+    const dist = Math.hypot(x, z - basinZ)
     // Clamp only the outward component, so a pilot can glide along the wall.
     if (dist > boundary) {
       x *= boundary / dist
-      z *= boundary / dist
+      z = basinZ + (z - basinZ) * boundary / dist
       this.limit = '已至黄枫谷边界'
     }
     let y = p.y + this.heading.y * d + this.lift * dt
     if (y > ceiling) this.limit = '已至御剑高度上限'
     const floor = riderFloor(x, z)
     // The bridge has open air beneath it. Stay on the side the pilot entered.
-    if (nearBridge(x, z)) {
-      const deck = deckHeight(x)
+    const deck = bridgeDeck(x, z)
+    if (deck !== undefined) {
       if (p.y < deck - 2) {
         if (floor > deck - 4) {
-          this.limit = '桥下空间不足，请先绕行'
+          this.limit = Math.abs(x - bough.x) < 30 && Math.abs(z - bough.z) < 30 ? '树根挡路 · 往溪心飞' :
+            Math.abs(x - cave.x) < 25 && Math.abs(z - cave.z) < 25 ? '洞壁挡路 · 往水帘飞' : '桥下空间不足，请先绕行'
           return
         }
         y = Math.min(y, deck - 4)
@@ -264,9 +266,12 @@ export class Flight {
       if (active || up > 0 || this.heading.y * d + this.lift * dt > 0) return
       const atFloor = p.y <= floor + 0.35
       // The main pier's camera clearance can keep the sword above a docked deck.
-      const deck = ferryLanding(this.time, p, atFloor ? 10 : 2.5)
-      if (deck) this.land(deck, true)
-      else if (atFloor || p.y <= flightFloor(x, z) + 0.35) {
+      const ferry = ferryLanding(this.time, p, atFloor ? 10 : 2.5)
+      if (ferry) this.land(ferry, true)
+      else if (deck !== undefined && (atFloor || (p.y >= deck && p.y <= deck + 4.2))) {
+        const court = landingSite(p)
+        if (court && (court.site === bough || court.site === cave) && canTouchDown(court.site, p)) this.land(court, true)
+      } else if (deck === undefined && (atFloor || p.y <= flightFloor(x, z) + 0.35)) {
         const court = landingSite(p)
         if (court && canTouchDown(court.site, p)) this.land(court, true)
       }

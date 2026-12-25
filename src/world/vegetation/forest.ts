@@ -2,7 +2,10 @@ import type { WorldUniforms } from '../scenery.ts'
 import type { ChunkStream, Tile } from '../../core/chunks.ts'
 import * as T from 'three'
 import { cragPine } from './crag-pine.ts'
-import { type Terrain, boundary, cliff, courtyard, ground, halls, nearBridge, noise, ancientTree, random, sun, gateTrees } from '../valley.ts'
+import { world } from '../courtyard.ts'
+import { spanAt, peakTrees } from '../peaks.ts'
+import { across, bankX, bankZ, stream, upstream, wooded } from '../ravine.ts'
+import { type Terrain, boundary, basinZ, cliff, courtyard, ground, halls, mainHall, nearBridge, noise, ancientTree, random, sun, gateTrees } from '../valley.ts'
 
 // Both levels use the same crown, lighting and wind. The atlas stores leaf
 // brightness in red, bark in green and local depth in blue for relighting.
@@ -325,7 +328,7 @@ export function plantForest(
   const shadeField = new Uint8Array(dimension * dimension)
   function shadow(x: number, z: number, h: number) {
     const ix = Math.floor((0.5 + (x - h * sun.x * 0.68) / land.width) * dimension)
-    const iy = Math.floor((0.5 - (z - h * sun.z * 0.68) / land.width) * dimension)
+    const iy = Math.floor((0.5 - (z - basinZ - h * sun.z * 0.68) / land.width) * dimension)
     const r = Math.ceil(h * 0.59 * dimension / land.width)
     for (let b = -r; b <= r; b++)
       for (let a = -r; a <= r; a++) {
@@ -357,29 +360,35 @@ export function plantForest(
     const inner = i < 144000
     const span = inner ? 1570 : land.width - 42
     const x = (random() - 0.5) * span,
-      z = (random() - 0.5) * span
+      z = (random() - 0.5) * span + (inner ? 0 : basinZ)
+    if (z > basinZ + land.width / 2 - 14) continue
     if (!inner && Math.abs(x) < 785 && Math.abs(z) < 785) continue
     const y = ground(x, z)
+    const highRidge = x > -435 && x < 93 && z > -710 && z < -363
+    const wild = wooded(x, z)
     if (
       y < 0.28 ||
-      y > (x > 353 && z < 42 && z > -648 ? 310 : 221) ||
+      (!highRidge && y > (wild || (z < -1340 && x > 90) ? 324 : 221)) ||
       onRunway(x, z) ||
       courtyard(x, z, 2.3) ||
-      nearBridge(x, z) ||
-      halls.some(([a, b, , s]) => Math.max(Math.abs(x - a), Math.abs(z - b)) < 11 * s)
+      nearBridge(x, z) || spanAt(x, z, 5) ||
+      halls.some(([a, b, , s]) => Math.max(Math.abs(x - a), Math.abs(z - b)) < 11 * s + (highRidge ? 4 : 0))
     )
       continue
     const slope = Math.hypot(ground(x + 2, z) - ground(x - 2, z), ground(x, z + 2) - ground(x, z - 2)) * 0.25
     if (slope > 2.92 || random() < slope * 0.19) continue
+    const s = upstream(x, z)
+    const bank = Math.abs(across(x, z) - stream(s))
+    if ((s > 195 && s < 380 && bank < (s > 269 ? 18 : 38)) || (wild && (bank < 22 || (Math.abs(s) < 52 && bank < 39)))) continue
     const patch = noise(x * 0.022, z * 0.022) + 0.52 * noise(x * 0.061, z * 0.061)
     const nearTemple = courtyard(x, z, 18)
-    const autumn = x < -480 ? -0.38 : z > 562 ? 0.56 : 0.06
-    const maple = y < 151 && z > -695 && (nearTemple || patch + random() * 0.41 > autumn)
+    const autumn = x < -480 ? -0.38 : 0.06
+    const maple = !wild && y < (highRidge ? 294 : 151) && (nearTemple || (z > -695 && patch + random() * 0.41 > autumn))
     const n = maple ? Math.floor(3.9 + random() * 2.9 + patch * 1.6) : Math.floor(random() * 2.9)
     const color = new T.Color(palette[Math.min(7, Math.max(0, n))]).convertLinearToSRGB()
     const shade = land.lightAt(x, z)
-    const h = (4.3 + random() * 9.7) * (nearTemple ? 0.72 : maple ? 1 : 1.08)
-    if (maple && x * x + z * z < boundary * boundary && i % 9 === 0) {
+    const h = (4.3 + random() * 9.7) * (wild ? 1.46 : highRidge ? 0.62 : nearTemple ? 0.72 : maple ? 1 : 1.08)
+    if (maple && x * x + (z - basinZ) ** 2 < boundary * boundary && i % 9 === 0) {
       leaves.push(x - 2, y + h * 0.87, z, 0.5 + 0.5 * noise(i, 8))
     }
     shadow(x, z, h)
@@ -387,7 +396,7 @@ export function plantForest(
     if (!groups.has(key)) groups.set(key, { anchors: [], tints: [] })
     const group = groups.get(key)!
     const k = (maple ? .93 + .29 * shade : .83 + .45 * shade) * (.82 + .31 * random())
-    const species = (maple ? 0 : 2) + Math.floor(random() * 2)
+    const species = (maple || wild ? 0 : 2) + Math.floor(random() * 2)
     const exposed = !maple && (slope > .97 || y > 132) && species === 3
     group.anchors.push(x, y - 0.5, z, exposed ? models.length - 1 : species)
     group.tints.push(color.r * k, color.g * k, color.b * k + (1 - shade) * .018, h)
@@ -401,15 +410,54 @@ export function plantForest(
       }
     }
   }
-  for (const [i, [x, back, h, tint]] of gateTrees.entries()) {
-    const z = cliff.z + back
+  function plant(x: number, z: number, h: number, tint: number, species: number, base = ground(x, z)) {
     const key = Math.floor(x / 130) + 24 * Math.floor(z / 130)
     if (!groups.has(key)) groups.set(key, { anchors: [], tints: [] })
     const group = groups.get(key)!
     const color = new T.Color(tint).convertLinearToSRGB()
-    group.anchors.push(x, ground(x, z) - 0.43, z, i % 2)
+    group.anchors.push(x, base - 0.43, z, species)
     group.tints.push(color.r, color.g, color.b, h)
     shadow(x, z, h)
+  }
+  for (const [i, [x, back, h, tint]] of gateTrees.entries()) plant(x, cliff.z + back, h, tint, i % 2)
+  // Tall broadleaf stands form a broken canopy. Keep the water open even
+  // when the large, wind-blown crowns are shown at full detail.
+  for (let i = 0; i < 370; i++) {
+    const s = 296 * noise(72, i), v = 252 * noise(48, i)
+    const x = bankX(s, v), z = bankZ(s, v)
+    const height = i % 13 ? 24 + 12 * noise(i, 34) : 58 + 13 * noise(i, 17)
+    if (!wooded(x, z) || ground(x,z) < 1 || Math.abs(v - stream(s)) < 26 + height * .62) continue
+    plant(x, z, height, [0x405e39,0x627334,0x396148,0x658342,0x456a35][i % 5], i % 2)
+  }
+  shadow(bankX(0,25), bankZ(0,25), 87)
+  // The narrow strips outside the paved court are deliberately excluded
+  // from the scatter pass. Keep the approach and both mooring lines open.
+  const p = new T.Vector3()
+  for (const side of [-1, 1]) {
+    world(mainHall, p.set(side * 21, 11.2, -4), p)
+    plant(p.x, p.z, 16.2, side > 0 ? 0xec7820 : 0xd75613, side > 0 ? 1 : 0, p.y)
+    // Skirt the narrower hall precinct and step down towards the quay.
+    for (let i = 0; i < 72; i++) {
+      const v = -55 + (i * 17 % 115) + noise(i, 5 * side) * 3
+      const u = (v < 50 ? 46 : 31) + (i * 7 % 23) + noise(i, side) * 2
+      world(mainHall, p.set(side * u, 0, v), p)
+      plant(p.x, p.z, 16 + noise(i, 6 * side) * 6, palette[3 + i % 5], i % 2)
+    }
+    for (let i = 0; i < 36; i++) {
+      const u = 60 + (i * 11 % 21) + noise(i, side) * 2
+      const v = 48 + (i * 5 % 24) + 3 * noise(i, 4 * side)
+      world(mainHall, p.set(side * u, 0, v), p)
+      const height = 10.5 + 5 * noise(i, 8 * side)
+      const pine = i % 5 === 0
+      plant(p.x, p.z, height, pine ? 0x485734 : palette[3 + (i % 5)], pine ? 2 : i % 2)
+    }
+    for (let i = 0; i < 14; i++) {
+      world(mainHall, p.set(side * (6 * i + 1), 0, -64 + noise(i, side) * 3), p)
+      plant(p.x, p.z, 14 + noise(i, 2 * side) * 5, palette[(i + 3) % 8], i % 3)
+    }
+  }
+  for (const [i, [site, x, z, height]] of peakTrees.entries()) {
+    plant(site.x + x, site.z + z, height, palette[4 + i % 4], i % 2, site.y + .94)
   }
   fallingLeaves(scene, uniforms, leaves)
   const canopy = new T.DataTexture(shadeField, dimension, dimension, T.RedFormat)
@@ -423,7 +471,9 @@ export function plantForest(
     const sphere = new T.Sphere().setFromPoints(
       Array.from({ length: count }, (_, i) => new T.Vector3().fromArray(anchors, i * 4))
     )
-    sphere.radius += 20
+    let tallest = 20
+    for (let i = 3; i < tints.length; i += 4) tallest = Math.max(tallest, tints[i] * 1.15)
+    sphere.radius += tallest
     patches.push(chunks.add(mat, sphere.center, 665 + sphere.radius, () => {
       const geo = new T.InstancedBufferGeometry()
       geo.setIndex(plane.index!.clone())
@@ -478,7 +528,7 @@ export function plantForest(
     }
     candidates.sort((a, b) => a.rank - b.rank)
     for (const group of near) group.count = 0
-    for (const item of candidates.slice(0, maxTrees)) {
+    for (const item of candidates.slice(0, wooded(eye.x, eye.z) ? 23 : maxTrees)) {
       const { anchor, tint, flags, index } = item
       const group = near[anchor.getW(index)]
       group.anchor.copyAt(group.count, anchor, index)

@@ -1,3 +1,38 @@
+#fullHelp {
+  position: absolute;
+  right: max(18px, env(safe-area-inset-right));
+  top: calc(12px + env(safe-area-inset-top));
+  padding: 10px 15px;
+  color: var(--paper);
+  border: 1px solid #ffe3af77;
+  background: #06222bbd;
+  border-radius: 4px;
+  font: 16px var(--kai);
+}
+#fullGuide {
+  width: min(90vw, 440px);
+  max-height: 92dvh;
+  padding: clamp(12px, 4dvh, 26px) 22px;
+  border: 1px solid #d6ba87;
+  border-radius: 6px;
+  color: var(--paper);
+  background: linear-gradient(140deg, #193c3d, #071f26);
+  box-shadow: inset 0 0 0 4px #09232a, inset 0 0 0 5px #ceaa6740;
+  font: 15px/1.55 system-ui, sans-serif;
+  touch-action: pan-y;
+}
+#fullGuide::backdrop { background: #031319b3; backdrop-filter: blur(5px) }
+#fullGuide h2 { text-align: center; margin: 0; font: 24px var(--kai); letter-spacing: .12em; color: var(--gold) }
+#fullGuide ol { padding-left: 1.55em }
+#fullGuide li::marker, #fullGuide small { color: var(--gold) }
+#fullGuide ol, #fullGuide p { margin: 8px 0 }
+#fullGuide button { display: block; margin: 12px auto 0; padding: 8px 28px; background: #f6dfae; color: #153637; border-radius: 3px }
+body:has(#fullGuide[open]) #screen { visibility: hidden }
+@media (max-height: 335px) {
+  #fullGuide { font-size: 14px; line-height: 1.35; width: min(90vw, 568px) }
+  #fullGuide h2 { font-size: 20px }
+  #fullGuide button { margin-top: 6px }
+}
 /* Keep the scene picker usable vertically. Only gameplay needs two thumbs. */
 @media (pointer: coarse) and (orientation: portrait) {
   #ui > :not(#rotateDevice) { visibility: hidden }
@@ -34,9 +69,9 @@
   #hud {
     --left: max(2.8vw, env(safe-area-inset-left) + 8px);
     --right: max(2.8vw, env(safe-area-inset-right) + 8px);
-    --top: max(2.6vh, env(safe-area-inset-top) + 4px);
-    --base: max(5.8vh, env(safe-area-inset-bottom) + 5px);
-    --key: clamp(46px, 14.5vh, 68px);
+    --top: max(2.6dvh, env(safe-area-inset-top) + 4px);
+    --base: max(5.8dvh, env(safe-area-inset-bottom) + 5px);
+    --key: clamp(46px, 14.5dvh, 68px);
     --primary: calc(1.36 * var(--key));
     --hand: calc(var(--right) + 1.6vw);
   }
@@ -55,12 +90,11 @@
   #hud #map:not([aria-expanded=true]) {
     top: calc(var(--top) + 52px);
     right: var(--right);
-    width: clamp(64px, 23vh, 114px);
+    width: clamp(64px, 23dvh, 114px);
   }
-  #map[aria-expanded=true] { top: 50%; right: 50%; translate: 50% -50%; width: min(76vh, 480px) }
-  #hud #map span { font-size: 0 }
-  #map:not([aria-expanded=true]) span { display: none }
-  #map[aria-expanded=true] ~ #bulletin { visibility: hidden }
+  #map[aria-expanded=true] { top: 50%; right: 50%; translate: 50% -50%; width: min(84dvh, 480px) }
+  #hud #map span { display: none }
+  #map[aria-expanded=true] ~ :is(#bulletin, #prompt, #arrival) { visibility: hidden }
   #hud #taleAction {
     left: var(--left);
     top: calc(var(--top) + 46px);
@@ -206,4 +240,10 @@
     right: calc(var(--hand) + var(--key) * 2.8 + 68px);
     padding: 4px;
   }
+}
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 340px) {
+  #hud #board, #hud #up { right: calc(var(--hand) + var(--key) * 1.6) }
+  #hud #down { right: calc(var(--hand) + var(--key) * 2.8) }
+  #hud nav { gap: 4px }
+  #hud #map:not([aria-expanded=true]) { top: calc(var(--top) + 45px); width: 60px }
 }

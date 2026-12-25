@@ -2,6 +2,7 @@ import type { WorldUniforms } from '../scenery.ts'
 import type { ChunkStream, Tile } from '../../core/chunks.ts'
 import * as T from 'three'
 import { type Site, cliff, meadow, glade, gladeRadius, ancientTree, flowerPatch, ground, fieldPoint, noise } from '../valley.ts'
+import { bankX, bankZ, bough, boughTop, stream } from '../ravine.ts'
 
 // One cutout atlas for several clusters of fine grass, wild chrysanthemums
 // and seed heads. It is painted at load time, not redrawn when the wind blows.
@@ -182,6 +183,17 @@ export function makeMeadow(scene: T.Scene, { time, rider, weather }: WorldUnifor
     const field = site === glade
     const w = field ? tile / 2 : site.width, d = field ? tile / 2 : site.depth
     for (let i = 0; i < count; i++) {
+      if (site === bough) {
+        // A strip of sedges on either bank, with moss along the tree root.
+        const s = cx + (random() - .5) * 66
+        const v = stream(s) + (i % 2 ? 1 : -1) * (10 + random() * 18)
+        const x = bankX(s, v), z = bankZ(s, v)
+        const y = ground(x, z), patch = noise(.144 * x, .144 * z)
+        if (y < .15 || y > 10 || patch < -.58) continue
+        anchors.push(x, y - .13, z, .44 + random() * .59)
+        details.push(0, random(), patch, -2)
+        continue
+      }
       const x = cx + (random() - 0.5) * 2 * w,
         z = cz + (random() - 0.5) * 2 * d
       const patch = noise(0.144 * x, 0.144 * z)
@@ -204,6 +216,13 @@ export function makeMeadow(scene: T.Scene, { time, rider, weather }: WorldUnifor
       anchors.push(p.x, p.y - 0.055, p.z, size)
       details.push(kind, random(), patch, field ? i / count : -1)
     }
+    if (site === bough && cx === 0) {
+      for (let i = 0; i < 1200; i++) {
+        const v = random() * 42 - 21, s = (i % 2 ? 1 : -1) * (1.53 + random() * .87)
+        anchors.push(bankX(s, v), boughTop(v) - .23, bankZ(s, v), .41 + random() * .53)
+        details.push(0, random(), .3 * noise(s, v), -2)
+      }
+    }
     // Continue the ferry meadow up to the path without changing the seed
     // used to plant the glade. Both banks share the existing grass draw.
     if (site === meadow) {
@@ -225,6 +244,7 @@ export function makeMeadow(scene: T.Scene, { time, rider, weather }: WorldUnifor
     const cluster = new Float32Array(anchors), variant = new Float32Array(details)
     const sphere = new T.Sphere(new T.Vector3(site.x + cx, site.y, site.z + cz), Math.hypot(w, d) + 4)
     if (site === meadow) sphere.set(new T.Vector3(35, cliff.y, meadow.z), 70)
+    if (site === bough) sphere.set(new T.Vector3(bankX(cx, stream(cx)), 8, bankZ(cx, stream(cx))), 87)
     function build() {
       const g = new T.InstancedBufferGeometry()
       g.setAttribute('position', new T.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, -0.5, 1, 0, 0.5, 1, 0], 3))
@@ -236,6 +256,7 @@ export function makeMeadow(scene: T.Scene, { time, rider, weather }: WorldUnifor
       return g
     }
     if (field) return chunks.add(material, sphere.center, sphere.radius + 207, build, { focus: rider.value })
+    if (site === bough) return chunks.add(material, sphere.center, sphere.radius + 116, build)
     const mesh = new T.Mesh(build(), material)
     scene.add(mesh)
     return mesh
@@ -266,7 +287,12 @@ export function makeMeadow(scene: T.Scene, { time, rider, weather }: WorldUnifor
         vec2 away=p.xz-rider.xz;
         vec2 bend=away*(1.-smoothstep(.0,.99,length(away)));
         float size=1.;
-        if(variant.w>=0.){
+        if(variant.w < -1.5) {
+          size=1.-smoothstep(69.,113.,dist);
+          side*=1.65;
+          up*=.81;
+        }
+        else if(variant.w>=0.){
           float reach=variant.w<.04?197.:(variant.w<.19?93.:46.);
           float fade=1.-smoothstep(reach*.71,reach,dist);
           size=(1.+1.18*smoothstep(26.,90.,dist))*fade;
@@ -276,6 +302,7 @@ export function makeMeadow(scene: T.Scene, { time, rider, weather }: WorldUnifor
         coord=vec2((variant.x+position.x+.5)*.25,y);
         float light=.70+.135*variant.y+.188*variant.z+.054*wind;
         tint=vec3(1.,.998,.93)*light*mix(.47,1.26,sqrt(y));
+        if(variant.w < -1.5)tint*=vec3(.63,.86,.66);
         tint*=vec3(1.)-weather.z*vec3(.62,.46,.29)-weather.w*vec3(.22,.13,.08);
         mist=variant.w<0.?0.:smoothstep(29.,112.,dist);
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
@@ -341,6 +368,7 @@ export function makeMeadow(scene: T.Scene, { time, rider, weather }: WorldUnifor
   scene.add(drifting)
   const blossoms = makeBlossoms(random, time, weather)
   scene.add(blossoms)
+  for (let i = -5; i <= 3; i++) cover(bough, 4100, m, i * 66)
   return () => {
     blossoms.visible = Math.abs(rider.value.x - flowerPatch.x) < 22 && Math.abs(rider.value.z - flowerPatch.z) < 22 &&
       Math.abs(rider.value.y - glade.y) < 16

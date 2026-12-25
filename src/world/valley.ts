@@ -1,10 +1,15 @@
 import * as T from 'three'
 import { ChunkStream } from '../core/chunks.ts'
 import { sun } from './environment/sun.ts'
+import { onPeak, peakClearance, peakCourts, spanAt, spanHeight, lecture, quarters, workshop } from './peaks.ts'
+import { ravineFloor, ravineHeight, overhang } from './ravine.ts'
 
 export { sun }
 
 export const boundary = 1220
+// Four 208 m terrain tiles north. Keep the grid phase under all existing
+// buildings and docks while reusing the same number of terrain samples.
+export const basinZ = -832
 export const ceiling = 430
 export const start = new T.Vector3(0, 32, 246)
 // The lip sits on a terrain grid row so the last running step meets the edge.
@@ -13,7 +18,7 @@ export const gate = new T.Vector3(cliff.x, cliff.y, cliff.z + 13.4)
 export const archZ = cliff.z + 22
 export const gateTrees = [
   // x, distance inland, height, foliage
-  [-8.5, 5.9, 12.7, 0xc84116], [-12.7, 3.2, 9.3, 0xf38a22],
+  [-11.7, 4.5, 12.2, 0xc84116], [-13.5, 2.1, 9.3, 0xf38a22],
   [9.7, 9.3, 11.8, 0xe88619], [15, 12.8, 8.9, 0xad3614],
   [-9.7, 16.6, 11.8, 0xd4661a], [-13.2, 18, 9.6, 0xa52e16],
   [-10.8, 26, 13.9, 0xffac2d], [9.8, 25, 11.8, 0xb53412],
@@ -32,12 +37,19 @@ export function gateObstacle(x: number, z: number) {
   return gateTrees.some(([u, v]) => (u - x) ** 2 + (v - back) ** 2 < 0.72 ** 2)
     || trailLights.some(([u, v]) => Math.max(Math.abs(u - x), Math.abs(v - back)) < 0.56)
 }
-export const stele = { x: -4.86, z: cliff.z + 4.6, angle: 0.21, height: 5.08 }
-export function besideStele(x: number, z: number, margin: number) {
+export const stele = { x: -4.86, z: cliff.z + 4.6, angle: 0.29, height: 6.91 }
+function monumentHeight(x: number, z: number, margin: number) {
   const dx = x - stele.x, dz = z - stele.z
-  if (Math.abs(dx) > 3 || Math.abs(dz) > 3) return false
+  if (Math.abs(dx) > 3.1 + margin || Math.abs(dz) > 3.1 + margin) return 0
   const c = Math.cos(stele.angle), s = Math.sin(stele.angle)
-  return Math.abs(dx * c - dz * s) < 1.76 + margin && Math.abs(dx * s + dz * c) < 0.96 + margin
+  const xLocal = Math.abs(dx * c - dz * s), zLocal = dx * s + dz * c
+  if (xLocal < 1.51 + margin && Math.abs(zLocal) < 0.69 + margin) return stele.height
+  if (xLocal < 1.78 + margin && Math.abs(zLocal) < 1.69 + margin) return 1.53
+  if (xLocal < 0.54 + margin && zLocal > 0 && zLocal < 2.81 + margin) return 1.73
+  return 0
+}
+export function besideStele(x: number, z: number, margin: number) {
+  return monumentHeight(x, z, margin) > 0
 }
 
 // The lip stays straight for the last few strides. The trail widens inland
@@ -47,13 +59,13 @@ export function atGate(x: number, z: number) {
   return back >= 0 && back <= 32 && x >= -17 && x < 19 &&
     (x + 0.7) ** 2 + (back - 13) ** 2 * 0.69 < 19 ** 2
 }
-export const assembly = { x: -253, z: 75, y: 65, width: 31, depth: 30, angle: 0.8 }
+export const assembly = { x: -490, z: -690, y: 132, width: 31, depth: 30, angle: 0.8 }
 export type Site = typeof assembly
-export const herbs = { x: 283, z: 157, y: 18, width: 21, depth: 19, angle: -0.76 }
+export const herbs = { x: -655, z: -1320, y: 18, width: 21, depth: 19, angle: 0.57 }
 export const mainHall = { x: -158, z: -498, y: 110, width: 81, depth: 69, angle: 0.36 }
 // The approach is on the open, eastern side of the tree. The crown and
 // the rim use the same centre so the whole plateau is walkable.
-export const glade = { x: 710, z: -212, y: 236, width: 155, depth: 128, angle: 0 }
+export const glade = { x: 510, z: -1680, y: 236, width: 155, depth: 128, angle: 0 }
 export const ancientTree = { x: glade.x - 40, z: glade.z - 6, radius: 38 }
 export const flowerPatch = { x: glade.x - 8, z: glade.z + 27 }
 export const falls = { x: -884, z: -117, y: 128 }
@@ -64,7 +76,7 @@ export function gladeRadius(x: number, z: number) {
 }
 // The grassy reception area is contiguous with the starting cliff.
 export const meadow = { x: 53, y: cliff.y, z: 302, width: 38, depth: 34, angle: 0 }
-const terraces = [meadow, assembly, herbs, mainHall, glade]
+const terraces = [meadow, assembly, herbs, mainHall, glade, ...peakCourts.map(c => c.site)]
 export function fieldPoint(x: number, z: number, out: T.Vector3, site = meadow) {
   out.x = site.x + x
   out.z = site.z + z
@@ -74,24 +86,65 @@ export function fieldPoint(x: number, z: number, out: T.Vector3, site = meadow) 
 
 export const bridge = { west: 72, east: 158, z: 8, y: 64 }
 
-export const halls = [
-  // Position, elevation of the terrace, size and number of eaves.
+// The sanctuary sits on a shoulder of the massif. A roof, when present,
+// shares its summit coordinates with the rock and the flight envelope.
+// x, z, radii, height, optional pavilion scale and number of eaves.
+const sanctuary = [
+  [-273, -632, 96, 83, 347, 1.67, 2],
+  [-310, -612, 51, 52, 361, 1.03, 3],
+  [-235, -631, 62, 54, 328],
+  [-243, -580, 51, 46, 271],
+  [-259, -556, 16, 23, 235],
+  [-213, -588, 25, 32, 217],
+  [-286, -555, 42, 55, 233, 0.82, 1],
+  [-349, -544, 68, 60, 255, 1.24, 2],
+  [-389, -506, 53, 45, 248, 0.87, 3],
+  [-394, -468, 30, 31, 194],
+  [-142, -647, 67, 61, 288, 1.35, 2],
+  [-120, -598, 22, 19, 202],
+  [-77, -634, 46, 41, 233],
+  [-42, -561, 23, 21, 168],
+  [-32, -602, 48, 43, 215, 0.84, 2],
+  [-2, -637, 38, 33, 171],
+  [-263, -467, 36, 41, 184, 0.86, 2],
+  [-293, -436, 29, 30, 141],
+  [-241, -389, 34, 37, 121, 1.07, 1],
+  [-292, -335, 29, 24, 162, 0.7, 2],
+  [-236, -319, 21, 19, 97],
+  [-26, -490, 40, 38, 143, 1.08, 1],
+  [18, -468, 28, 24, 129, 0.69, 2],
+  [8, -417, 19, 24, 104],
+  [53, -537, 30, 32, 185],
+  [31, -375, 18, 17, 112],
+  [-65, -432, 31, 29, 91],
+  [-194, -392, 26, 31, 85],
+] as const
+
+// A zero-length ridge is an open, square lookout. The older pagodas have
+// no ridge parameter and keep their enclosed, latticed upper floors.
+export type HallPlot = [x: number, z: number, base: number, scale: number, levels: number, ridge?: number]
+export const halls: HallPlot[] = [
   [-158, 92, 94, 0.83, 3],
   [-47, 3, 75, 0.68, 2],
   [-132, -19, 129, 0.81, 2],
   [bridge.west, bridge.z, bridge.y, 0.98, 3],
   [bridge.east, bridge.z, bridge.y, 0.84, 2],
-  [152, -112, 103, 1.32, 3],
-  [184, -73, 73, 0.74, 1],
-  [197, -147, 91, 0.7, 2],
+  [129, -153, 103, 1.32, 3],
+  [203, -37, 73, 0.74, 1],
+  [184, -184, 91, 0.7, 2],
   [-281, -242, 119, 1.25, 5],
   [327, 245, 53, 1.06, 2],
-  [-199, 417, 66, 1.05, 2],
+  [-265, -1460, 115, 1.05, 2],
   [-81, -195, 154, 0.82, 3],
   [68, -227, 121, 0.77, 2],
   [-632, -367, 163, 0.96, 3],
-  [347, 790, 46, 1.06, 3],
+  [42, -1173, 146, 1.06, 3],
   [942, -433, 253, 0.8, 2],
+  ...sanctuary.flatMap<HallPlot>(peak => {
+    if (peak.length === 5) return []
+    const [x, z, , , y, s, levels] = peak
+    return [[x, z, y, s, levels, s > 1.1 ? 3.5 : 0]]
+  }),
 ]
 export function nearBridge(x: number, z: number) {
   return x >= bridge.west && x <= bridge.east && Math.abs(z - bridge.z) < 4.6
@@ -99,6 +152,16 @@ export function nearBridge(x: number, z: number) {
 export function deckHeight(x: number) {
   const t = T.MathUtils.clamp((x - bridge.west - 13) / (bridge.east - bridge.west - 26), 0, 1)
   return bridge.y + 0.85 - 26 * t * (1 - t)
+}
+
+// Bridges have two valid flight corridors. A terrain height alone would
+// seal off the ravine below the planks.
+export function bridgeDeck(x: number, z: number) {
+  if (nearBridge(x, z)) return deckHeight(x)
+  const overhead = overhang(x, z)
+  if (overhead !== undefined) return overhead
+  const span = spanAt(x, z, 3.25)
+  return span && spanHeight(span, span.east ? x : z)
 }
 
 function terraceEdge(site: Site, x: number, z: number) {
@@ -183,10 +246,6 @@ const needles = [
   [487, 45, 58, 42, 178],
   [473, -140, 48, 49, 275],
   [436, -304, 38, 46, 297],
-  [-265, -480, 37, 53, 232],
-  [-67, -558, 33, 45, 237],
-  [-195, -607, 85, 53, 255],
-  [-217, -379, 42, 32, 199],
   [-172, 45, 33, 29, 176],
   [-144, 28, 20, 25, 155],
   [-113, -51, 28, 31, 151],
@@ -237,6 +296,19 @@ function outerRange(x: number, z: number, h: number, u: number, v: number, a: nu
     const crags = Math.abs(noise(x * 0.04 + z * 0.024, z * 0.017))
     const snow = 72 + crest * (186 + 96 * flutes + 58 * a - 27 * crags) + 25 * c + 43 * b
     h = mix(h, snow, smoothstep(-z, 570, 825))
+    if (z < -1050) {
+      // Beyond the first saddle, follow a braided meltwater gorge between
+      // pine terraces. A second corrugated ridge closes the northern rim.
+      const pass = u - 83 * Math.sin(v * .012) - 118
+      const bend = v + 1490 - 116 * Math.sin(u * .005) + 24 * a
+      const ravine = Math.min(Math.abs(bend), Math.abs(pass) + .43 * Math.max(0, -v - 1420))
+      const bank = smoothstep(ravine + 9 * c, 22, 119)
+      const rim = smoothstep(-v + 47 * b, 1585, 1960)
+      const spur = 102 + 67 * flutes + 55 * a + 35 * b + 14 * c
+      const valley = -11 + 5 * b + bank * (spur + 52 * smoothstep(ravine, 150, 252))
+      const back = 189 + 117 * flutes + 39 * a + 38 * b + 25 * c - 38 * crags
+      h = mix(h, mix(valley, back, rim), smoothstep(-z, 1050, 1260))
+    }
   }
   if (x < -365) {
     // A long, partly flooded gorge with stepped sandstone walls.
@@ -253,29 +325,46 @@ function outerRange(x: number, z: number, h: number, u: number, v: number, a: nu
     const shelf = falls.y - 2 + 28 * smoothstep(dz + 4 * c, 12, 28) + 16 * smoothstep(-dx, 116, 158)
     h = mix(h, mix(-11, shelf, lip), (1 - smoothstep(Math.abs(dx + 42), 95, 139)) * (1 - smoothstep(dz, 31, 70)))
   }
-  if (z > 415) {
-    const lake = Math.hypot((u - 152) / 818, (v - 821) / 341)
-    const islands = 82 * noise(u * 0.006, v * 0.008) + 24 * b + 4 * c - 25
-    const shore = islands + 112 * smoothstep(lake, 0.71, 1.09)
-    h = mix(h, shore, smoothstep(z, 415, 525) * (1 - smoothstep(lake, 0.9, 1.19)))
-  }
+  if (z > 336) h = Math.max(h, -8 + smoothstep(z, 336, 461) * (119 + 64 * a + 46 * b + 8 * c))
   if (x > 464) {
     // Isolated pillars break through a broad sea of clouds east of the rim.
     const density = noise(u * 0.008, v * 0.007)
     const pillars = 26 + 39 * b + 16 * c + 236 * smoothstep(density + 0.14 * b, 0.21, 0.62)
     const east = smoothstep(x, 464, 630) * (1 - smoothstep(Math.abs(z + 197), 408, 603))
-    const view = Math.hypot((x - ancientTree.x) / 265, (z - ancientTree.z) / 242)
-    h = mix(h, mix(51 + 24 * a, pillars, smoothstep(view, 0.68, 1.18)), east)
+    h = mix(h, pillars, east)
   }
-  // Continue the eastern ridge into the meadow and north towards the
-  // snow line. Only the outer shoulder drops into the cloud basin.
-  if (x > 327 && z < 70 && z > -763) {
-    const west = Math.hypot((u - 528) / 209, (v + 215 - 35 * a) / 201)
-    const north = Math.hypot((u - 638 - 38 * b) / 187, (v + 416) / 252)
-    const slope = Math.min(west, north)
-    const saddle = 243 + 58 * (1 - smoothstep(slope, 0.17, 0.84)) + 31 * a + 16 * b + 9 * c
-    const join = smoothstep(x, 327, 418) * smoothstep(z, -763, -643)
-    h = mix(h, Math.max(h, saddle), join * (1 - smoothstep(slope, 0.72, 1.28)))
+  if (z < -555) {
+    // The pass winds around the high ridge. Two side valleys descend to the
+    // council terrace and the sheltered herb beds on the far side.
+    const pass = Math.abs(x + 203 + 78 * Math.sin((z + 1000) * .009) + 13 * b)
+    const notch = smoothstep(-z, 691, 804) * (1 - smoothstep(-z, 1155, 1285))
+    h = mix(h, Math.min(h, 108 + 18 * b + 9 * c + 34 * a), notch * (1 - smoothstep(pass, 29, 125)))
+    const council = Math.hypot((x - assembly.x) / 158, (z - assembly.z) / 132)
+    const knob = smoothstep(council + .09 * b, .25, .77)
+    h = mix(h, assembly.y - knob * (72 + 23 * a + 24 * b + 11 * c), 1 - smoothstep(council, .6, 1))
+    const garden = Math.hypot((x - herbs.x) / 165, (z - herbs.z) / 145)
+    const foothills = smoothstep(garden, .22, .86)
+    h = mix(h, herbs.y + foothills * (38 + 26 * a + 18 * b + 6 * c), 1 - smoothstep(garden, .54, 1.15))
+  }
+  if (z < -1460) {
+    const dx = x - ancientTree.x, dz = z - ancientTree.z
+    // Back the flower field with rock on two sides. Its east face drops
+    // into the cloud sea, with a sheltered approach from the southern creek.
+    const shoulder = Math.hypot(dx / 372, dz / 352)
+    const spine = 1 - smoothstep(Math.min(dx + .18 * dz, dz + .13 * dx), -95, 42)
+    const rise = 276 + 21 * a + 17 * b + 10 * c - 12 * Math.abs(a)
+    const ledge = mix(42 + 26 * a + 13 * b, Math.max(h, rise), spine)
+    const blend = (1 - smoothstep(shoulder, .71, 1.1)) * smoothstep(-z, 1460, 1550)
+    h = mix(h, ledge, blend)
+  }
+  // Leave the river visible at both ends of the ridge. The lower eastern
+  // saddle reveals the tree only after rounding the bend past the school.
+  if (z < -1327 && z > -1540 && x > 255 && x < 725) {
+    const ridge = Math.hypot((x - 496 + 17 * b) / 193, (z + 1433 + 12 * c + 12 * a) / 75)
+    const cap = 327 + 41 * a + 32 * b + 16 * c
+    const shoulder = smoothstep(ridge + .069 * c, .31, 1.06)
+    const steps = .69 * shoulder + .19 * smoothstep(shoulder,.12,.22) + .12 * smoothstep(shoulder,.64,.72)
+    h = Math.max(h, mix(cap, -18, steps))
   }
   return h
 }
@@ -311,6 +400,41 @@ function elevation(x: number, z: number) {
     // Let the foot of the rock continue below the lake surface.
     if (shoulder < 1) h = Math.max(h, mix(top + 12 * c + 8 * f, -12, shoulder ** 1.4))
   }
+  if (x > -510 && x < 150 && z > -780 && z < -270) {
+    // Open a saddle between the northern snow line and the temple. Broken
+    // shelves leave room for trees above the long, fluted cliff faces.
+    const basin = Math.max(Math.abs(x + 180) / 330, Math.abs(z + 525) / 255, (z + 495) / 120)
+    const foot = 28 + 19 * a + 15 * b + 6 * c + 74 * T.MathUtils.smoothstep(-z, 515, 701)
+    h = mix(Math.min(h, foot), h, T.MathUtils.smoothstep(basin, 0.59, 1))
+    const u = x + c * 8 + 3.1 * f, v = z + 5 * b + 4 * f
+    const fissure = Math.abs(noise(x * 0.082 + z * 0.03, z * 0.042))
+    for (const [px, pz, rx, rz, top] of sanctuary) {
+      if (Math.abs(u - px) > rx * 1.5 || Math.abs(v - pz) > rz * 1.5) continue
+      const r = Math.hypot((u - px) / rx, (v - pz) / rz) * (0.94 + 0.22 * fissure)
+      const drop = 0.18 * T.MathUtils.smoothstep(r, 0.32, 0.57)
+        + 0.59 * T.MathUtils.smoothstep(r, 0.6, 0.89)
+        + 0.23 * T.MathUtils.smoothstep(r, 0.87, 1.4)
+      h = Math.max(h, mix(top + 11 * c + 6 * f, -12, drop))
+    }
+  }
+  if (x > 0 && x < 1040 && z > -910 && z < 200) h = ravineHeight(x, z, h, a, b, c)
+  // Fractured crags under the three eastern courts. Keep the saddle
+  // below each span open, blending the talus into the existing hillside.
+  if (x > workshop.x - 168 && x < lecture.x + 168 && z > lecture.z - 164 && z < quarters.z + 164) {
+    const side = Math.max(workshop.x - x, x - lecture.x, lecture.z - z, z - quarters.z)
+    const trough = 33 + 27 * a + 21 * b + 12 * c
+    h = mix(Math.min(h, trough), h, T.MathUtils.smoothstep(side, 40, 162))
+    for (const { site } of peakCourts) {
+      const dx = Math.abs(x - site.x + 6 * c + 2 * f)
+      const dz = Math.abs(z - site.z + 5 * b + 3 * f)
+      const r = Math.hypot(dx / site.width, dz / site.depth)
+      if (r >= 2.75) continue
+      const shoulder = T.MathUtils.smoothstep(r, .99, 1.46)
+      const drop = T.MathUtils.smoothstep(r + .17 * f + .14 * c, 1.33, 2.37)
+      const top = site.y - 3 + 9 * c + 6 * f
+      h = Math.max(h, top - shoulder * 24 - drop * (top - 64) - 62 * T.MathUtils.smoothstep(r, 1.95, 2.75))
+    }
+  }
   for (const [px, pz, y, s] of halls) {
     if (Math.abs(x - px) > s * 38) continue
     const q = Math.max(Math.abs(x - px), Math.abs(z - pz)) / s
@@ -345,9 +469,21 @@ function elevation(x: number, z: number) {
       }
       continue
     }
-    const edge = terraceEdge(site, x, z)
+    let edge = terraceEdge(site, x, z)
     if (edge >= 28) continue
     let top = site.y
+    if (site === mainHall) {
+      const dx = x - site.x, dz = z - site.z
+      const u = Math.abs(dx * Math.cos(site.angle) - dz * Math.sin(site.angle))
+      const v = dx * Math.sin(site.angle) + dz * Math.cos(site.angle)
+      // Expose the timberwork below the landing without cutting back the
+      // stone stair foundations. The two planted shoulders taper separately.
+      const shoulder = T.MathUtils.smoothstep(u, 41, 69)
+      const front = v - 50 - 14 * shoulder + 6 * c + 3 * f
+      edge = Math.max(edge, Math.min(front, 8))
+      top += T.MathUtils.smoothstep(v, 46, 55) * T.MathUtils.smoothstep(u, 58, 72) * (8 * c + 5 * f)
+      top -= 12 * T.MathUtils.smoothstep(front, -2, 14)
+    }
     if (site === meadow) {
       const u = x - site.x,
         v = z - site.z
@@ -359,6 +495,10 @@ function elevation(x: number, z: number) {
     }
     h = mix(h, top, 1 - T.MathUtils.smoothstep(edge, 3, site === meadow ? 10.5 : 19 + c * 5 + f * 4))
   }
+  // Cut the bridge sockets after levelling the courts. The clearance
+  // includes interpolation between the 3.25 m terrain samples.
+  const span = spanAt(x, z, 6)
+  if (span) h = Math.min(h, spanHeight(span, span.east ? x : z) - 3)
   if (x > -40 && x < 32 && back >= -9 && back < 64) {
     const edge = Math.max(-back * 1.9, -x - 18, x - 21, back - 32,
       Math.hypot(x, (back - 13) * 0.83) - 21)
@@ -367,8 +507,9 @@ function elevation(x: number, z: number) {
     const weight = 1 - T.MathUtils.smoothstep(edge, 0, 11 + 3 * f)
     h = mix(h, cliff.y + rise * (1 - T.MathUtils.smoothstep(x, 10, 18)), weight)
   }
-  if (x > 13 && x < 82 && z > 239 && z < 269) {
-    const edge = Math.max(Math.abs(x - 48) - 27, Math.abs(z - 256) - 5)
+  // Leave room for the flared stern and the outer oar ports under the pier.
+  if (x > 11 && x < 85 && z > 239 && z < 272) {
+    const edge = Math.max(Math.abs(x - 48) - 30, Math.abs(z - 258) - 7)
     h = Math.min(h, cliff.y - 9 + 20 * T.MathUtils.smoothstep(edge, 0, 6))
   }
   // Round off the exposed corner below the pier. An oblique jump from
@@ -389,7 +530,8 @@ function elevation(x: number, z: number) {
 
 const step = 3.25,
   count = 832,
-  edge = (count * step) / 2
+  edge = (count * step) / 2,
+  northEdge = basinZ - edge
 const heights = new Float32Array((count + 1) ** 2)
 const clearance = new Float32Array(heights.length)
 const at = (i: number, j: number) => i + j * (count + 1)
@@ -398,7 +540,7 @@ const index = (x: number) => T.MathUtils.clamp((x + edge) / step, 0, count - 0.0
 // Sample the same two triangles as the terrain, including the steep edges.
 export function ground(x: number, z: number, field = heights) {
   const a = index(x),
-    b = index(z),
+    b = index(z - basinZ),
     i = Math.floor(a),
     j = Math.floor(b)
   const u = a - i,
@@ -413,6 +555,7 @@ export function ground(x: number, z: number, field = heights) {
 
 export function floorAt(x: number, z: number) {
   let floor = ground(x, z) + 2
+  if (x > 280 && x < 850 && z < -50 && z > -830) floor = Math.max(floor, ravineFloor(x, z))
   if (Math.abs(x - ancientTree.x) < 43) {
     const r = Math.hypot(x - ancientTree.x, z - ancientTree.z)
     if (r < ancientTree.radius) floor = Math.max(floor, glade.y + 66 - 0.019 * r * r)
@@ -435,16 +578,23 @@ export function floorAt(x: number, z: number) {
       dz = z - site.z
     const u = Math.abs(dx * Math.cos(site.angle) - dz * Math.sin(site.angle))
     const v = dx * Math.sin(site.angle) + dz * Math.cos(site.angle)
+    if (onPeak(site)) {
+      const high = peakClearance(site, dx, dz)
+      floor = Math.max(floor, site.y + high * (1 - T.MathUtils.smoothstep(edge, 0, 5)))
+      continue
+    }
     if (site === mainHall) {
-      // Central roofs, the two outer towers, and the processional court.
-      const height = v < 15 ? 78 : u > 53 && v < 46 ? 38 : v < 48 ? 16 : 10
+      // Keep the approach low over the open square, clear the gate and
+      // maple crowns, then the two ridges behind the inner court.
+      const height = v < -8 ? 47 : v < 20 ? 33 : v < 31 || (u > 23 && v < 52) ? 23 : 11
       floor = Math.max(floor, site.y + height * (1 - T.MathUtils.smoothstep(edge, 0, 5)))
       continue
     }
     const high = site === assembly ? 14 + 21 * (1 - T.MathUtils.smoothstep(Math.max(u - 22, v - 2), 0, 9)) : 7.5
     floor = Math.max(floor, site.y + 2 + high * (1 - T.MathUtils.smoothstep(edge, 0, 5)))
   }
-  if (besideStele(x, z, 0.32)) floor = Math.max(floor, cliff.y + stele.height + 0.45)
+  const monument = monumentHeight(x, z, 0.32)
+  if (monument) floor = Math.max(floor, cliff.y + monument + 0.45)
   if (underArch(x, z)) floor = Math.max(floor, cliff.y + (Math.abs(x) < 5.5 ? 9.7 : 7.5))
   return Math.max(1.05, floor)
 }
@@ -493,7 +643,7 @@ function bakeClearance() {
       if (d <= 11.8) offsets.push([u, v, d * 0.23])
     }
   const floor = heights.map((_, k) =>
-    floorAt((k % (count + 1)) * step - edge, Math.floor(k / (count + 1)) * step - edge)
+    floorAt((k % (count + 1)) * step - edge, Math.floor(k / (count + 1)) * step + northEdge)
   )
   for (let j = 3; j < count - 2; j++)
     for (let i = 3; i < count - 2; i++) {
@@ -506,7 +656,7 @@ function bakeClearance() {
 
 export function terrain(scene: T.Scene, material: T.Material, chunks = new ChunkStream(scene)) {
   for (let j = 0; j <= count; j++)
-    for (let i = 0; i <= count; i++) heights[at(i, j)] = elevation(i * step - edge, j * step - edge)
+    for (let i = 0; i <= count; i++) heights[at(i, j)] = elevation(i * step - edge, j * step + northEdge)
 
   bakeClearance()
   // Bake terrain occlusion and the directional shadow once at map load.
@@ -561,7 +711,7 @@ export function terrain(scene: T.Scene, material: T.Material, chunks = new Chunk
     for (let v = 0; v < size; v++) {
       const i = x + v % stride, j = z + Math.floor(v / stride)
       const k = at(i, j)
-      position.setXYZ(v, i * step - edge, heights[k], j * step - edge)
+      position.setXYZ(v, i * step - edge, heights[k], j * step + northEdge)
       lit.setX(v, light[k])
     }
     return geo
@@ -622,7 +772,7 @@ export function terrain(scene: T.Scene, material: T.Material, chunks = new Chunk
         noise(u * 74, v * 74) * 35 +
         noise(u * 189, v * 189 + row) * 14
       const r = edge + row * 356 + t * 226 + noise(u * 29 + row, v * 32 + t) * 75
-      pos.setXYZ(i, u * r, t * (ridge + 35 + noise(u * 124, v * 124 + t) * 16) - 35, v * r)
+      pos.setXYZ(i, u * r, t * (ridge + 35 + noise(u * 124, v * 124 + t) * 16) - 35, basinZ + v * r)
       lightness.push(0.64)
     }
     geo.setAttribute('lit', new T.Float32BufferAttribute(lightness, 1))
@@ -649,7 +799,7 @@ export function terrain(scene: T.Scene, material: T.Material, chunks = new Chunk
   const map = new T.DataTexture(new Uint8Array(bytes.buffer), count + 1, count + 1)
   map.magFilter = map.minFilter = T.LinearFilter
   map.needsUpdate = true
-  return { map, width: edge * 2, lightAt: (x: number, z: number) => light[at(Math.round(index(x)), Math.round(index(z)))] }
+  return { map, width: edge * 2, lightAt: (x: number, z: number) => light[at(Math.round(index(x)), Math.round(index(z - basinZ)))] }
 }
 
 export type Terrain = ReturnType<typeof terrain>

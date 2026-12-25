@@ -13,10 +13,15 @@ import { makeBlossoms } from './vegetation/blossom.ts'
 import * as T from 'three'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { ChunkStream } from '../core/chunks.ts'
-import { type Terrain, cliff, stele, meadow, random, terrain, sun, halls, ground, noise } from './valley.ts'
+import { type Terrain, basinZ, boundary, cliff, stele, meadow, random, terrain, sun, halls, ground, noise } from './valley.ts'
 import { plantForest } from './vegetation/forest.ts'
+import { streamLife } from './vegetation/stream-life.ts'
+import { bankX, bankZ, ravine, spring } from './ravine.ts'
 import { makeVisitors } from '../npc/visitors.ts'
-import { makeLandmarks, inscription, valleyStele } from './landmarks.ts'
+import { makeLandmarks } from './landmarks.ts'
+import { inscription } from './inscriptions.ts'
+import { palaceArt } from './palace.ts'
+import { valleyStele } from './stele.ts'
 import { makeHalls } from './halls.ts'
 
 // A tile of smoothly interpolated noise shared by sky, stone and water.
@@ -53,6 +58,7 @@ const atmosphere = `
 uniform sampler2D noiseMap;
 uniform sampler2D shadowMap;
 uniform float width;
+const float basinZ = ${basinZ.toFixed(1)};
 uniform vec3 sun;
 uniform vec4 weather;
 uniform float cloudHeight;
@@ -75,7 +81,7 @@ vec3 air(vec3 d){
 }
 vec3 terrainLight(vec2 xz){
   float grid=float(textureSize(shadowMap,0).x);
-  return texture2D(shadowMap,xz/width*(1.-1./grid)+.5).rgb;
+  return texture2D(shadowMap,(xz-vec2(0.,basinZ))/width*(1.-1./grid)+.5).rgb;
 }
 float sunlightAt(float y, float encoded){
   return smoothstep(-14.,19.,y-encoded*510.);
@@ -93,6 +99,10 @@ float shafts(vec3 d){
   float radius=length(angle);
   float gaps=fbm(.51*angle/max(.038,radius)+vec2(.0017*time,.31));
   return smoothstep(.24,.77,gaps)*smoothstep(.035,.15,radius);
+}
+float sanctuaryMist(vec2 xz){
+  vec2 basin=(xz-vec2(-155.,-457.))/vec2(356.,235.);
+  return 1.-smoothstep(.24,1.,dot(basin,basin));
 }
 vec3 aerialPerspective(vec3 color,vec3 point){
   vec3 ray=point-cameraPosition;
@@ -127,6 +137,11 @@ vec3 aerialPerspective(vec3 color,vec3 point){
   // Keep a cooler silhouette above the warm, densely scattering valley.
   float ridge=smoothstep(820.,1730.,dist)*smoothstep(96.,383.,point.y);
   col*=1.-ridge*clear*vec3(.163,.122,.068);
+  // On a grazing view the horizontal cloud layers disappear. Scatter
+  // light through the gap below the terraces, fading out at close range.
+  float mist=sanctuaryMist(point.xz)*smoothstep(30.,212.,dist);
+  mist*=1.-smoothstep(1.,49.,abs(point.y-cloudHeight-9.*breaks));
+  col=mix(col,tint,mist*(.38+.43*breaks));
   // Two broken banks fade independently when the camera crosses them.
   if(cameraPosition.y>cloudHeight-21. && ray.y<0.){
     for(int i=0;i<2;i++){
@@ -144,7 +159,8 @@ vec3 aerialPerspective(vec3 color,vec3 point){
         float cap=smoothstep(.16,.84,bank+edge*1.13);
         vec3 cloud=cloudLight(cap,min(1.,phase+.31*weather.x));
         cloud=mix(cloud,tint,smoothstep(120.,980.,l));
-        float density=smoothstep(.34+.09*layer,.74,bank);
+        // The northern basin catches a deeper sea of cloud below the pier.
+        float density=smoothstep(.34+.09*layer,.74,bank+.18*sanctuaryMist(q.xz));
         col=mix(col,cloud,density*fade*mix(.58,.93,smoothstep(90.,212.,cameraPosition.y)));
       }
     }
@@ -322,16 +338,24 @@ void main(){
     albedo=mix(albedo,soil*(.37+1.6*detail.g+.44*mottling),area);
   }
   float west=smoothstep(428.,670.,-p.x)*(1.-smoothstep(470.,690.,abs(p.z)));
+  vec2 massif=(p.xz-vec2(-190.,-555.))/vec2(331.,244.);
+  float granite=cliff*(1.-smoothstep(.31,1.,dot(massif,massif)));
+  albedo*=mix(vec3(1.),vec3(1.46,1.15,.95),granite);
+  direct+=granite*side*(.17+.46*shadow)*joint.x;
   float bands=.5+.5*sin(p.y*.32+strata*5.+p.x*.024);
   albedo*=mix(vec3(1.),vec3(1.04+.24*bands,.82+.19*bands,.64+.17*bands),west*cliff);
-  float ice=smoothstep(606.,798.,-p.z);
+  float ice=smoothstep(606.,798.,-p.z)*(1.-smoothstep(1020.,1270.,-p.z));
+  vec2 brook=(p.xz-vec2(555.,-321.))/vec2(284.,302.);
+  float bank=(1.-smoothstep(.61,1.11,dot(brook,brook)))*(1.-smoothstep(7.,19.,p.y));
+  albedo=mix(albedo,(vec3(.245,.352,.105)+vec3(.133,.096,.056)*mottling)*(.39+1.29*detail.g),bank*gravel);
+  direct+=bank*.36*smoothstep(.26,.69,detail.g+.28*mottling);
   albedo*=mix(vec3(1.),vec3(.61,.81,1.03),ice);
   float snow=ice*smoothstep(179.,242.,p.y+44.*(strata-.51)+36.*(n.y-.54));
   albedo=mix(albedo,vec3(.77,.85,.96)*(.84+.28*mottling),snow*smoothstep(.0,.52,n.y+.23*cracks.y));
   direct*=1.-snow*.42;
   vec3 herbs=mix(vec3(.22,.307,.087),vec3(.46,.45,.193),mottling);
   albedo=mix(albedo,herbs*(.5+1.06*detail.g+.27*mottling),hollow);
-  float shade=texture2D(canopy,vec2(p.x,-p.z)/width+.5).r;
+  float shade=texture2D(canopy,vec2(p.x,basinZ-p.z)/width+.5).r;
   direct*=1.-shade*.88;
   albedo*=1.-shade*.47;
   float ao=mix(.65,1.,n.y)*(.74+.26*shadow);
@@ -394,8 +418,11 @@ void main(){
   vec2 uv=proj.xy/proj.w*.5+.5;
   vec3 ref=texture2D(mirrorMap,clamp(uv+diff*vec2(.016,.029),.002,.998)).rgb;
   vec3 deep=mix(vec3(.026,.155,.174),vec3(.074,.39,.38),.56+diff.x*.22);
+  vec2 brook=(p.xz-vec2(555.,-321.))/vec2(284.,302.);
+  float creek=1.-smoothstep(.62,1.15,dot(brook,brook));
+  deep+=vec3(.025,.126,.082)*creek;
   float sunlight=terrainLight(p.xz).r*(1.-weather.w)*(1.-weather.z);
-  vec3 col=mix(deep*(.79+.32*sunlight),ref,.25+.74*pow(1.-abs(dir.y),2.8));
+  vec3 col=mix(deep*(.79+.32*sunlight),ref,.25+(.74-.18*creek)*pow(1.-abs(dir.y),2.8));
   float shine=clamp(dot(reflect(dir,normalize(vec3(diff.x*.15,1.,diff.y*.26))),sun),0.,1.);
   col+=sunlight*vec3(1.,.8,.46)*(pow(shine,43.)*.224+pow(shine,820.)*2.2);
   vec2 local=p.xz-rider.xz;
@@ -499,6 +526,12 @@ function makeClouds(scene: T.Scene, uniforms: WorldUniforms) {
     [185, 55, 116, 165, 64],
     [-206, 95, 26, 193, 64],
     [70, 78, -309, 223, 98],
+    [-133, 78, -333, 217, 62],
+    [-250, 86, -404, 184, 81],
+    [-39, 85, -431, 158, 63],
+    [-329, 132, -503, 255, 63],
+    [-88, 149, -561, 247, 67],
+    [-276, 213, -588, 295, 57],
     [814, 192, -388, 285, 63],
     [884, 204, -240, 180, 51],
     [965, 204, -315, 193, 60],
@@ -599,6 +632,7 @@ export function makeWorld(
   uniforms.shadowMap = { value: land.map }
   const sky = new T.Mesh(new T.SphereGeometry(2300, 36, 24), shader(skyShader, T.BackSide))
   const water = new T.Mesh(new T.PlaneGeometry(3400, 3400).rotateX(-Math.PI / 2), shader(waterShader))
+  water.position.z = basinZ
   scene.add(sky, water)
   const fog = scene.fog = new T.FogExp2(0xd0d9dd, 0.00235)
   const key = new T.DirectionalLight(0xffe8c6, 3.65)
@@ -654,7 +688,7 @@ export function makeWorld(
     )
   }
   const towers = makeHalls(scene, halls, buildingFog)
-  const { hall, palace, garden, sail } = makeLandmarks(
+  const { hall, palace, furnishings, peaks, garden, sail } = makeLandmarks(
     scene,
     uniforms.stone,
     uniforms.rider,
@@ -662,14 +696,19 @@ export function makeWorld(
     paintedSilk(),
     buildingFog
   )
+  palaceArt(palace, furnishings)
+  inscription(palace, '黃楓主殿', 19.84, -14.20, 8.25)
+  inscription(peaks.forge, '百機堂', 6.44, .21, 7.04)
+  inscription(peaks.school, '傳功堂', 8.35, -3.43, 7.7)
+  towers.push(peaks.forge, peaks.school, peaks.homes, ...peaks.bridges)
   valleyStele(scene, uniforms, common)
   const fieldVisibility = makeMeadow(scene, uniforms, chunks)
   const showTree = makeAncientTree(scene, uniforms, common, trees)
+  const showBanyan = makeAncientTree(scene, uniforms, common, trees, true)
   const showHighlands = makeHighlands(scene, uniforms, common)
   const bloom = makeBlossoms(garden, uniforms)
-  inscription(palace, '黄 枫 主 殿', 22.12, 4.91, 17.8)
-  inscription(hall, '议 事 殿', 12.55, 1.8, 9.2)
-  inscription(garden, '百 药 园', 3.83, 18.71, 4.2)
+  inscription(hall, '議事殿', 12.55, 1.8, 9.2)
+  inscription(garden, '百藥園', 3.83, 18.71, 4.2)
   const { updateVisitors, residents, stats: visitors } = makeVisitors(scene, uniforms, common, portraits)
   const flock = new T.Group()
   const feather = new T.MeshBasicMaterial({ color: 0x293e44, side: T.DoubleSide })
@@ -713,6 +752,7 @@ export function makeWorld(
   scene.add(flock)
   shoreline(scene, rock, land)
   const highFlock = flock.clone()
+  const wildlife = streamLife(scene, flock, trees, uniforms.stone.value)
   scene.add(highFlock)
   const drift = makeDrift(scene, uniforms)
   const look = new T.Vector3()
@@ -727,10 +767,15 @@ export function makeWorld(
     forest.cull(camera)
     fieldVisibility()
     showTree(camera.position)
+    showBanyan(camera.position)
+    wildlife(player, time, speed)
     showHighlands(camera.position)
     // Beyond the fog, even small roof tiles were reaching both render passes.
     for (const tower of towers) tower.visible = camera.position.distanceToSquared(tower.position) < 740 ** 2
-    palace.visible = camera.position.distanceToSquared(palace.position) < 930 ** 2
+    peaks.armillary.rotation.y = time * .34
+    const palaceDistance = camera.position.distanceToSquared(palace.position)
+    palace.visible = palaceDistance < 930 ** 2
+    furnishings.visible = palaceDistance < 145 ** 2
     hall.visible = camera.position.distanceToSquared(hall.position) < 830 ** 2
     garden.visible = camera.position.distanceToSquared(garden.position) < 830 ** 2
     const reflect = frame++ % (camera.position.y > 178 ? 4 : 2) === 0
@@ -836,7 +881,7 @@ function shoreline(scene: T.Scene, material: T.ShaderMaterial, land: Terrain) {
   const matrices = [],
     shade = []
   const dummy = new T.Object3D()
-  for (let z = -704; z < 704; z += 5)
+  for (let z = basinZ - boundary; z < basinZ + boundary; z += 5)
     for (let x = -704; x < 704; x += 5) {
       const h = ground(x, z)
       if (h < -0.9 || h > 1.7 || noise(x * 0.049, z * 0.049) < -0.32) continue
@@ -856,6 +901,36 @@ function shoreline(scene: T.Scene, material: T.ShaderMaterial, land: Terrain) {
     }
   dressCliff(scene, matrices, shade, material)
   stoneBatch(scene, material, matrices, shade, 0)
+  // Keep the overhang in its own small culling volume. The stone pieces
+  // meet the terrain on three sides and leave the waterfall side open.
+  const grotto: T.Matrix4[] = [], light: number[] = []
+  function rock(s: number, v: number, y: number, l: number, h: number, w: number) {
+    dummy.position.set(bankX(s,v), y, bankZ(s,v))
+    dummy.scale.set(l,h,w)
+    dummy.rotation.set(.06 * noise(s,v),ravine.angle + .1 * noise(v,s),.08 * noise(v,y),'YXZ')
+    dummy.updateMatrix()
+    grotto.push(dummy.matrix.clone())
+    light.push(.16)
+  }
+  for (let i=-3;i<=3;i++) {
+    rock(258, spring.v + i * 3, 15 + .55 * noise(21,i), 9.5, 3.1, 5.4)
+    rock(261.8, spring.v + i * 3, 7, 4.3, 14, 4.7)
+  }
+  for (const side of [-1,1]) {
+    for (let i=0;i<6;i++)
+      rock(248+i*2.6, spring.v+side*(10.8+noise(i,side)), 7, 3.75, 12, 3.67)
+    // Buttress both sides of the lip where the falling sheet narrows.
+    for (let i=0;i<5;i++) {
+      const r = noise(i, side * 37)
+      rock(spring.s + i * 3.4, spring.v + side * (13 + 1.3 * r),
+        spring.height - 1, 4.7, 5.1 + 2.4 * r, 5.9 + r)
+    }
+  }
+  for (let i=-3; i<=3; i++) {
+    const r = noise(i, 53)
+    rock(spring.s + 85 + 4 * r, spring.v + i * 3, spring.height - .9, 5 + 3 * r, 3.3, 3.8)
+  }
+  stoneBatch(scene, material, grotto, light, 1)
 }
 
 // The camera starts within a few metres of the lip. Break up its silhouette
@@ -874,10 +949,10 @@ function dressCliff(scene: T.Scene, matrices: T.Matrix4[], shade: number[], mate
   }
   const large = matrices.length
   for (const rock of [
-    [-6.31, 5.03, 1.4, 1.78, 1.03],
-    [-5.6, 6.1, 0.96, 0.83, 0.77],
-    [-4.46, 5.74, 0.95, 0.47, 0.69],
-    [-3.29, 4.77, 0.76, 0.74, 0.63],
+    [-6.78, 4.41, 0.73, 0.57, 0.66],
+    [-6.39, 6.29, 0.57, 0.31, 0.49],
+    [-5.95, 6.87, 0.34, 0.21, 0.26],
+    [-2.81, 4.41, 0.46, 0.34, 0.42],
     [-7.31, 4.8, 1.27, 0.83, 0.89],
     [4.7, 2.73, 1.23, 0.81, 0.92],
     [3.34, 3.24, 0.72, 0.45, 0.53],

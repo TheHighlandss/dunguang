@@ -1,6 +1,7 @@
 import type { WorldUniforms } from '../scenery.ts'
 import * as T from 'three'
 import { falls, ancientTree } from '../valley.ts'
+import { bankX, bankZ, ravine, spring } from '../ravine.ts'
 
 export const easternSea = { x: ancientTree.x + 235, y: 184, z: ancientTree.z, width: 1170, depth: 1320 }
 
@@ -155,6 +156,7 @@ function waterfall(scene: T.Scene, uniforms: WorldUniforms, common: string) {
         }`,
     })
     const surface = new T.Mesh(new T.PlaneGeometry(top ? 155 : 70, top ? 37 : 82).rotateX(-Math.PI / 2),water)
+    if (top) surface.name = 'headwater'
     surface.position.set(top ? -75.2 : 25,top ? 0 : -falls.y + 0.24,0)
     group.add(surface)
   }
@@ -165,8 +167,16 @@ function waterfall(scene: T.Scene, uniforms: WorldUniforms, common: string) {
 export function makeHighlands(scene: T.Scene, uniforms: WorldUniforms, common: string) {
   const sea = cloudSea(scene, uniforms, common)
   const cascade = waterfall(scene, uniforms, common)
+  const brook = cascade.clone()
+  brook.position.set(bankX(spring.s + 2, spring.v), spring.height, bankZ(spring.s + 2, spring.v))
+  brook.rotation.y = Math.PI + ravine.angle
+  brook.scale.set(19 / 22, spring.height / falls.y, .62)
+  // Extend the headwater mesh under the uneven banks without widening the fall.
+  brook.getObjectByName('headwater')!.scale.z = 1.8
+  scene.add(brook)
   return (eye: T.Vector3) => {
     sea.visible = eye.x > -280
     cascade.visible = eye.distanceToSquared(falls) < 900 ** 2
+    brook.visible = eye.distanceToSquared(brook.position) < 870 ** 2
   }
 }

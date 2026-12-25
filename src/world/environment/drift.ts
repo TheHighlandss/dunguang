@@ -1,6 +1,7 @@
 import type { WorldUniforms } from '../scenery.ts'
 import * as T from 'three'
 import { easternSea } from './highlands.ts'
+import { mainHall } from '../valley.ts'
 
 // World-anchored particles wrap outside the camera's view as the rider moves.
 // Keep both batches out of the lake reflection.
@@ -14,6 +15,7 @@ export function makeDrift(scene: T.Scene, uniforms: WorldUniforms) {
     seeds.push(x, y, z, x, y, z)
   }
   drops.setAttribute('position', new T.Float32BufferAttribute(seeds, 3))
+  const cos = Math.cos(mainHall.angle), sin = Math.sin(mainHall.angle)
   const rain = new T.LineSegments(drops, new T.ShaderMaterial({
     uniforms, transparent: true, depthWrite: false,
     vertexShader: `
@@ -26,6 +28,13 @@ export function makeDrift(scene: T.Scene, uniforms: WorldUniforms) {
         float d=length(v);
         float end=float(gl_VertexID%2);
         opacity=weather.w*(.26-.17*end)*smoothstep(.8,3.,d)*(1.-smoothstep(11.,19.,d));
+        // Mask each drop under the hall or cloister, keeping the rain
+        // visible out in the courtyard even when viewed through the doorway.
+        vec3 p=cameraPosition+v-vec3(${mainHall.x},${mainHall.y},${mainHall.z});
+        vec2 q=mat2(${cos},${sin},${-sin},${cos})*p.xz;
+        if(p.y<22.4 && abs(q.x)<24. && abs(q.y+32.5)<22.) opacity=0.;
+        if(p.y<16. && abs(q.x)<40. && (abs(q.y-11.55)<3.45 ||
+            (abs(q.x)>32.8 && q.y<10. && q.y>-52.))) opacity=0.;
         v+=speed*.031*end;
         gl_Position=projectionMatrix*viewMatrix*vec4(cameraPosition+v,1.);
       }`,
