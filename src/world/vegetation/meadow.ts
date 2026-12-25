@@ -186,11 +186,12 @@ export function makeMeadow(scene: T.Scene, { time, rider, weather }: WorldUnifor
       if (site === bough) {
         // A strip of sedges on either bank, with moss along the tree root.
         const s = cx + (random() - .5) * 66
-        const v = stream(s) + (i % 2 ? 1 : -1) * (10 + random() * 18)
+        const v = stream(s) + (i % 2 ? 1 : -1) * (10 + random() * 22)
         const x = bankX(s, v), z = bankZ(s, v)
         const y = ground(x, z), patch = noise(.144 * x, .144 * z)
         if (y < .15 || y > 10 || patch < -.58) continue
-        anchors.push(x, y - .13, z, .44 + random() * .59)
+        const h = (.47 + random() * .55) * (1 + .39 * patch)
+        anchors.push(x, y - .17 * h, z, h)
         details.push(0, random(), patch, -2)
         continue
       }
@@ -289,8 +290,8 @@ export function makeMeadow(scene: T.Scene, { time, rider, weather }: WorldUnifor
         float size=1.;
         if(variant.w < -1.5) {
           size=1.-smoothstep(69.,113.,dist);
-          side*=1.65;
-          up*=.81;
+          side*=1.14+.36*variant.y;
+          up*=.87;
         }
         else if(variant.w>=0.){
           float reach=variant.w<.04?197.:(variant.w<.19?93.:46.);
@@ -302,9 +303,13 @@ export function makeMeadow(scene: T.Scene, { time, rider, weather }: WorldUnifor
         coord=vec2((variant.x+position.x+.5)*.25,y);
         float light=.70+.135*variant.y+.188*variant.z+.054*wind;
         tint=vec3(1.,.998,.93)*light*mix(.47,1.26,sqrt(y));
-        if(variant.w < -1.5)tint*=vec3(.63,.86,.66);
+        if(variant.w < -1.5){
+          tint*=mix(vec3(.45,.8,.63),vec3(.96,1.03,.68),.5+.39*variant.z);
+          mist=-1.;
+        } else {
+          mist=variant.w<0.?0.:smoothstep(29.,112.,dist);
+        }
         tint*=vec3(1.)-weather.z*vec3(.62,.46,.29)-weather.w*vec3(.22,.13,.08);
-        mist=variant.w<0.?0.:smoothstep(29.,112.,dist);
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
       }`,
     fragmentShader: `
@@ -314,8 +319,13 @@ export function makeMeadow(scene: T.Scene, { time, rider, weather }: WorldUnifor
       varying float mist;
       void main(){
         vec4 c=texture2D(atlas,coord);
+        // Tuck the edges of the grass clumps into sloped ground.
+        if(mist<0.){
+          float edge=abs(coord.x*8.-1.);
+          c.a*=smoothstep(.015,.29,coord.y-.22*edge*edge);
+        }
         if(c.a<.29)discard;
-        vec3 color=mix(c.rgb*tint,vec3(.91,.89,.74)*tint,.92*mist);
+        vec3 color=mix(c.rgb*tint,vec3(.91,.89,.74)*tint,.92*max(0.,mist));
         gl_FragColor=vec4(color,smoothstep(.29,.73,c.a));
       }`,
   })

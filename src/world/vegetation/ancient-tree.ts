@@ -163,6 +163,13 @@ export function makeAncientTree(scene: T.Scene, uniforms: WorldUniforms, common:
         vec3 col=vec3(.43,.314,.23)*(.37+1.91*grain)*side*(.58+ridge)*barkLight;
         float moss=smoothstep(.41,.73,.57*ridge+.43*fibre+.29*N.y);
         col=mix(col,vec3(.21,.282,.106)*side*(.7+grain),moss*.72);
+        ${byStream ? `
+          float creases=texture2D(bark,uv*vec2(3.7,1.52)).g;
+          float lichen=fbm(p.xz*.079+p.y*.034);
+          float damp=smoothstep(.43,.68,lichen+.21*N.y-.085*ridge);
+          col*=.84+.54*creases;
+          col=mix(col,vec3(.174,.245,.081)*side*(.52+1.76*creases),.74*damp);
+        ` : ''}
         gl_FragColor=vec4(haze(col,p),1.);
       }`,
   })

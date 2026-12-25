@@ -752,7 +752,7 @@ export function makeWorld(
   scene.add(flock)
   shoreline(scene, rock, land)
   const highFlock = flock.clone()
-  const wildlife = streamLife(scene, flock, trees, uniforms.stone.value)
+  const wildlife = streamLife(scene, trees, uniforms.stone.value, uniforms.time)
   scene.add(highFlock)
   const drift = makeDrift(scene, uniforms)
   const look = new T.Vector3()
@@ -768,7 +768,6 @@ export function makeWorld(
     fieldVisibility()
     showTree(camera.position)
     showBanyan(camera.position)
-    wildlife(player, time, speed)
     showHighlands(camera.position)
     // Beyond the fog, even small roof tiles were reaching both render passes.
     for (const tower of towers) tower.visible = camera.position.distanceToSquared(tower.position) < 740 ** 2
@@ -789,6 +788,7 @@ export function makeWorld(
       cam.updateMatrixWorld()
       uniforms.mirrorVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
     }
+    wildlife(player, time, speed, camera, reflect ? cam : null)
     const speaker = updateVisitors(time, listening, talking, camera, reflect ? cam : null)
     sail(time)
     sky.position.copy(camera.position)
