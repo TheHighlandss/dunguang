@@ -281,8 +281,8 @@ export function dress(rig: Rig, headMesh: T.Mesh, weather: T.Vector4, skirt?: T.
     wardrobe.add(slot, mesh)
   }
   const sphere = new T.SphereGeometry(1, 20, 14)
-  function add(parent: T.Object3D, geo: T.BufferGeometry, color: number | 'crown', x = 0, y = 0, z = 0) {
-    if (typeof color === 'number' && !materials.has(color))
+  function add(parent: T.Object3D, geo: T.BufferGeometry, color: number, x = 0, y = 0, z = 0) {
+    if (!materials.has(color))
       materials.set(
         color,
         new T.MeshPhongMaterial({ color, specular: color === trim ? 0xffe1a8 : 0x48414a, shininess: 32 })
@@ -657,69 +657,10 @@ export function dress(rig: Rig, headMesh: T.Mesh, weather: T.Vector4, skirt?: T.
     )
   }
 
-  // Sweep one continuous hairline into the crown. Thin ridges carry the
-  // highlights, while the finer strands are filtered out at playing distance.
-  const black = 0x161114
-  materials.set(black, new T.MeshPhongMaterial({ color: black, specular: 0x23191a, shininess: 22 }))
-  const cap = new T.PlaneGeometry(1, 1, 136, 28)
-  const { position, uv } = cap.attributes
-  for (let i = 0; i < position.count; i++) {
-    const u = uv.getX(i), v = uv.getY(i)
-    const a = (u - 0.5) * tau
-    const front = Math.max(0, cos(a))
-    const temple = smoothstep(front, 0.49, 0.841)
-    const nape = smoothstep(-cos(a), 0, .73)
-    const ear = 1 - smoothstep(Math.abs(cos(a) - .312), .048, .223)
-    const line = 1.65 + .058 * ear - .052 * nape + .112 * temple + .005 * sin(4 * a) ** 2 + .001 * cos(29 * a)
-    const b = a + 0.21 * sin(a) * sin(v * Math.PI)
-    const lift = sin(v * Math.PI / 2)
-    const grooves = 0.012 * sin(23 * a + 1.5 * lift) + 0.007 * sin(39 * a - v * 3)
-    const sides = smoothstep(front, 0.39, 0.7) * (1 - smoothstep(front, 0.79, 0.99))
-    const r = cos(v * Math.PI / 2) * (1.045 + 0.079 * sin(v * Math.PI) + grooves - 0.22 * (1 - v) ** 21)
-    position.setXYZ(i,
-      -0.006 + 0.095 * r * sin(b),
-      lerp(line, 1.85, lift) + 0.125 * grooves * sin(v * Math.PI),
-      0.003 + 0.039 * lift - (0.131 + 0.021 * front - 0.014 * front ** 8 + 0.034 * sides) * r * cos(b)
-    )
-  }
-  cap.computeVertexNormals()
-  materials.set('crown', new T.ShaderMaterial({
-    side: T.DoubleSide,
-    uniforms: { weather: { value: weather }, sunDirection: { value: sun } },
-    vertexShader: `
-      varying vec2 tc;
-      varying vec3 n,eye;
-      void main(){
-        vec4 view=modelViewMatrix*vec4(position,1.);
-        eye=-view.xyz;
-        n=normalMatrix*normal;
-        tc=uv;
-        gl_Position=projectionMatrix*view;
-      }`,
-    fragmentShader: `
-      ${rimLight}
-      varying vec2 tc;
-      varying vec3 n,eye;
-      void main(){
-        vec3 N=normalize(n),V=normalize(eye);
-        if(dot(N,V)<0.) N=-N;
-        vec3 light=normalize(vec3(-.72,.74,.35));
-        float root=tc.x*6.283185;
-        float grain=234.*root+4.*sin(11.*root+tc.y*5.);
-        float thin=1.-smoothstep(1.,3.,fwidth(grain));
-        float fiber=.017*sin(grain)*thin+.007*sin(65.*root+4.*tc.y+sin(10.*root));
-        float edge=pow(1.-clamp(dot(V,N),0.,1.),3.);
-        float glow=pow(max(0.,dot(N,normalize(V+light))),9.);
-        float sheen=.45*pow(max(0.,dot(N,normalize(V+vec3(.7,.3,.06)))),13.);
-        vec3 col=vec3(.076,.057,.054)+fiber+vec3(.235,.192,.165)*(glow+sheen)*(.81+12.*fiber);
-        col*=.55+.45*smoothstep(.0,.26,tc.y);
-        col+=edge*vec3(.21,.164,.123)+.77*rimLight(N,V,edge);
-        gl_FragColor=vec4(col*(1.-.32*weather.z),1.);
-      }`,
-  }))
-  add(head, cap, 'crown')
-  oval(head, -0.006, 1.734, 0.003, 0.077, 0.092, 0.101, black)
-  oval(head, -0.005, 1.685, 0.046, 0.081, 0.079, 0.079, black)
+  const black = 0x181114
+  materials.set(black, new T.MeshPhongMaterial({ color: black, specular: 0x271d19, shininess: 25 }))
+  // Carry the swept nape up to the moving ponytail anchors.
+  oval(head, -.006, 1.775, .08, .061, .059, .053, black)
   // Small silver binding, mostly hidden by the swept hair from the front.
   oval(head, -0.006, 1.843, 0.061, 0.04, 0.046, 0.044, black)
   const silver = 0xada99a
@@ -731,16 +672,16 @@ export function dress(rig: Rig, headMesh: T.Mesh, weather: T.Vector4, skirt?: T.
       [0.041 * s - 0.006, 1.859, 0.06]], 0.003, silver)
     // A few loose strands break away at the temples, independently of the
     // long locks resting on the lapels.
-    for (let i = 0; i < (s === 1 ? 3 : 1); i++) {
-      const x = s * (0.064 + i * 0.003 + (s < 0 ? 0.009 : 0))
+    for (let i = 0; i < (s === 1 ? 6 : 3); i++) {
+      const x = s * (.057 + .0027 * i + (s < 0 ? .009 : 0))
       const curve = new T.CatmullRomCurve3([
-        new T.Vector3(x * 0.62 - 0.006, 1.797, -0.11),
-        new T.Vector3(x * 0.85 - 0.006, 1.751, -0.129 + i * 0.002),
-        new T.Vector3(x - 0.006, 1.699, -0.121 + i * 0.003),
-        new T.Vector3(x * (1.04 - i * 0.026) - 0.006, 1.654, -0.113 + i * 0.002),
-        new T.Vector3(x * (0.932 + i * 0.055) - 0.006, 1.61 + 0.018 * i - 0.011 * s, -0.099 + i * 0.004),
+        new T.Vector3(x * .41 - .006, 1.78, -.11),
+        new T.Vector3(x * (.755 + .028 * cos(i)) - .006, 1.746, -.131 + i * .0013),
+        new T.Vector3(x * (.985 - .017 * sin(i)) - .006, 1.699, -.123 + i * .0026),
+        new T.Vector3(x * (1.077 - i * .019) - .006, 1.667, -.111 + i * .0025),
+        new T.Vector3(x * (.979 + .064 * cos(2 * i)) - .006, 1.63 + .009 * i - .018 * s, -.099 + i * .002),
       ])
-      const width = i === 1 ? 0.0021 : 0.00086
+      const width = i === 2 ? .002 : .00058 + .00027 * sin(i * 1.7)
       const geo = new T.TubeGeometry(curve, 20, width, 5)
       const { position: p, normal } = geo.attributes
       for (let j = 0; j < p.count; j++) {

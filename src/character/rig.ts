@@ -23,8 +23,8 @@ export interface Portrait {
 }
 
 export const chenPortrait: Portrait = {
-  eye: { x: .0328, y: .00468, z: .0881 },
-  position: [0, .112, .011], scale: [.905, .9, .905],
+  eye: { x: .0328, y: .00468, z: .0863 },
+  position: [0, .126, .008], scale: [.899, .9, .905],
   blink: { period: 4.28, offset: 2.7, duration: 0.107 },
 }
 
@@ -44,7 +44,7 @@ export const traveler: BodyProfile = {
   scale: 1,
   headCut: 1.568,
   portrait: {
-    eye: { x: .0328, y: .00468, z: .0881 },
+    eye: { x: .0328, y: .00468, z: .0869 },
     position: [-.006, 1.69, -.019], scale: [.985, .987, .987],
     blink: { period: 4.56, offset: 2.05, duration: 0.114 },
   },

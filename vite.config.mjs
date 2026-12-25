@@ -19,7 +19,7 @@ export default defineConfig({
             { name: 'three-core', test: /three\/build\/three\.core\.js$/ },
             { name: 'three-webgl', test: /three\/build\/three\.module\.js$/ },
             // Preload the character meshes and shaders as one cacheable unit.
-            { name: 'appearance', test: /\/(?:character\/(?:portraits|robes|disciple|drape|gift|section|wardrobe|rig)|npc\/crowd-face|world\/environment\/sun)\.ts$/ },
+            { name: 'appearance', test: /\/(?:character\/(?:portraits|hair|robes|disciple|drape|gift|section|wardrobe|rig)|npc\/crowd-face|world\/environment\/sun)\.ts$/ },
             // Cache the peak geometry separately, but still preload it before entering the valley.
             { name: 'retreats', test: /\/world\/(?:sky-crags|retreats)\.ts$/ },
           ],

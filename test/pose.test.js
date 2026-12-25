@@ -39,24 +39,38 @@ test('both portraits blink over the eyeballs and lift the mouth corners independ
     const weights = skin.morphTargetInfluences
     const eyes = ['LeftEye', 'RightEye'].map(name => face.getObjectByName(name))
     assert.ok(eyes[0].position.x * eyes[1].position.x < 0)
-    // Trace through the pupil to verify the animated lids actually cover each eye.
-    function visibleAtPupils() {
+    const [left, right] = eyes.map(eye => eye.material.uniforms)
+    assert.ok(left.sunDirection.value.equals(right.sunDirection.value))
+    const forward = face.getWorldDirection(new T.Vector3())
+    for (const [time, wind, turn] of [[.7, 0, 0], [1.4, .6, .8], [3.4, .9, -.8]]) {
+      updateFace(time, wind, turn)
+      const gaze = eyes.map(eye => eye.getWorldDirection(new T.Vector3()))
+      assert.ok(gaze.every(axis => axis.dot(forward) > .95))
+      assert.ok(gaze[0].dot(gaze[1]) > .995)
+    }
+    // Trace the pupil, both sides of the cornea and the lower lid.
+    function visibleAtEyes(dx = 0, dy = 0) {
       face.updateMatrixWorld(true)
       return eyes.map(eye => {
-        const origin = face.localToWorld(eye.position.clone().setZ(.25))
-        return new T.Raycaster(origin, new T.Vector3(0, 0, 1)).intersectObject(face)[0]?.object.name
+        const origin = face.localToWorld(new T.Vector3(eye.position.x + dx, eye.position.y + dy, .25))
+        const hits = new T.Raycaster(origin, new T.Vector3(0, 0, 1)).intersectObject(face)
+        assert.ok(hits.some(hit => hit.object === eye))
+        return hits[0].object.name
       })
     }
-    assert.deepEqual(visibleAtPupils(), ['LeftEye', 'RightEye'])
+    updateFace(0)
+    assert.deepEqual(visibleAtEyes(), ['LeftEye', 'RightEye'])
     for (let frame = 0; frame < profile.blink.period * 60 && weights[Blink] < 1; frame++) updateFace(frame / 60)
     assert.equal(weights[Blink], 1)
-    assert.deepEqual(visibleAtPupils(), [source.name, source.name])
+    for (const dx of [-.008, 0, .008]) for (const dy of [0, -.002, -.005]) {
+      assert.deepEqual(visibleAtEyes(dx, dy), [source.name, source.name], source.name + ' lid at ' + [dx, dy])
+    }
     assert.equal(other.getObjectByName(source.name).morphTargetInfluences[Blink], 0)
     assert.equal(other.getObjectByName('LeftEye').rotation.y, 0)
     updateFace(0, 0, 0, .7)
     assert.equal(weights[Blink], 0)
     assert.equal(weights[Smile], .7)
-    assert.deepEqual(visibleAtPupils(), ['LeftEye', 'RightEye'])
+    assert.deepEqual(visibleAtEyes(), ['LeftEye', 'RightEye'])
     const position = skin.geometry.attributes.position, v = new T.Vector3()
     const lift = [0, 0]
     for (let i = 0; i < position.count; i++) {

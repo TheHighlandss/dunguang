@@ -1,3 +1,4 @@
+import { sweptHair } from './hair.ts'
 import type { Portrait } from './rig.ts'
 import * as T from 'three'
 import { sun, rimLight } from '../world/environment/sun.ts'
@@ -18,6 +19,7 @@ export function makeFace(source: T.Mesh, weather: T.Vector4, profile: Portrait) 
   face.position.set(...profile.position)
   face.scale.set(...profile.scale)
   face.rotation.y = Math.PI
+  const isChen = source.name === 'Chen'
   const lighting = { weather: { value: weather }, sunDirection: { value: sun } }
   const skin = new T.Mesh(source.geometry, new T.ShaderMaterial({
     uniforms: lighting,
@@ -48,21 +50,23 @@ export function makeFace(source: T.Mesh, weather: T.Vector4, profile: Portrait) 
         float rim=pow(1.-clamp(dot(N,V),0.,1.),3.);
         float skin=smoothstep(.08,.42,pigment.r);
         float spec=pow(max(0.,dot(N,normalize(L+V))),32.)*skin;
-        float shade=1.-.24*smoothstep(.034,.082,local.y)-.22*smoothstep(.052,.079,abs(local.x));
-        float jaw=smoothstep(-.118,-.083,local.y)+.25*smoothstep(.062,.113,local.z);
+        float temple=abs(local.x);
+        float hairline=local.y+.063*smoothstep(.034,.078,temple);
+        float shade=1.-.36*smoothstep(.037,.082,hairline)-.14*smoothstep(.052,.079,temple);
+        float jaw=smoothstep(-.123,-.072,local.y)+.46*smoothstep(.052,.114,local.z);
         vec3 col=pow(max(pigment,vec3(.001)),vec3(.45455));
-        col*=vec3(.685,.665,.665)+diffuse*vec3(.35,.335,.31)+.077*fill+.072*N.y;
-        col+=vec3(.047,.037,.027)*skin*fill*(1.-diffuse);
-        col*=shade*mix(.78,1.,min(1.,jaw));
+        col*=vec3(.69,.643,.642)+diffuse*vec3(.26,.256,.25)+.136*fill+.048*N.y;
+        col+=vec3(.114,.086,.072)*skin*fill*(1.-diffuse);
+        col*=shade*mix(.68,1.,min(1.,jaw));
         col+=vec3(.045,.012,.006)*skin*(1.-abs(key))*diffuse;
-        col+=vec3(.10,.083,.072)*spec+rimLight(N,V,rim)*(.27+.31*skin);
+        col+=vec3(.048,.041,.036)*spec+rimLight(N,V,rim)*(.16+.16*skin);
         col*=vec3(1.)-weather.z*vec3(.52,.43,.27)-weather.w*vec3(.15,.10,.055);
         gl_FragColor=vec4(col,1.);
       }`,
   }))
   skin.name = source.name
   skin.morphTargetDictionary = source.morphTargetDictionary
-  face.add(skin)
+  face.add(skin, sweptHair(weather, isChen))
 
   // A raised cornea, shaded iris and pupil share the eyeball geometry.
   // Reflection moves with the camera and sun. The actual lids occlude it.
@@ -83,18 +87,20 @@ export function makeFace(source: T.Mesh, weather: T.Vector4, profile: Portrait) 
       uniform vec3 sunDirection;
       void main(){
         vec3 N=normalize(n),V=normalize(eye),L=mat3(viewMatrix)*sunDirection;
-        vec2 p=axis.xy/.00674;
+        vec2 p=axis.xy/.00714;
         float r=length(p);
         float blur=clamp(fwidth(r),.02,.36);
         float spoke=sin(51.*atan(p.y,p.x)+r*2.);
-        vec3 iris=vec3(.29,.163,.087)*(.79-.36*p.y+.07*spoke);
-        iris=mix(vec3(.055,.031,.023),iris,smoothstep(.40,.50+blur,r)*(1.-smoothstep(.73,.99,r)));
-        vec3 col=mix(iris,vec3(.87,.802,.755),smoothstep(1.-blur,1.+blur,r));
-        col*=.82+.095*dot(N,L)-.25*smoothstep(.0,.006,axis.y);
+        vec3 iris=vec3(.375,.18,.09)*(.82-.51*p.y+.083*spoke);
+        iris=mix(vec3(.055,.031,.023),iris,smoothstep(.37,.49+blur,r)*(1.-smoothstep(.73,.99,r)));
+        vec3 col=mix(iris,vec3(.94,.881,.83),smoothstep(1.-blur,1.+blur,r));
+        col*=.845+.05*dot(N,L)-.29*smoothstep(.0,.006,axis.y);
         vec3 reflected=reflect(-V,N);
         float glint=pow(max(0.,dot(reflected,L)),62.);
         float sky=pow(max(0.,dot(reflected,normalize(vec3(-.37,.305,.86)))),98.);
-        col+=vec3(.82,.86,.9)*(.56*glint+.88*sky+.08*smoothstep(.21,.6,reflected.y));
+        vec2 reflection=p-vec2(-.32,.17)-.13*reflected.xy;
+        float catchlight=exp(-48.*dot(reflection,reflection));
+        col+=vec3(.96,.92,.85)*(.49*glint+.43*sky+.85*catchlight+.055*smoothstep(.21,.6,reflected.y));
         gl_FragColor=vec4(col*(1.-.39*weather.z-.10*weather.w),1.);
       }`,
   })
@@ -115,16 +121,17 @@ export function makeFace(source: T.Mesh, weather: T.Vector4, profile: Portrait) 
   const { period, offset, duration } = profile.blink
   const weights = skin.morphTargetInfluences!
   const { Blink, Smile } = source.morphTargetDictionary!
-  function updateFace(time: number, wind = 0, turn = 0, smile = 0) {
+  function updateFace(time: number, wind = 0, turn = 0, smile = 0, elevation = 0) {
     const cycle = Math.floor(time / period)
     const at = offset + .46 * Math.sin(4.1 * cycle + offset)
     const blink = 1 - T.MathUtils.smoothstep(Math.abs(time % period - at), .013, duration)
     weights[Blink] = Math.max(blink, .205 * wind)
     weights[Smile] = smile
-    const glance = .046 * Math.tanh(2.7 * Math.sin(1.61 * time + offset)) - .13 * turn
-    const pitch = .016 * Math.sin(time * 1.15) + .042 * wind
-    left.rotation.set(pitch, glance - .016, 0)
-    right.rotation.set(pitch, glance + .016, 0)
+    const focus = Math.tanh(4.5 * Math.sin(1.46 * time + offset))
+    const glance = .022 * focus - .14 * turn
+    const pitch = .013 * Math.sin(time * 1.15) + .042 * wind - elevation
+    left.rotation.set(pitch, glance + .011, 0)
+    right.rotation.set(pitch, glance - .011, 0)
   }
   return { face, updateFace }
 }
