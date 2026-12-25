@@ -16,6 +16,7 @@ import * as T from 'three'
 import { Flight } from '../src/flight/flight.ts'
 import { altitudeHint, bearing, facingPlace } from '../src/flight/navigation.ts'
 import { beds, gladeWaypoint, landingHeight, landingSite, piers, surface, waypoints, world } from '../src/world/courtyard.ts'
+import { arch, courses, pond, porch, rack, terrace } from '../src/world/garden.ts'
 import {
   assembly,
   ancientTree,
@@ -48,7 +49,8 @@ import { shuttlePaths, residentPaths } from '../src/npc/disciples.ts'
 import { visitorPaths } from '../src/npc/visitors.ts'
 import { makeLandmarks } from '../src/world/landmarks.ts'
 import { makeHalls } from '../src/world/halls.ts'
-import { workshop, lecture, quarters, spans, spanHeight } from '../src/world/peaks.ts'
+import { workshop, lecture, quarters, spans, spanHeight, laneCenter, laneHeight, laneStart, laneEnd, teaHouse } from '../src/world/peaks.ts'
+import { makeSkyCrags, cragAt, lookout, skyCrags } from '../src/world/sky-crags.ts'
 import { bankX, bankZ, bough, cave, ravine, spring, stream, upstream } from '../src/world/ravine.ts'
 
 terrain(new T.Scene(), new T.MeshBasicMaterial())
@@ -482,6 +484,112 @@ test('travellers follow smooth routes above the terrain and away from the player
 
 const still = { forward: 0, turn: 0, up: 0, boost: false }
 
+test('the flower meadow is screened from all three courts and the way out over the NE clouds is open', () => {
+  for (const site of [lecture, quarters, workshop, herbs]) {
+    assert.ok(Math.hypot(site.x-glade.x, site.z-glade.z) > 620)
+    let ridge = 0
+    for (let i=1; i<100; i++) {
+      const x = T.MathUtils.lerp(site.x,ancientTree.x,i/100)
+      const z = T.MathUtils.lerp(site.z,ancientTree.z,i/100)
+      const y = T.MathUtils.lerp(site.y+30,glade.y+70,i/100)
+      ridge = Math.max(ridge,ground(x,z)-y)
+    }
+    assert.ok(ridge > 25)
+  }
+  for (let x=225; x<280; x+=5) assert.ok(ground(ancientTree.x+x,ancientTree.z-x*.33)<128)
+  for (let z=-160; z<160; z+=4) for (let x=-200;x<=200;x+=4) {
+    const u=ancientTree.x+x, v=ancientTree.z+z
+    if (gladeRadius(u,v)<1) assert.ok(Math.hypot(u,v-basinZ) < boundary-20)
+  }
+})
+
+test('the paved lane connects both courtyard gates, the tea table and the open air', () => {
+  const f = new Flight()
+  f.position.set(lecture.x,lecture.y+30,lecture.z+17)
+  f.toggleSword()
+  f.update(5,still)
+  function walk(x,z) {
+    const dx=x-f.position.x, dz=z-f.position.z, length=Math.hypot(dx,dz)
+    f.update(length/5.4,{ ...still, strafe:dx/length, forward:-dz/length, boost:true })
+    assert.ok(Math.hypot(x-f.position.x,z-f.position.z)<.01)
+    assert.ok(f.position.y>ground(x,z))
+  }
+  walk(laneCenter(laneStart),lecture.z+17)
+  for (let z=laneStart;z<=laneEnd;z++) {
+    walk(laneCenter(z),z)
+    assert.ok(Math.abs(f.position.y-laneHeight(z))<.01)
+    if (z===teaHouse.z) {
+      walk(teaHouse.x+2,z)
+      assert.equal(f.toggleSword(),false)
+      walk(laneCenter(z),z)
+    }
+  }
+  walk(laneCenter(laneEnd),laneEnd+19)
+  assert.equal(f.visit.court.site,quarters)
+  assert.equal(f.visit.court.name,'弟子住所')
+  for (let z=laneEnd;z>=laneStart;z--) walk(laneCenter(z),z)
+  walk(laneCenter(laneStart),laneStart-6)
+  assert.equal(f.visit.court.name,'传功堂')
+  for (const manual of [true,false]) {
+    const rider=new Flight()
+    const z=laneStart+32
+    rider.position.set(laneCenter(z),laneHeight(z)+13,z)
+    if (manual) assert.ok(rider.toggleSword())
+    rider.update(5,{...still,up:-1})
+    assert.equal(rider.visit?.court.name,'松风径')
+    assert.ok(Math.abs(rider.position.y-laneHeight(z))<.01)
+    assert.ok(rider.toggleSword())
+    rider.update(5,still)
+    assert.ok(rider.airborne)
+  }
+})
+
+test('suspended rock vertices clear the terrain and remain solid, with a dash corridor underneath', () => {
+  const scene=new T.Scene()
+  makeSkyCrags(scene,new T.MeshBasicMaterial())
+  for (const mesh of scene.children) {
+    const p=mesh.geometry.attributes.position
+    for (let i=0;i<p.count;i++) {
+      const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
+      assert.ok(y-ground(x,z)>32)
+      assert.ok(cragAt(x,y,z))
+    }
+  }
+  const [x,y,z,,,depth] = skyCrags[0]
+  for (const low of [true,false]) {
+    const f = new Flight()
+    f.position.set(x,low ? y-depth-20 : y-42,z+83)
+    f.dash()
+    for (let i=0;i<40;i++) {
+      f.update(.034,still)
+      assert.ok(!cragAt(f.position.x,f.position.y,f.position.z))
+    }
+    if (low) assert.ok(f.position.z<z-40)
+    else assert.ok(f.position.z>z)
+  }
+})
+
+test('the western lookout accepts a landing only on the open side, then lifts clear of its roof', () => {
+  const {x,y,z}=lookout
+  for (const manual of [true,false]) {
+    const f=new Flight()
+    f.position.set(x,y+30,z)
+    assert.equal(f.destination,null)
+    f.position.z+=8
+    if (manual) assert.ok(f.toggleSword())
+    f.update(5,{...still,up:-1})
+    assert.equal(f.visit?.court.site,lookout)
+    assert.equal(f.position.y,y)
+    f.update(1.7,{...still,boost:true,forward:1})
+    assert.equal(f.toggleSword(),false)
+    f.update(1.7,{...still,boost:true,forward:-1})
+    assert.ok(f.toggleSword())
+    f.update(4,still)
+    assert.ok(f.airborne && f.position.y>y+15)
+    assert.ok(!cragAt(x,f.position.y,z))
+  }
+})
+
 test('a continuous walk from the workshop to the lecture court, then to the well and back', () => {
   const f = new Flight()
   f.position.set(workshop.x, workshop.y + 42, workshop.z + 15)
@@ -729,6 +837,38 @@ test('herb beds block lateral motion, while the cross path leads past the cottag
   f.update(4, still)
   assert.equal(f.visit, null)
   assert.ok(f.position.y > flightFloor(f.position.x, f.position.z))
+})
+
+test('the garden stair reaches the dispensary and a gate launch clears the roof before climbing', () => {
+  const f = approach(herbs)
+  f.update(4, still)
+  const visit = f.visit
+  const start = visit.point.clone()
+  const { garden } = makeLandmarks(new T.Scene())
+  const ray = new T.Raycaster()
+  const down = new T.Vector3(0,-1,0)
+  for (let i=0;i<94;i++) {
+    f.update(.04, { ...still, forward:1, boost:true })
+    if (i%5 === 0) {
+      ray.set(new T.Vector3(0, visit.point.y + .36, visit.point.z),down)
+      const hit=ray.intersectObject(garden,false)[0]
+      assert.ok(hit && Math.abs(hit.point.y-visit.point.y)<.022)
+    }
+  }
+  assert.ok(visit.point.z < -8.7 && visit.point.y > terrace(courses.length))
+  for (const {x,z} of [porch, pond, rack, ...beds]) assert.equal(surface(herbs,x,z), null)
+  f.update((start.z-visit.point.z)/2.3,{...still,forward:-1})
+  assert.ok(visit.point.distanceTo(start)<.01)
+  f.update((start.z-arch)/2.3,{...still,forward:1})
+  assert.equal(visit.openSky,false)
+  assert.ok(f.toggleSword())
+  const local = new T.Vector3()
+  for (let i=0;i<180 && f.visit;i++){
+    f.update(1/60, still)
+    local.copy(f.position).sub(herbs).applyAxisAngle(new T.Vector3(0,1,0),-herbs.angle)
+    if (local.z < arch+1.52) assert.ok(local.y+1.8 < 4.7)
+  }
+  assert.ok(f.airborne && local.z > arch+2 && local.y>10)
 })
 
 test('skimming every open approach lands in place, then a new launch stays airborne', () => {

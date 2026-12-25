@@ -23,6 +23,34 @@ const letters = {
 
 export type Plaque = '黃楓主殿' | '議事殿' | '百藥園' | '百機堂' | '傳功堂'
 
+export function gardenSeal(parent: T.Object3D) {
+  const canvas = document.createElement('canvas')
+  canvas.width = 256
+  canvas.height = 768
+  const ctx = canvas.getContext('2d')!
+  ctx.lineJoin = ctx.lineCap = 'round'
+  ctx.scale(2,2)
+  for (const key of ['百','藥','園'] as const) {
+    const path = new Path2D(letters[key])
+    ctx.save()
+    ctx.translate(14,11)
+    for (const [color, width] of [['#ceb98a',8],['#351912',6],['#88381e',3]] as const) {
+      ctx.strokeStyle = color
+      ctx.lineWidth = width
+      ctx.stroke(path)
+      ctx.translate(0,-1)
+    }
+    ctx.restore()
+    ctx.translate(0,128)
+  }
+  const map = new T.CanvasTexture(canvas)
+  map.colorSpace = T.SRGBColorSpace
+  const seal = new T.Mesh(new T.PlaneGeometry(.76,2.28),new T.MeshLambertMaterial({map,alphaTest:.35}))
+  seal.rotation.y = -.48
+  seal.position.set(9.43+.447*Math.sin(-.48),1.79,7.37+.447*Math.cos(-.48))
+  parent.add(seal)
+}
+
 export function inscription(parent: T.Object3D, name: Plaque, y: number, z: number, w: number) {
   const canvas = document.createElement('canvas')
   canvas.width = 1024

@@ -27,7 +27,7 @@ export interface GameCommands {
 }
 
 export interface FolioPage {
-  kind: 'book' | 'talk' | 'flowers'
+  kind: 'book' | 'talk' | 'flowers' | 'garden'
   title: string
   passage: string
   entries: { title: string, text: string, known: boolean }[]

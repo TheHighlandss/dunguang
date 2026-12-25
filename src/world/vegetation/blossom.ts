@@ -1,24 +1,29 @@
 import type { WorldUniforms } from '../scenery.ts'
 import * as T from 'three'
-import { beds } from '../courtyard.ts'
+import { beds, terrace } from '../garden.ts'
 
-export function makeBlossoms(garden: T.Object3D, { time, rider }: WorldUniforms) {
+export function makeBlossoms(garden: T.Object3D, { time, rider, weather }: WorldUniforms) {
   const arrival = { value: -100 }
-  const uniforms = { time, rider, arrival }
+  const uniforms = { time, rider, arrival, weather }
   let seed = 271
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
 
   // Each clump is one instance. Use separate batches for foliage and the less frequent flowers.
   const roots = [],
-    flowers = []
+    flowers = [], leavesByBed: number[] = [], flowersByBed: number[] = []
   for (const bed of beds) {
     for (let i = 0; i < 64; i++) {
       const x = bed.x + ((i % 8) - 3.5) * 0.64 + (random() - 0.5) * 0.42
-      const z = bed.z + (Math.floor(i / 8) - 3.5) * 0.65 + (random() - 0.5) * 0.42
-      const h = 0.73 + 0.44 * random() + 0.04 * bed.kind
+      const z = bed.z + (Math.floor(i / 8) - 3.5) * 0.59 + (random() - 0.5) * 0.35
+      const h = 0.65 + 0.45 * random() + 0.045 * bed.kind
       const spin = 2 * Math.PI * random()
       roots.push(x, z, h, spin)
-      if (random() < 0.37) flowers.push(x, z, h, spin)
+      const soil = terrace(bed.level) + .328
+      leavesByBed.push(soil,bed.kind)
+      if (random() < (bed.kind ? .42 : .07)) {
+        flowers.push(x,z,h,spin)
+        flowersByBed.push(soil,bed.kind)
+      }
     }
   }
 
@@ -77,6 +82,7 @@ export function makeBlossoms(garden: T.Object3D, { time, rider }: WorldUniforms)
     g.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
     g.setAttribute('leaf', new T.Float32BufferAttribute(details, 3))
     g.setAttribute('root', new T.InstancedBufferAttribute(new Float32Array(anchors), 4))
+    g.setAttribute('plot', new T.InstancedBufferAttribute(new Float32Array(flowering ? flowersByBed : leavesByBed), 2))
     g.setIndex(indices)
     g.instanceCount = anchors.length / 4
     g.boundingSphere = new T.Sphere(new T.Vector3(), 29)
@@ -85,13 +91,15 @@ export function makeBlossoms(garden: T.Object3D, { time, rider }: WorldUniforms)
       side: T.DoubleSide,
       vertexShader: `
       uniform float time,arrival;
+      uniform vec4 weather;
+      attribute vec2 plot;
       uniform vec3 rider;
       attribute vec4 root;
       attribute vec3 leaf;
       varying vec3 tint;
       varying float tip,edge;
       void main(){
-        vec3 base=vec3(root.x,.56,root.y);
+        vec3 base=vec3(root.x,plot.x,root.y);
         vec3 worldRoot=(modelMatrix*vec4(base,1.)).xyz;
         float d=distance(worldRoot,rider);
         float a=root.w;
@@ -109,20 +117,23 @@ export function makeBlossoms(garden: T.Object3D, { time, rider }: WorldUniforms)
           float f=mix(.12+.32*sun,1.,open);
           p.xz*=f;
           p.y+=.126*t*(1.-f);
-          vec3 petals=root.x>0.?vec3(1.,.31,.26):vec3(.24,.62,.94);
-          if(abs(root.x)>7.)petals=vec3(.92,.56,.84);
-          if(root.y>10.)petals=vec3(1.,.65,.19);
+          vec3 petals=plot.y==1.?vec3(1.,.51,.09):plot.y==2.?vec3(.84,.32,.46):
+            plot.y==3.?vec3(.64,.42,.88):vec3(.71,.88,.94);
           petals=mix(petals,vec3(.99,.95,.76),.27*sun);
           tint=mix(petals*.58,vec3(1.,.99,.93),t*.81)*(.70+.32*f)*(.96+.07*sin(position.x*45.+a));
           if(leaf.x>1.5) tint=vec3(1.,.62,.13);
           tint+=light*vec3(.22,.137,.051);
         }else {
-          float hue=.5+.5*sin(root.y*1.2+root.x*.76+a);
-          vec3 high=mix(vec3(.19,.48,.41),vec3(.61,.68,.22),hue);
+          float hue=.48+.21*sin(root.y+root.x*.76+a)+.28*cos(plot.y*2.);
+          vec3 high=mix(vec3(.22,.42,.26),vec3(.68,.76,.23),hue);
+          p.xz*=.75+.26*cos(plot.y*1.25);
+          p.y*=1.+.13*sin(2.*plot.y);
           float facing=cos(a+position.x*7.+position.z*3.);
           tint=mix(vec3(.042,.115,.095),high,t*(.67+.18*sun+.21*facing));
           tint+=vec3(1.,.81,.15)*t*(.155*light+.072*open);
         }
+        tint*=vec3(1.,.97,.9)*(.93-.43*weather.z-.22*weather.w);
+        if(plot.y==0.) tint+=vec3(.23,.51,.38)*t*t*weather.z*(.66+.3*sin(a+time));
         p.xz=mat2(cos(a),sin(a),-sin(a),cos(a))*p.xz;
         p.xz+=p.y*p.y*vec2(.074*sin(time*1.9+root.y+root.x*.6)+.08*cos(a),.053*sin(a+time*1.5));
         p.y*=root.z;
@@ -143,7 +154,7 @@ export function makeBlossoms(garden: T.Object3D, { time, rider }: WorldUniforms)
     clumps.onBeforeRender = () => {
       g.setDrawRange(
         0,
-        rider.value.distanceToSquared(garden.position) > 85 * 85 ? distantCount : indices.length
+        rider.value.distanceToSquared(garden.position) > 59 * 59 ? distantCount : indices.length
       )
     }
     garden.add(clumps)
@@ -173,6 +184,7 @@ export function makeBlossoms(garden: T.Object3D, { time, rider }: WorldUniforms)
         float age=time-arrival-distance(position.xz,vec2(0.,11.39))*.25-seed*.083;
         float t=clamp(age,0.,5.);
         vec3 p=vec3(position.x+.42*sin(t*1.8+seed),1.18+t*(.27+.075*seed),position.z+.42*cos(seed+t));
+        p.y+=1.36*(1.-smoothstep(6.,9.4,p.z));
         vec4 v=modelViewMatrix*vec4(p,1.);
         gl_Position=projectionMatrix*v;
         glow=smoothstep(0.,.6,t)*(1.-smoothstep(1.,5.,t))*(.72+.28*cos(seed+t*5.));
@@ -234,6 +246,7 @@ export function makeBlossoms(garden: T.Object3D, { time, rider }: WorldUniforms)
         p.x*=cos(flap);
         p.xz=mat2(cos(heading),sin(heading),-sin(heading),cos(heading))*p.xz;
         p+=vec3(origin.x+.66*sin(t*1.86+a),1.24+.33*t+.62*(1.-exp(-t))+.18*sin(t*3.4+a),origin.y-t*.88+.53*cos(t*1.86+a));
+        p.y+=1.36*(1.-smoothstep(6.,9.4,p.z))+1.36*(1.-smoothstep(-.3,2.8,p.z));
         gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
         vec3 glow=origin.x<0.?vec3(.54,.96,1.):vec3(1.,.81,.31);
         color=vec4(mix(glow,vec3(1.,1.,.91),uv.x),smoothstep(0.,.4,t)*(1.-smoothstep(5.,8.,t)));

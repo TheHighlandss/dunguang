@@ -9,7 +9,10 @@ import { paintedSilk } from '../ferry/airship.ts'
 import { makeMeadow } from './vegetation/meadow.ts'
 import { makeAncientTree } from './vegetation/ancient-tree.ts'
 import { makeHighlands } from './environment/highlands.ts'
+import { makeSkyCrags } from './sky-crags.ts'
+import { gardenSpring } from './environment/garden-spring.ts'
 import { makeBlossoms } from './vegetation/blossom.ts'
+import { gardenEdge } from './vegetation/garden-edge.ts'
 import * as T from 'three'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { ChunkStream } from '../core/chunks.ts'
@@ -19,7 +22,7 @@ import { streamLife } from './vegetation/stream-life.ts'
 import { bankX, bankZ, ravine, spring } from './ravine.ts'
 import { makeVisitors } from '../npc/visitors.ts'
 import { makeLandmarks } from './landmarks.ts'
-import { inscription } from './inscriptions.ts'
+import { gardenSeal, inscription } from './inscriptions.ts'
 import { palaceArt } from './palace.ts'
 import { valleyStele } from './stele.ts'
 import { makeHalls } from './halls.ts'
@@ -263,7 +266,7 @@ void main(){
   if(p.y<0.)discard;
   vec3 d=normalize(p-cameraPosition);
   vec3 n=normalize(norm);
-  if(n.y<0.)n=-n;
+  if(n.y<0. && hollow>=0.)n=-n;
   vec3 local=p-ledge;
   float top=1.-smoothstep(14.,20.,length(vec3(local.x,local.y*2.,local.z-12.)));
   // The adjoining vertical face shares the rim vertices with the flat top.
@@ -354,7 +357,7 @@ void main(){
   albedo=mix(albedo,vec3(.77,.85,.96)*(.84+.28*mottling),snow*smoothstep(.0,.52,n.y+.23*cracks.y));
   direct*=1.-snow*.42;
   vec3 herbs=mix(vec3(.22,.307,.087),vec3(.46,.45,.193),mottling);
-  albedo=mix(albedo,herbs*(.5+1.06*detail.g+.27*mottling),hollow);
+  albedo=mix(albedo,herbs*(.5+1.06*detail.g+.27*mottling),max(0.,hollow));
   float shade=texture2D(canopy,vec2(p.x,basinZ-p.z)/width+.5).r;
   direct*=1.-shade*.88;
   albedo*=1.-shade*.47;
@@ -549,6 +552,12 @@ function makeClouds(scene: T.Scene, uniforms: WorldUniforms) {
     [-764, 63, 232, 161, 92],
     [-123, 177, -822, 363, 87],
     [206, 192, -812, 257, 81],
+    [-756, 187, -503, 187, 38],
+    [-703, 256, -558, 248, 31],
+    [651, 191, -1504, 196, 48],
+    [739, 268, -1587, 178, 29],
+    [101, 198, -1950, 171, 40],
+    [233, 202, -1859, 186, 49],
     [421, 32, 721, 240, 64],
   ]
   const volume = cloudBanks(uniforms, atmosphere)
@@ -628,6 +637,7 @@ export function makeWorld(
   const rock = shader(terrainShader, T.DoubleSide)
   const chunks = new ChunkStream(scene)
   const land = terrain(scene, rock, chunks)
+  makeSkyCrags(scene, rock)
   uniforms.width = { value: land.width }
   uniforms.shadowMap = { value: land.map }
   const sky = new T.Mesh(new T.SphereGeometry(2300, 36, 24), shader(skyShader, T.BackSide))
@@ -700,7 +710,7 @@ export function makeWorld(
   inscription(palace, '黃楓主殿', 19.84, -14.20, 8.25)
   inscription(peaks.forge, '百機堂', 6.44, .21, 7.04)
   inscription(peaks.school, '傳功堂', 8.35, -3.43, 7.7)
-  towers.push(peaks.forge, peaks.school, peaks.homes, ...peaks.bridges)
+  towers.push(peaks.forge, peaks.school, peaks.homes, peaks.lane, ...peaks.bridges)
   valleyStele(scene, uniforms, common)
   const fieldVisibility = makeMeadow(scene, uniforms, chunks)
   const showTree = makeAncientTree(scene, uniforms, common, trees)
@@ -708,7 +718,9 @@ export function makeWorld(
   const showHighlands = makeHighlands(scene, uniforms, common)
   const bloom = makeBlossoms(garden, uniforms)
   inscription(hall, '議事殿', 12.55, 1.8, 9.2)
-  inscription(garden, '百藥園', 3.83, 18.71, 4.2)
+  gardenSeal(garden)
+  gardenSpring(garden, uniforms, common)
+  const showGardenEdge = gardenEdge(garden,uniforms)
   const { updateVisitors, residents, stats: visitors } = makeVisitors(scene, uniforms, common, portraits)
   const flock = new T.Group()
   const feather = new T.MeshBasicMaterial({ color: 0x293e44, side: T.DoubleSide })
@@ -777,6 +789,7 @@ export function makeWorld(
     furnishings.visible = palaceDistance < 145 ** 2
     hall.visible = camera.position.distanceToSquared(hall.position) < 830 ** 2
     garden.visible = camera.position.distanceToSquared(garden.position) < 830 ** 2
+    if (garden.visible) showGardenEdge(camera)
     const reflect = frame++ % (camera.position.y > 178 ? 4 : 2) === 0
     if (reflect) {
       cam.projectionMatrix.copy(camera.projectionMatrix)
@@ -825,9 +838,14 @@ export function makeWorld(
     drift.group.visible = false
     if (reflect) {
       water.visible = false
+      // At close range the entire reflection ray is under the hillside.
+      // Only the valley lake uses this pass, the garden spring shades itself.
+      const gardenVisible = garden.visible
+      if (camera.position.distanceToSquared(garden.position) < 92 ** 2) garden.visible = false
       renderer.setRenderTarget(mirror)
       renderer.render(scene, cam)
       renderer.setRenderTarget(null)
+      garden.visible = gardenVisible
       water.visible = true
     }
     drift.group.visible = true

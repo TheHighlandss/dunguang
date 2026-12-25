@@ -46,6 +46,28 @@ test('the letter is optional and an incorrect answer leaves the herb test open',
   assert.equal(resumed.destination, mainHall)
 })
 
+test('Ma remains on the same terrace and the nearby apprentice never blocks him', () => {
+  const f = new Flight()
+  const residents = residentPaths()
+  const tales = new Tales(residents, {stage:'garden'})
+  assert.equal(residents.filter(r=>r.topic==='beds').length,1)
+  const p = new Vector3()
+  for(const t of [0, 35, 167, 358]) {
+    assert.ok(tales.keeper.sample(t,p).equals(tales.keeperPoint))
+  }
+  assert.ok(!tales.nearKeeper(f))
+  arrive(f, herbs)
+  assert.ok(tales.nearby(f))
+  assert.ok(!tales.nearKeeper(f))
+  f.position.copy(tales.keeperPoint)
+  assert.ok(tales.nearKeeper(f))
+  assert.match(tales.gardenTalk(weatherAt(0,'night'),205).pages[0],/银光/)
+  assert.match(tales.gardenTalk(weatherAt(0,'rain'),80).pages[0],/雨/)
+  assert.match(tales.gardenTalk(weatherAt(0,'day'),32).pages[0],/秦禾/)
+  f.position.copy(tales.anchor)
+  assert.ok(!tales.nearKeeper(f))
+})
+
 test('each ending relocates the same apprentice after departure and permits a return conversation', () => {
   for (const [choice, site] of [[0, herbs], [1, assembly]]) {
     const tales = new Tales(residentPaths(), { stage: 'choice' })

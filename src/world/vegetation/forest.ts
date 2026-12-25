@@ -2,10 +2,12 @@ import type { WorldUniforms } from '../scenery.ts'
 import type { ChunkStream, Tile } from '../../core/chunks.ts'
 import * as T from 'three'
 import { cragPine } from './crag-pine.ts'
+import { cragTrees } from '../sky-crags.ts'
 import { world } from '../courtyard.ts'
-import { spanAt, peakTrees } from '../peaks.ts'
+import { maple as gardenMaple, terrace } from '../garden.ts'
+import { spanAt, peakTrees, laneCenter, laneWidth, laneStart, laneEnd, teaHouse } from '../peaks.ts'
 import { across, bankX, bankZ, stream, upstream, wooded } from '../ravine.ts'
-import { type Terrain, boundary, basinZ, cliff, courtyard, ground, halls, mainHall, nearBridge, noise, ancientTree, random, sun, gateTrees } from '../valley.ts'
+import { type Terrain, boundary, basinZ, cliff, courtyard, ground, halls, herbs, mainHall, nearBridge, noise, ancientTree, random, sun, gateTrees } from '../valley.ts'
 
 // Both levels use the same crown, lighting and wind. The atlas stores leaf
 // brightness in red, bark in green and local depth in blue for relighting.
@@ -368,7 +370,7 @@ export function plantForest(
     const wild = wooded(x, z)
     if (
       y < 0.28 ||
-      (!highRidge && y > (wild || (z < -1340 && x > 90) ? 324 : 221)) ||
+      (!highRidge && y > (wild || (z < -1340 && (x > 90 || Math.abs(x - ancientTree.x) < 360)) ? 324 : 221)) ||
       onRunway(x, z) ||
       courtyard(x, z, 2.3) ||
       nearBridge(x, z) || spanAt(x, z, 5) ||
@@ -398,15 +400,25 @@ export function plantForest(
     const k = (maple ? .93 + .29 * shade : .83 + .45 * shade) * (.82 + .31 * random())
     const species = (maple || wild ? 0 : 2) + Math.floor(random() * 2)
     const exposed = !maple && (slope > .97 || y > 132) && species === 3
-    group.anchors.push(x, y - 0.5, z, exposed ? models.length - 1 : species)
-    group.tints.push(color.r * k, color.g * k, color.b * k + (1 - shade) * .018, h)
+    // Reserve the line of sight through the garden gate without changing
+    // the random sequence for trees in distant valleys.
+    const gardenLane = Math.abs(x-herbs.x) < 46 && Math.abs(z-herbs.z) < 46 &&
+      Math.abs((x-herbs.x)*Math.cos(herbs.angle)-(z-herbs.z)*Math.sin(herbs.angle)) < 10 &&
+      (z-herbs.z) > 7
+    if (!gardenLane) {
+      group.anchors.push(x, y - 0.5, z, exposed ? models.length - 1 : species)
+      group.tints.push(color.r * k, color.g * k, color.b * k + (1 - shade) * .018, h)
+    }
     if (random() < 0.72) {
       const u = x + random() * 9 - 4,
         v = z + random() * 9 - 4,
         g = ground(u, v)
       if (g > 0.2 && !onRunway(u, v) && !courtyard(u, v, 1.2)) {
-        group.anchors.push(u, g - 0.64, v, Math.floor(random() * 2))
-        group.tints.push(0.168 * k, 0.228 * k, 0.109 * k, 2.45 + random() * 3.3)
+        const brush = Math.floor(random() * 2), height = 2.45 + random() * 3.3
+        if (!gardenLane) {
+          group.anchors.push(u, g - 0.64, v, brush)
+          group.tints.push(0.168 * k, 0.228 * k, 0.109 * k, height)
+        }
       }
     }
   }
@@ -420,6 +432,22 @@ export function plantForest(
     shadow(x, z, h)
   }
   for (const [i, [x, back, h, tint]] of gateTrees.entries()) plant(x, cliff.z + back, h, tint, i % 2)
+  cragTrees(plant, models.length - 1)
+  for (let i=0; i<310; i++) {
+    const z = laneStart + 3 + (laneEnd-laneStart-6) * i/310
+    const x = laneCenter(z) + (i%3 ? -1 : 1) * (laneWidth(z)+1.15+2*(1+noise(i,8)))
+    if ((i%3 && Math.abs(z-teaHouse.z) < 6.3) || noise(.18*z,i%3) < -.23) continue
+    plant(x,z,1.5+.64*noise(9,i),[0x526322,0x817022,0x5d771b,0x943a1b][i%4],i%2)
+  }
+  for (let i = 1; i < 28; i++) {
+    if (i === 13 || i === 14 || i === 15 || i === 16) continue
+    const z = laneStart + (laneEnd - laneStart) * i / 28
+    const side = i%2 ? -1 : 1
+    const x = laneCenter(z) + side * (laneWidth(z) + 4.1 + 1.9 * Math.sin(i*2.5))
+    const pine = i % 4 === 0
+    plant(x, z, pine ? 11.7 : 7.6 + Math.sin(2*i)*1.8, pine ? 0x2f5142 : [0x9a311a,0xf59523,0xd04c19][i%3],
+      pine ? models.length - 1 : i % 2)
+  }
   // Tall broadleaf stands form a broken canopy. Keep the water open even
   // when the large, wind-blown crowns are shown at full detail.
   for (let i = 0; i < 370; i++) {
@@ -433,6 +461,17 @@ export function plantForest(
   // The narrow strips outside the paved court are deliberately excluded
   // from the scatter pass. Keep the approach and both mooring lines open.
   const p = new T.Vector3()
+  for (const [x,z,base,h,tint,species] of [
+    [gardenMaple.x,gardenMaple.z,terrace(3),11.3,0xed6324,0],
+    [-17.9,2.7,terrace(1),6.6,0xbe2925,1], [-21.5,-12,2.8,13,0xce3e15,0],
+    [17.6,6.6,.6,6.1,0xce3050,1], [16.4,-11.9,9,7.1,0x516139,2],
+    [19.6,.1,3,8.7,0x48633e,1],[-20.7,13.3,.1,8,0x486345,2],
+    [9.4,-18.3,4,11.6,0x365744,2],[-12,-19.1,4.2,12.1,0xf07824,1],
+  ]) {
+    world(herbs,p.set(x,base,z),p)
+    plant(p.x,p.z,h,tint,species,p.y)
+    if (species === 0) leaves.push(p.x,p.y+h*.8,p.z,.58)
+  }
   for (const side of [-1, 1]) {
     world(mainHall, p.set(side * 21, 11.2, -4), p)
     plant(p.x, p.z, 16.2, side > 0 ? 0xec7820 : 0xd75613, side > 0 ? 1 : 0, p.y)

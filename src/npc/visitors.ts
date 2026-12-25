@@ -385,6 +385,26 @@ function travellerGeometry() {
     ],
     dark
   )
+  // The keeper has a cropped beard following the jaw and temples. These
+  // rings use the same head transform as the portrait in the crowd batch.
+  part = 8
+  piece([
+    [1.423,.009,.013,-.176],
+    [1.438,.04,.037,-.171],
+    [1.46,.061,.049,-.161],
+    [1.484,.074,.055,-.152],
+    [1.501,.076,.047,-.144],
+    [1.529,.078,.031,-.122],
+    [1.556,.078,.025,-.112],
+  ],0xe0dcd0,.048,false,22)
+  for (const side of [-1,1]) {
+    piece([
+      [1.481,.004,.005,-.185,.054*side],
+      [1.497,.014,.012,-.196,.039*side],
+      [1.51,.019,.01,-.206,.021*side],
+      [1.516,.011,.006,-.208,.013*side],
+    ],0xe2dfd3,.045,false,9)
+  }
   part = 5
   piece(
     [
@@ -480,7 +500,8 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
         float sleeve=1.-smoothstep(.96,1.51,pos.y);
         float side=sign(part);
         float swing=duty.x*pose.w;
-        float reach=duty.z*pose.w;
+        bool keeper=costume==5.;
+        float reach=duty.z*pose.w*(keeper ? .49 : 1.);
         float bow=duty.w*pose.w;
         float sit=duty.y;
         vec3 wrist=vec3(.29+.18*swing,.93+.66*swing,-.2-.35*swing);
@@ -516,17 +537,27 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
             pos.x-=side*sleeve*(sit*.2+bow*.21+reach*.12);
             pos.y+=sleeve*(bow*.32+sit*.11-reach*.21);
             pos.z-=sleeve*(sit*.13+bow*.29+reach*.34);
+            if(keeper && side>0.) {
+              float hand=sleeve*(1.-reach*1.6);
+              pos.x-=.074*hand;
+              pos.y+=.16*hand;
+              pos.z-=.21*hand;
+            }
           }else if(abs(part)==3.){
             pos.y-=.382*motion.x*stand;
             pos.x*=1.-.36*stand*motion.x;
             pos.z-=.76*motion.x*stand;
-          }else if(part==4.){
+          }else if(part==4. || part==8.){
             pos.y+=.059;
             pos.z-=stand*.46*motion.x;
             pos.y-=stand*.38*motion.x;
             if(slender)pos.y-=.17*stand*motion.x;
             pos.x+=stand*.019*idle;
             pos.z-=pose.w*.036;
+            if(keeper && motion.x>0.){
+              pos.z=.05-.08*motion.x;
+              pos.y=1.68-.077*motion.x;
+            }
           }else{
             float hem=1.-smoothstep(.35,.98,pos.y);
             pos.y-=.14*stand*motion.x;
@@ -546,6 +577,7 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
           pos.x+=motion.x*(.091*sin(phase)+.051*sin(time*2.6+pos.z*4.))*(1.-.64*stand);
           pos.y+=motion.x*.069*cos(phase)*(1.-.71*stand);
         }
+        if(part==8. && !keeper) pos=vec3(0.);
         if(slender && part!=4. && part!=5.)pos.x*=.84+.16*smoothstep(.25,1.,abs(pos.y-1.05));
         p=(instanceMatrix*vec4(pos,1.)).xyz;
         n=mat3(instanceMatrix)*normal;
@@ -555,6 +587,16 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
         if(bracers && motion.y>0. && position.y<=1.022)shade=vec3(.24,.18,.15);
         if(motion.y>0.)shade*=.96+.065*cos(12.*atan(position.z,position.x)+position.y*5.);
         if(costume==3. && (part==7. || abs(part)==3.))shade=vec3(.68,.18,.11);
+        if(keeper){
+          if(part==4. && baseTint.r<.2)shade=vec3(.68,.67,.63)*(.83+position.y-1.52);
+          if(part==8.) shade*=.91+.085*sin(position.x*824.+position.y*78.);
+          if(part==6. || motion.y>0.) {
+            float fold=cos(17.*atan(position.z,position.x)+3.*position.y);
+            shade=mix(vec3(.81,.586,.286),vec3(1.,.817,.572),
+              .13+.82*smoothstep(.068,.17,abs(position.x)));
+            shade*=.94+.091*fold+.057*cos(position.y*18.+fold)-.12*smoothstep(1.37,1.49,position.y);
+          }
+        }
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
       }`,
     fragmentShader:
@@ -574,7 +616,15 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
         float sunlit=max(0.,dot(norm,sun));
         float rim=pow(1.-max(0.,dot(norm,view)),3.);
         vec3 lit=shade*(.67+.26*norm.y+.55*sunlit)+rim*vec3(.3,.25,.17);
-        if(visage.y>0.)lit=complexion(visage.xyz,visage.w,0.)*(.87+.21*sunlit+.06*norm.y);
+        if(visage.y>0.){
+          float blink=visage.w==3.?smoothstep(.96,1.,sin(time*1.34)):0.;
+          lit=complexion(visage.xyz,visage.w,blink)*(.87+.21*sunlit+.06*norm.y);
+        }
+        if(visage.y>0. && visage.w==3.){
+          float brow=1.-smoothstep(.024,.061,abs(visage.y-.356));
+          float silver=max(brow,1.-smoothstep(.12,.235,visage.y));
+          lit=mix(lit*vec3(.93,.89,.84),vec3(.67,.66,.62),silver*(1.-smoothstep(.17,.52,lit.r)));
+        }
         gl_FragColor=vec4(haze(lit,p),1.);
       }`,
   })
@@ -717,11 +767,17 @@ export function makeVisitors(scene: T.Scene, uniforms: WorldUniforms, common: st
       // Lower the practice sword while someone crosses the sparring lane.
       if (pilot.role === 'practice')
         state.gesture = T.MathUtils.lerp(-.32, state.gesture, T.MathUtils.smoothstep(p.distanceToSquared(rider), 2.25 ** 2, 3.35 ** 2))
+      if (pilot.topic === 'beds' && Math.abs(p.y-rider.y)<1.6) {
+        const attention = 1 - T.MathUtils.smoothstep(p.distanceToSquared(rider), 2.2 ** 2, 5 ** 2)
+        const angle = Math.atan2(p.x-rider.x,p.z-rider.z)-state.face
+        state.face += attention*Math.atan2(Math.sin(angle),Math.cos(angle))
+        state.gesture *= 1-.86*attention
+      }
       const opacity = coverage(p, camera.position, pilot === talking)
       if (pilot === talking) {
-        const listener = uniforms.rider.value
+        const listener = pilot.topic === 'beds' ? camera.position : uniforms.rider.value
         state.face = Math.atan2(p.x - listener.x, p.z - listener.z)
-        state.gesture = 0.38
+        state.gesture = pilot.topic === 'beds' ? 0 : .38
       } else if (pilot === line?.actor) {
         if (!pilot.role) {
           state.gesture = 0.44 * state.gesture + 0.46 * line.emphasis

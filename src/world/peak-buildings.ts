@@ -1,6 +1,7 @@
 import * as T from 'three'
 import type { Site } from './valley.ts'
-import { workshop, lecture, quarters, houses, peakTrees, spans, spanHeight, pavingHeight } from './peaks.ts'
+import { workshop, lecture, quarters, houses, peakTrees, spans, spanHeight, pavingHeight,
+  laneStart, laneEnd, laneHeight, laneWidth, laneCenter, teaHouse } from './peaks.ts'
 
 interface Tools {
   paint(geometry: T.BufferGeometry, color: number, surface?: number): void
@@ -45,8 +46,17 @@ export function makePeakBuildings({ box, paint, roof, line, finish }: Tools) {
         const length = side ? d : w
         const fixed = s * ((side ? w : d) - .18)
         const span = spans.find(b => b.east === side && (s > 0 ? b.from : b.to) === site)
-        const center = span ? span.cross - (side ? site.z : site.x) : 0
-        const portions = span ? [[-length, center - 2.25], [center + 2.25, length]] : [[-length, length]]
+        const path = !side && ((site === lecture && s > 0) || (site === quarters && s < 0))
+        const holes = []
+        if (span) holes.push(span.cross - (side ? site.z : site.x))
+        if (path) holes.push(laneCenter(site.z + s*d) - site.x)
+        const portions = []
+        let left = -length
+        for (const center of holes.sort((a,b) => a-b)) {
+          portions.push([left, center - 2.25])
+          left = center + 2.25
+        }
+        portions.push([left, length])
         for (const [a, b] of portions) {
           const n = Math.ceil((b - a) / 3.4), mid = (a + b) / 2
           for (let i = 0; i <= n; i++) {
@@ -285,6 +295,80 @@ export function makePeakBuildings({ box, paint, roof, line, finish }: Tools) {
     bridge.position.copy(origin)
     return bridge
   })
+  // Flagstones follow the actual cross-sections, including the transverse
+  // joints around bends. The entire path and its furnishings batch together.
+  const origin = new T.Vector3(teaHouse.x, teaHouse.y, teaHouse.z)
+  function edge(z: number, side: number, h = 0) {
+    return new T.Vector3(laneCenter(z) + side * laneWidth(z), laneHeight(z) + h, z).sub(origin)
+  }
+  const n = 248
+  const stones = [0xb6a994,0x9f9786,0xaba18d,0xafa692,0x968f80]
+  const joint = (i: number) => laneStart + (laneEnd-laneStart)*i/n
+  for (let j = 0; j < n; j++) {
+    const split = .24 * Math.sin(17*j)
+    for (const [a,b] of [[-1,-.86],[-.86,split-.28],[split-.28,split+.28],[split+.28,.86],[.86,1]]) {
+      const border = (a === -1 && Math.abs(joint(j)-teaHouse.z)>2.1) || b === 1
+      const geo = cube.clone()
+      const p = geo.attributes.position
+      for (let i = 0; i < p.count; i++) {
+        const z = joint(j + (p.getZ(i) > 0 ? .991 : .009))
+        const side = p.getX(i) > 0 ? b-.003 : a+.003
+        const q = edge(z, side, p.getY(i) < 0 ? -.75 : border ? .075 : 0)
+        p.setXYZ(i,q.x,q.y,q.z)
+      }
+      geo.computeVertexNormals()
+      paint(geo, border ? 0x786e60 : stones[(j*3 + Math.round(3+2*a))%stones.length])
+    }
+    if (j % 19 === 4 || j === n-4) {
+      for (const s of sides) {
+        const p = edge(joint(j), s*1.045)
+        box(p.x,p.y+.25,p.z,.51,1.52,.51,slate)
+        box(p.x,p.y+1,p.z,.79,.16,.79,stone)
+        box(p.x,p.y+1.32,p.z,.47,.58,.47,0xffcb71)
+        for (const sign of sides) for (const k of sides)
+          box(p.x+.23*sign,p.y+1.34,p.z+.23*k,.052,.6,.052,dark)
+        paint(new T.CylinderGeometry(.21,.69,.34,4).rotateY(Math.PI/4)
+          .translate(p.x,p.y+1.76,p.z).toNonIndexed(),0x3f4a49)
+        box(p.x,p.y+1.98,p.z,.165,.18,.165,gold)
+      }
+    }
+    if (j%4 === 0 && (j>8 && j<91 || j>133 && j<236)) {
+      const p = edge(joint(j),1.02)
+      box(p.x,p.y+.27,p.z,.17,1.72,.17,wood)
+      box(p.x,p.y+1.14,p.z,.22,.12,.22,bronze)
+      for(const h of [.47,1.01]) line([edge(joint(j),1.02,h),edge(joint(j+4),1.02,h)],.066,wood)
+    }
+  }
+  // An open tea pavilion halfway down the slope with stone stools and a
+  // low table. Leave the downhill side open towards the suspension bridge.
+  box(0,-.83,0,8.2,1.59,7.5,stone)
+  box(0,.04,0,8.48,.21,7.72,slate)
+  box(7,-.335,0,5.84,.78,3.65,stone)
+  for (const s of sides) {
+    for (const k of sides) post(s*3.49,.14,k*3.2,4.1,.18)
+    for (const x of [-2.57,2.57]) lamp(x,3.34,s*3.2,.35)
+    box(0,4.12,3.2*s,8.08,.34,.36,dark)
+    box(3.49*s,4.12,0,.36,.34,7.37,dark)
+    box(0,.64,3.12*s,6.52,.2,.56,wood)
+    for (const x of [-2.6,2.6]) box(x,.37,3.12*s,.41,.42,.37,wood)
+    paint(new T.CylinderGeometry(.41,.34,.61,10).translate(0,.45,s*1.61).toNonIndexed(),stone)
+  }
+  roof(0,4.35,0,10.35,9.7,2.57)
+  paint(new T.CylinderGeometry(.72,.89,.81,10).translate(0,.53,0).toNonIndexed(),slate)
+  paint(new T.CylinderGeometry(1.17,1.17,.15,16).translate(0,1,0).toNonIndexed(),stone)
+  // Glazed cups, a clay kettle and a stack of books.
+  for (const s of sides) {
+    paint(new T.CylinderGeometry(.116,.072,.125,10).translate(.26,1.14,s*.49).toNonIndexed(),0xcbe1c1)
+    paint(new T.CircleGeometry(.099,10).rotateX(-Math.PI/2).translate(.26,1.204,s*.49).toNonIndexed(),0x754018)
+  }
+  paint(new T.SphereGeometry(.245,12,8).scale(1,.74,1).translate(.1,1.235,0).toNonIndexed(),0x924120)
+  paint(new T.CylinderGeometry(.073,.155,.07,12).translate(.1,1.408,0).toNonIndexed(),0xb75c2d)
+  paint(new T.SphereGeometry(.042,8,5).translate(.1,1.47,0).toNonIndexed(),0x824328)
+  paint(new T.TorusGeometry(.164,.027,6,16).translate(-.1,1.27,0).toNonIndexed(),0x71331c)
+  paint(new T.CylinderGeometry(.043,.086,.27,8).rotateZ(-.91).translate(.37,1.31,0).toNonIndexed(),0x924120)
+  for (let i=0;i<3;i++) box(-.54,1.115+i*.072,.29,.46,.064,.29,i%2 ? 0xc5ac7f : 0x435864,i*.143)
+  const lane = finish()
+  lane.position.copy(origin)
   cube.dispose()
-  return { forge, armillary, school, homes, bridges }
+  return { forge, armillary, school, homes, bridges, lane }
 }

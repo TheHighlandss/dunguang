@@ -1,6 +1,7 @@
 import type { FlightInput } from '../core/input.ts'
 import * as T from 'three'
 import { bough, cave } from '../world/ravine.ts'
+import { aboveLookout, cragAt, lookout } from '../world/sky-crags.ts'
 import { Visit, canTouchDown, landingSite, piers } from '../world/courtyard.ts'
 import { ferryLanding, ferryStop, gateDepth } from '../ferry/ferry.ts'
 import { atPier, Voyage, waitTime } from '../ferry/voyage.ts'
@@ -245,7 +246,16 @@ export class Flight {
     }
     let y = p.y + this.heading.y * d + this.lift * dt
     if (y > ceiling) this.limit = '已至御剑高度上限'
-    const floor = riderFloor(x, z)
+    let floor = riderFloor(x, z)
+    if (p.y >= lookout.y && aboveLookout(x,z)) floor = Math.max(floor, lookout.y+2)
+    // Unlike a terrain height, a suspended rock can be passed on either
+    // side vertically. Slide along it instead of snapping up to its crown.
+    if (cragAt(x, Math.max(floor,y), z)) {
+      this.limit = cliffWarning
+      if (floor <= p.y && !cragAt(x,p.y,z)) p.set(x,p.y,z)
+      else if (!cragAt(p.x,y,p.z)) p.y = clamp(y,riderFloor(p.x,p.z),ceiling)
+      return
+    }
     // The bridge has open air beneath it. Stay on the side the pilot entered.
     const deck = bridgeDeck(x, z)
     if (deck !== undefined) {

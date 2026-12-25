@@ -11,6 +11,7 @@ export interface Conversation {
   answers?: string[]
   confirm?: string
   next?: ChapterId
+  casual?: boolean
 }
 
 interface Chapter extends Conversation {
@@ -27,7 +28,7 @@ export const chapters: Record<ChapterId, Chapter> = {
   letter: {
     speaker: '秦禾的传书', action: '拆开纸鹤', hint: '山门石碑旁，有只纸鹤迟迟不走。',
     pages: [
-      '师叔，我想进岳麓殿瞧一眼丹方。替沈师伯白看一年药圃，他就肯作保。这买卖，做得么？',
+      '师叔，我想进岳麓殿瞧一眼丹方。替马师伯白看一年药圃，他就肯作保。这买卖，做得么？',
       '我爹说，地里的活儿我闭着眼也会。可那是麦子啊。\n议事殿石阶下的程砚翻过旧卷，一听我要去管园，连连摆手。您替我问问，他到底瞧见了什么？',
     ],
     next: 'record', confirm: '替他问问',
@@ -37,12 +38,12 @@ export const chapters: Record<ChapterId, Chapter> = {
     pages: [
       '我哪是拦他！您看这三卷，头一个说山雾重，第二个怨虫多。最后这位倒老实，认了四个字，浇水太勤。',
       '秦禾就看见「一年」两个字。进了岳麓殿，看一个时辰还得一块灵石，拓一份得十块。他攒了多少？',
-      '咦，卷里还夹着张叶子。背面泛银，旁边画了弯月。\n这是沈师伯考人的老花样。您拿去百药园，问问他还认不认得。',
+      '咦，卷里还夹着张叶子。背面泛银，旁边画了弯月。\n这是马师伯考人的老花样。您拿去百药园，问问他还认不认得。',
     ],
     next: 'exam', confirm: '收起夹叶',
   },
   exam: {
-    speaker: '沈师兄', topic: 'beds', hint: '把那张银背的叶子带去百药园，问问田埂边的沈师兄。',
+    speaker: '马师兄', topic: 'beds', hint: '把银背的叶子带去百药园。过了木门，马师兄就在右手边。',
     pages: [
       '那张叶子还在？我年轻时夹进去的。那会儿一见苗打蔫，就舀水浇。赔了三块灵石，才学会蹲下来摸摸土。',
       '怎么，你也替秦禾来讨答案？好，你先认给我听。叶背银白，月一上来，叶子就慢慢舒开……',
@@ -52,7 +53,7 @@ export const chapters: Record<ChapterId, Chapter> = {
   choice: {
     speaker: '秦禾', hint: '到黄枫主殿前的广场，找等在石阶右边的秦禾。',
     pages: [
-      '师叔，沈师伯把旧手记借我了。第一页上，居然写着「浇水太勤」。您说程砚见的最后那卷，是不是……',
+      '师叔，马师伯把旧手记借我了。第一页上，居然写着「浇水太勤」。您说程砚见的最后那卷，是不是……',
       '我攒了两块灵石。若守园，就用它们进藏室看两个时辰。若先去传功阁听课，还能跟程砚合买些符纸。\n您刚入门时，怎么舍得拿一年去赌的？',
     ],
     answers: ['守园。先把这一味种活。', '先听课。手记留着慢慢读。'],
@@ -95,7 +96,7 @@ export const secrets = {
   bow: ['纸鹤还乡', '三只纸鹤从船头飞起，最小的一只，翅膀是拿旧家书折的。', '掌舟人说，开船后，去船头站一站。'],
   spring: ['金鳞逆水', '潭里那尾金鱼跃了三回。最后一回，差点衔走我的剑穗。', '西山飞瀑下，贴近深潭，瞧瞧水里。'],
   moon: ['叶背藏月', '药畦里先亮起一线银白，过了半晌，月亮才从墙头露出来。', '入夜后，到百药园的田埂间走走。'],
-  tree: ['树下旧约', '树皮上有两行小字。「等我筑了基，就回乡。」下面一行刻得深些。「不等了。」', '有个弟子说，他把回乡的日子刻在了一棵极高的树下。'],
+  tree: ['花间旧痕', '树根下有一小圈浅痕，恰好放得下一只玉瓶。旁边的草叶上，还凝着几滴花露。', '北岭的风里，偶尔有一缕极淡的菊香。'],
 }
 
 export type Secret = keyof typeof secrets
@@ -114,6 +115,8 @@ export function findSecret(flight: Flight, sky: Vector4): Secret | undefined {
 }
 
 export class Tales {
+  readonly keeper: Resident
+  readonly keeperPoint: Vector3
   readonly apprentice: Resident
   readonly residents: Resident[]
   readonly found: Set<Secret>
@@ -131,6 +134,10 @@ export class Tales {
     const apprentice = residents.find((actor) => actor.apprentice)
     if (!apprentice) throw new Error('未找到支线弟子秦禾')
     this.apprentice = apprentice
+    const keeper = residents.find(actor => actor.topic === 'beds')
+    if (!keeper) throw new Error('未找到百药园的马师兄')
+    this.keeper = keeper
+    this.keeperPoint = keeper.sample(0, new Vector3())
     this.residents = residents
     this.found = new Set((Object.keys(secrets) as Secret[]).filter((id) => Array.isArray(saved.found) && saved.found.includes(id)))
     this.companion = saved.companion !== false
@@ -173,6 +180,27 @@ export class Tales {
   nearChen(flight: Flight) {
     return !this.robe && flight.visit?.phase === 'walking' && flight.visit.court.site === glade &&
       flight.position.distanceToSquared(this.chen.point) <= 9 ** 2
+  }
+  nearKeeper(flight: Flight) {
+    if (flight.visit?.phase !== 'walking' || flight.visit.court.site !== herbs) return false
+    const d = flight.position.distanceToSquared(this.keeperPoint)
+    return d <= 9 ** 2 && (this.actor !== this.apprentice || !this.nearby(flight) ||
+      d < flight.position.distanceToSquared(this.anchor))
+  }
+  gardenTalk(sky: Vector4, time: number): Conversation {
+    if (this.stage === 'exam') return this.chapter
+    const lines = [
+      '韩师弟？哼，这回倒知道在门口收剑了。上回你从这儿掠过去，我那一匾才晒干的种子，捡了足足半日。',
+      '当年百机堂领你来，我还嫌你年纪小。如今换了人看园子，倒常想起你那三年。你是怎么把那几株月梅草养得那样好的？',
+      '要问丹方，改日再来。……哎，等等。灶上那壶水正好滚了，你去屋檐下拿两个碗来。',
+    ]
+    const line = sky.w > .45 ? '下了这半日雨，潭里都快满了。韩师弟，搭把手，把下头那条水沟里的枫叶捞一捞。'
+      : sky.z > .5 ? '别点灯。低头，从这边看过去。瞧见叶背那一层银光了么？这东西比我那只更漏还准。'
+      : this.stage === 'garden' ? '秦禾那小子，天没亮就来摸一遍土。前几日我说他手太勤，如今只敢蹲着瞧了。'
+      : this.stage === 'choice' ? '手记送到了没有？那上头有好几张丹方，可别叫那小子拿去垫了药篓。'
+      : this.robe ? '这身青衫倒眼熟。来替人讨花种的吧？先说好，只许拿花种，药苗可动不得。'
+      : lines[Math.floor(time/32) % lines.length]
+    return {speaker:'马师兄', pages:[line], confirm:'告辞', casual:true}
   }
   nearby(flight: Flight) {
     if (this.moving) return false

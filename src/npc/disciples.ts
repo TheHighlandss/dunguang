@@ -2,7 +2,7 @@ import { clearFerry, ferryPeriod, legTime } from '../ferry/ferry.ts'
 import * as T from 'three'
 import { type Site, assembly, meadow, herbs, mainHall, flightFloor } from '../world/valley.ts'
 import { surface, world } from '../world/courtyard.ts'
-import { workshop, lecture, quarters, spans } from '../world/peaks.ts'
+import { workshop, lecture, quarters, spans, laneCenter, laneStart, laneEnd, laneHeight } from '../world/peaks.ts'
 
 export interface ActorState {
   floor: number
@@ -106,6 +106,37 @@ export function apprenticePost(path?: string) {
   return patrol(mainHall, 4.8, 45, 4.8, 45, 2.1, 1)
 }
 
+// Use distance along the bends for gait and timing. Two sides of the
+// paving let the disciples pass each other without meeting head-on.
+function hillsideWalk(side: number, offset: number): Resident {
+  const path = new T.CatmullRomCurve3(Array.from({length:93}, (_,i) => {
+    const z = laneStart + (laneEnd-laneStart)*i/92
+    return new T.Vector3(laneCenter(z)+side*.88, laneHeight(z), z)
+  }))
+  const distance = path.getLength()
+  const duration = distance/1.35
+  const half = duration+2.7
+  return {
+    site: lecture,
+    sample(time, out, state) {
+      const cycle = (time+offset)%(2*half)
+      const t = cycle%half, back = cycle>=half
+      const u = Math.min(1,t/duration)
+      path.getPointAt(back ? 1-u : u,out)
+      out.y = laneHeight(out.z)
+      if (state) {
+        state.floor = out.y
+        state.walk = smoothstep(t,0,.2)*(1-smoothstep(t,duration-.19,duration))
+        state.stride = u*distance*4.62
+        state.sword = state.gesture = 0
+        const dx = laneCenter(out.z+.1)-laneCenter(out.z-.1)
+        state.face = Math.atan2(-dx,-.2) + Math.PI*((back ? 1 : 0) + smoothstep(t,duration+.4,half-.2))
+      }
+      return out
+    },
+  }
+}
+
 export function residentPaths(): Resident[] {
   return [
     duty(mainHall, 14, 40, -Math.PI / 2, 'practice'),
@@ -113,7 +144,7 @@ export function residentPaths(): Resident[] {
     duty(mainHall, -16, -3, Math.PI, 'sit'),
     duty(mainHall, -14, -3, Math.PI, 'sit', 0.6),
     duty(mainHall, -2.5, 62.6, Math.PI, 'welcome'),
-    { ...duty(herbs, 3.7, 3.37, Math.PI, 'gather'), topic: 'beds' },
+    { ...duty(herbs, 3.7, 3.37, Math.PI - .65, 'gather'), topic: 'beds' },
     { ...duty(herbs, -6.7, 9.98, 0, 'gather', 2.5), topic: 'basket' },
     ...neighbours(mainHall, 'hall', [-4.2, 48, -1.57], [-2.8, 48, 1.57]),
     patrol(mainHall, 2.4, 58, 2.4, -9, 0, 8),
@@ -148,6 +179,7 @@ export function residentPaths(): Resident[] {
     ...spans.map(({ from: site, east, start, end, cross }) =>
       patrol(site, (east ? start + 1 : cross) - site.x, (east ? cross : start + 1) - site.z,
         (east ? end - 1 : cross) - site.x, (east ? cross : end - 1) - site.z, 0, east ? 21 : 44)),
+    hillsideWalk(1, 43), hillsideWalk(-1, 199),
     { ...apprenticePost(), apprentice: true },
   ]
 }

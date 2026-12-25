@@ -2,7 +2,7 @@ import type { Waypoint } from '../world/courtyard.ts'
 import { type Vector3, Object3D } from 'three'
 import { type Site, ground, noise, boundary, basinZ, glade, meadow, mainHall, assembly, herbs } from '../world/valley.ts'
 import { ferryPose, legTime } from '../ferry/ferry.ts'
-import { lecture, quarters, spans, workshop } from '../world/peaks.ts'
+import { lecture, quarters, spans, workshop, laneStart, laneEnd, laneCenter } from '../world/peaks.ts'
 import { ravine, woodland } from '../world/ravine.ts'
 
 // Sample the collision terrain once. North is -Z, as in the flight controller.
@@ -103,6 +103,13 @@ export function makeMap(canvas: HTMLCanvasElement, places: Waypoint[]) {
       ctx.stroke()
       ctx.setLineDash([])
     }
+    ctx.beginPath()
+    for (let z = laneStart; z <= laneEnd; z += 4) {
+      ctx.lineTo((laneCenter(z) - ox) * scale, (z - oz) * scale)
+    }
+    ctx.strokeStyle = '#d5e5b6'
+    ctx.lineWidth = 1.4
+    ctx.stroke()
     ctx.strokeStyle = '#e3c37c'
     ctx.lineWidth = expanded ? 1.7 : 1.3
     for (const { east, cross, start, end } of spans) {

@@ -11,7 +11,7 @@ const chapter = computed(() =>
     ? '黄枫谷　·　游历手记'
     : page.value?.kind === 'flowers'
       ? '听风坪　·　花间赠衣'
-      : '谷中轶事　·　一年之约'
+      : page.value?.kind === 'garden' ? '百药园　·　访旧' : '谷中轶事　·　一年之约'
 )
 const panel = useTemplateRef<HTMLElement>('panel')
 watch(panel, (el) => el?.focus({ preventScroll: true }), { flush: 'post' })
@@ -26,7 +26,7 @@ watch(panel, (el) => el?.focus({ preventScroll: true }), { flush: 'post' })
     tabindex="-1"
     v-if="page"
     ref="panel"
-    :class="{ book: page.kind === 'book', flowers: page.kind === 'flowers' }"
+    :class="{ book: page.kind === 'book', flowers: page.kind === 'flowers' || page.kind === 'garden' }"
   >
     <article>
       <header>

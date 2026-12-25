@@ -229,11 +229,11 @@ function recordTales(change: Extract<GameEvent, { type: 'progress' }>['change'])
   saved = saveTales(tales.snapshot())
   emit({ type: 'progress', change, saved })
 }
-function openFolio(book: boolean = paused || !(tales.nearChen(flight) || tales.nearby(flight))) {
+function openFolio(book: boolean = paused || !(tales.nearChen(flight) || tales.nearKeeper(flight) || tales.nearby(flight))) {
   wasPaused = paused
   if (!paused) pause(true)
-  talking = book ? null : tales.nearChen(flight) ? tales.chen : tales.actor
-  folio.open(book, talking === tales.chen ? chenGift : tales.chapter)
+  talking = book ? null : tales.nearChen(flight) ? tales.chen : tales.nearKeeper(flight) ? tales.keeper : tales.actor
+  folio.open(book, talking === tales.chen ? chenGift : talking === tales.keeper ? tales.gardenTalk(world.weather,time) : tales.chapter)
   if (talking) draw(0)
 }
 function closeFolio(advanced = false) {
@@ -805,6 +805,18 @@ function draw(dt: number) {
     if (sidePanel) camera.setViewOffset(innerWidth, innerHeight, innerWidth * 0.245, 0, innerWidth, innerHeight)
     camera.fov = 44
     rider.root.visible = false
+  } else if (talking === tales.keeper) {
+    // Stay inside the gate even if the player starts the conversation from
+    // outside. A fixed reverse shot keeps the branch screens out of frame.
+    const target = tales.keeperPoint
+    const sidePanel = matchMedia('(max-height:480px) and (min-aspect-ratio:3/2)').matches && tales.stage !== 'exam'
+    const angle = herbs.angle - .62
+    const range = sidePanel ? 1.4 : 1.78
+    camera.position.set(target.x + Math.sin(angle)*range, target.y + 1.63, target.z + Math.cos(angle)*range)
+    camera.lookAt(target.x, target.y + (sidePanel ? 1.32 : 1.19), target.z)
+    if (sidePanel) camera.setViewOffset(innerWidth,innerHeight,innerWidth*.245,0,innerWidth,innerHeight)
+    camera.fov = 44
+    rider.root.visible = false
   } else if (talking) {
     const target = tales.anchor
     point.subVectors(player, target).setY(0)
@@ -853,8 +865,10 @@ function draw(dt: number) {
   const transitioning = visit && !walking
   const entrance = walking && visit.court.site === meadow && !visit.onDeck && atGate(player.x, player.z)
   const nearChen = tales.nearChen(flight)
-  const nearby = nearChen || tales.nearby(flight)
-  hud.taleLabel = nearChen ? '与陈师姐交谈' : nearby ? tales.chapter.action || '与' + tales.chapter.speaker + '交谈' : '游历手记'
+  const nearKeeper = tales.nearKeeper(flight)
+  const nearby = nearChen || nearKeeper || tales.nearby(flight)
+  hud.taleLabel = nearChen ? '与陈师姐交谈' : nearKeeper ? '与马师兄交谈' :
+    nearby ? tales.chapter.action || '与' + tales.chapter.speaker + '交谈' : '游历手记'
   hud.showTale = !transitioning && !launch
   hud.nearTale = !!nearby
   hud.launch = !!launch || !!transitioning
@@ -932,7 +946,7 @@ function draw(dt: number) {
   overlay.meters(clamp(speed / dashSpeed, 0, 1), fraction)
   omens.update(flight, eyes, !!talking)
   chen?.update(time, player, talking === tales.chen, time < showRobeUntil)
-  const listening = walking && !aboard && (!nearby || tales.revisited) && !talking
+  const listening = walking && !aboard && (!nearby || tales.revisited || (nearKeeper && tales.stage !== 'exam')) && !talking
   renderer.info.reset()
   const speaker = world.render(renderer, camera, time, speed, weather, listening, talking)
   if (walking && speaker.text) overlay.speech(point.copy(speaker.position).project(camera), speaker.text)

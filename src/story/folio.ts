@@ -49,7 +49,7 @@ export function makeFolio(
     else if (answers && !answer) choices = answers.map((label, i) => coarse ? label : (i + 1) + '　' + label)
     else choices = [confirm || (tales.stage === 'exam' ? '接过手记' : '收下纸鹤')]
     show({
-      kind: chapter === chenGift ? 'flowers' : 'talk',
+      kind: chapter === chenGift ? 'flowers' : chapter.casual ? 'garden' : 'talk',
       title: speaker,
       passage: answer ? answer.text : pages[page],
       entries: [],
@@ -82,6 +82,7 @@ export function makeFolio(
     else if (page < chapter.pages.length - 1) page++
     else if (chapter.answers && !answer) answer = tales.answer(index)
     else {
+      if (chapter.casual) return dismiss()
       if (chapter === chenGift) tales.robe = true
       else tales.complete(answer?.next ?? chapter.next)
       save(chapter === chenGift ? 'robe' : 'chapter')

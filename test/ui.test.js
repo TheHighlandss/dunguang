@@ -7,6 +7,7 @@ import { hudBuffer, useGameUI } from '../src/ui/store.ts'
 import { makeFolio } from '../src/story/folio.ts'
 import { residentPaths } from '../src/npc/disciples.ts'
 import { Tales, chenGift } from '../src/story/tales.ts'
+import { weatherAt } from '../src/world/environment/almanac.ts'
 
 test('scene selection is separate from the pause menu, HUD and saved progression', () => {
   const ui = useGameUI(createPinia())
@@ -96,6 +97,23 @@ test('exiting early leaves the gift available and confirming the last page grant
   assert.equal(ui.saveFailed, true)
   assert.equal(ui.folio.entries[0].title, '花间赠衣')
   assert.equal(tales.robe, true)
+})
+
+test('a courtesy visit to Ma never moves the quest forward or writes a save', () => {
+  for(const stage of ['letter','record','choice','garden','lecture']) {
+    const { ui, tales, folio, changes, closed } = conversation(stage,true)
+    const before=tales.snapshot()
+    folio.open(false,tales.gardenTalk(weatherAt(0,'day'),65))
+    assert.equal(ui.folio.title,'马师兄')
+    assert.deepEqual(ui.folio.choices,['告辞'])
+    folio.reply(0)
+    assert.deepEqual(tales.snapshot(),before)
+    assert.deepEqual(changes,[])
+    assert.deepEqual(closed,[false])
+  }
+  const {tales}=conversation('exam')
+  assert.equal(tales.gardenTalk(weatherAt(0,'rain'),1),tales.chapter)
+  assert.equal(tales.actor,tales.keeper)
 })
 
 test('numeric keys and pointer replies use the same herb test and only commit after confirmation', () => {

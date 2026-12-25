@@ -3,7 +3,9 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { makePalace, palaceSurfaces } from './palace.ts'
 import { makePeakBuildings } from './peak-buildings.ts'
-import { beds, stairs } from './courtyard.ts'
+import { lookout } from './sky-crags.ts'
+import { gardenBuildings, hangingPeaks } from './garden-buildings.ts'
+import { stairs } from './courtyard.ts'
 import {
   type Site, assembly, herbs, meadow, bridge, deckHeight, archZ, cliff, trailLights, noise, ground,
 } from './valley.ts'
@@ -67,7 +69,30 @@ function architecture(stoneMap: T.IUniform<T.Texture>, rider: T.IUniform<T.Vecto
       float coarse=texture2D(patina,st*.046).r;
       float close=1.-smoothstep(88.,250.,length(vViewPosition));
       diffuseColor.rgb*=.57+.93*grit+.64*coarse;
-      if(surfaceType>14.5){
+      if(surfaceType>17.5){
+        vec3 detail=texture2D(noiseMap,st*.069).gba;
+        float grain=texture2D(patina,st*.86).r;
+        float moss=smoothstep(.43,.71,dot(detail,vec3(.46,.34,.20))-.19+.46*grain);
+        float slope=max(0.,localFace.y);
+        float variation=texture2D(noiseMap,st*.015).g;
+        float soil=1.-step(18.5,surfaceType);
+        diffuseColor.rgb*=(.34+.67*grain+.61*grit)*(.59+.41*slope);
+        diffuseColor.rgb*=mix(vec3(1.),vec3(.35,.61,.18),moss*(.36+.42*soil+.21*slope));
+        diffuseColor.rgb*=.55+.82*variation+.24*detail.b;
+        if(surfaceType>19.5){
+          float split=texture2D(patina,st*.165).r;
+          float curl=sin(st.y*4.+2.2*detail.r+st.x*.94);
+          diffuseColor.rgb*=vec3(.98,1.,1.1)*(.42+split*1.18+.37*curl);
+        }else{
+          vec2 uv=localPoint.xz;
+          float eave=max(abs(uv.x+5.)-7.6,abs(uv.y+13.1)-4.5);
+          float gate=max(abs(uv.x)-4.6,abs(uv.y-6.65)-1.9);
+          float bed=max(abs(uv.x)-20.,abs(uv.y-13.3)-2.8);
+          float edge=min(min(gate,eave),max(bed,1.14-abs(uv.x)));
+          float light=smoothstep(-.8,1.28,edge+.45*(detail.r-.5));
+          diffuseColor.rgb*=mix(vec3(.41,.47,.53),vec3(1.2,1.09,.97),light);
+        }
+      }else if(surfaceType>14.5){
         vec2 p=localPoint.xz;
         vec2 uv=p*vec2(.73,1.14);
         uv.x+=.5*mod(floor(uv.y),2.);
@@ -371,63 +396,40 @@ export function makeLandmarks(
 
   const { palace, furnishings } = makePalace({ box, paint, line, finish })
   const peaks = makePeakBuildings({ box, paint, line, roof, finish })
+  // Open the southern balustrade towards the landing. The two lamps
+  // mark the clear strip even when the rest of the roof is in shadow.
+  box(0,-2.5,0,17.75,4.83,21.8,0x978c7e)
+  box(0,-.18,0,18,.36,22,stone)
+  box(0,.016,10.63,11.76,.032,.15,gold)
+  box(0,.75,-10.8,17.8,.16,.23,beams)
+  for(let j=-2;j<=2;j++) box(2.94*j,.51,-10.8,.29,1.02,.29,beams)
+  for (const i of [-1,1]) {
+    for (const j of [-1,1]) {
+      box(i*5,3,j*3.8-2,.52,6,.52,red)
+      box(i*5,.37,j*3.8-2,.84,.74,.84,0x555353)
+      box(i*5,5.6,j*3.8-2,1.34,.47,1.34,beams)
+      box(i*5,.81,j*3.8-2,.62,.14,.62,gold)
+      paint(new T.SphereGeometry(.46,10,7).scale(1,1.63,1).translate(i*4.6,4.64,j*4.4-2).toNonIndexed(),0xffb65d)
+      for (const h of [3.94,5.34]) box(i*4.6,h,j*4.4-2,.46,.1,.46,gold)
+      box(i*4.6,5.51,j*4.4-2,.056,.31,.056,beams)
+      box(i*4.6,3.66,j*4.4-2,.09,.62,.09,red)
+    }
+    box(8.8*i,.75,0,.23,.16,21.8,beams)
+    box(i*7.36,.75,10.8,2.95,.16,.23,beams)
+    box(i*5.88,.62,10.8,.46,1.25,.46,beams)
+    box(i*5.88,1.45,10.8,.48,.54,.48,0xffcb71)
+    box(i*5.88,1.75,10.8,.69,.11,.69,roofTile)
+    box(i*5.88,.012,7.82,.083,.024,5.56,gold)
+    for(let j=-3;j<=3;j++)box(8.8*i,.51,j*3.6,.29,1.02,.29,beams)
+  }
+  box(0,5.93,-2,12,.61,9,beams)
+  roof(0,6.24,-2,16,13,4.26)
+  finish(lookout)
 
-  // Channels divide the herb beds around a pair of bamboo cottages.
-  box(0, 0.02, 0, 41, 0.19, 37, 0x795636)
-  for (const s of [-1, 1]) {
-    for (const z of [-18.4, 18.4]) box(s * 12, 0.96, z, 17, 1.92, 0.41, 0xc1b18a)
-    box(s * 20.4, 0.96, 0, 0.4, 1.92, 37, 0xc1b18a)
-    box(s * 20.4, 2, 0, 0.9, 0.32, 37.9, roofTile)
-    for (const z of [-18.4, 18.4]) box(s * 12, 2, z, 17, 0.32, 0.88, roofTile)
-    box(s * 2.94, 2.22, 18.35, 0.4, 4.4, 0.43, beams)
-    for (let j = -3; j <= 3; j++) box(s * 4 + j, 1.5, 0.27, 0.15, 3, 0.14, beams)
-    roof(s * 4, 2.62, -2.5, 9.32, 7.7, 2.8, true)
-    lantern(s * 3.7, 0.19, 17, 1.21)
-  }
-  box(0, 1, -18.4, 7, 2, 0.41, 0xc1b18a)
-  box(0, 2, -18.4, 7.4, 0.32, 0.88, roofTile)
-  box(0, 4.01, 18.35, 7, 0.63, 0.5, beams)
-  roof(0, 4.4, 18.35, 9.55, 4.12, 1.66)
-  for (const x of [-13.18, -6.87, 0, 6.87, 13.18]) box(x, 0.132, 0, 0.52, 0.035, 35, 0x517977)
-  for (const z of [-9.975, 9.975]) box(0, 0.143, z, 38, 0.038, 0.64, 0x486773)
-  for (let i = 0; i < 12; i++) box(0, 0.226, 1.24 + i * 1.45, 1.76, 0.16, 1.33, stone)
-  for (const side of [-1, 1]) {
-    const u = 4 * side
-    box(u, 1.37, -2.5, 7.21, 2.54, 5.3, 0x885c36)
-    for (let i = -23; i <= 23; i++) {
-      box(u + i * 0.151, 1.38, 0.17, 0.125, 2.54, 0.055, i % 3 ? 0xa47c51 : 0x966e45)
-    }
-    box(u, 2.42, 0.35, 7.49, 0.28, 0.32, beams)
-    box(u, 0.36, 0.29, 7.36, 0.46, 0.22, dark)
-    for (const k of [-1, 1]) {
-      const x = u + k * 2.92
-      box(x, 2.38, 0.92, 0.043, 0.85, 0.043, beams)
-      paint(
-        new T.SphereGeometry(0.17, 12, 8).scale(1, 1.46, 1).translate(x, 2.09, 0.92).toNonIndexed(),
-        0xf39240
-      )
-      for (const y of [1.88, 2.3]) box(x, y, 0.92, 0.19, 0.06, 0.19, beams)
-      box(x, 1.72, 0.92, 0.032, 0.29, 0.032, red)
-    }
-    for (let j = -4; j <= 4; j++) box(u + j * 0.151, 1.35, 0.39, 0.134, 2.05, 0.062, j ? 0x69372a : beams)
-    for (const y of [0.5, 1.1, 2.19]) box(u, y, 0.43, 1.47, 0.086, 0.1, beams)
-    box(4 * side, 1.35, 0.26, 1.48, 2.34, 0.22, beams)
-    for (const d of [-2.28, 2.28]) {
-      box(4 * side + d, 1.73, 0.26, 1.36, 1.13, 0.18, paper)
-      for (let i = -4; i <= 4; i++) box(u + d + i * 0.164, 1.73, 0.39, 0.039, 1.17, 0.05, beams)
-      for (let i = -2; i <= 2; i++) box(u + d, 1.73 + i * 0.271, 0.39, 1.4, 0.046, 0.08, beams)
-      box(u + d, 1.09, 0.39, 1.65, 0.115, 0.26, beams)
-    }
-  }
-  for (const { x, z } of beds) {
-    box(x, 0.34, z, 5.36, 0.43, 5.48, 0x543826)
-    box(x, 0.52, z, 5.24, 0.11, 5.35, 0x354628)
-    for (const side of [-1, 1]) {
-      box(x + side * 2.64, 0.55, z, 0.087, 0.18, 5.43, 0x896349)
-      box(x, 0.55, z + side * 2.68, 5.36, 0.18, 0.087, 0x896349)
-    }
-  }
+  gardenBuildings({ box, paint, line })
   const garden = finish(herbs)
+  hangingPeaks({ paint })
+  finish(herbs)
   const start = bridge.west + 8,
     end = bridge.east - 7,
     length = end - start

@@ -1,8 +1,11 @@
+import { gardenSky, gardenSurface, gardenWall, arch as gardenArch } from './garden.ts'
 import type { Flight } from '../flight/flight.ts'
 import type { FlightInput } from '../core/input.ts'
 import { MathUtils, Vector3 } from 'three'
 import { bough, boughTop, cave } from './ravine.ts'
-import { bridgeCourt, onPeak, peakClearance, peakCourts, peakSurface, peakWall, spanAt, spanHeight } from './peaks.ts'
+import { aboveLookout, lookout } from './sky-crags.ts'
+import { bridgeCourt, onPeak, peakClearance, peakCourts, peakSurface, peakWall, spanAt, spanHeight,
+  onLane, laneHeight, lecture, quarters, teaHouse, inPavilion } from './peaks.ts'
 import {
   type Site, assembly, mainHall, glade, gladeRadius, ancientTree, herbs, meadow, fieldPoint, flightFloor,
   atGate, besideStele, gateObstacle, underArch,
@@ -29,14 +32,7 @@ export const piers = new Map([
   [meadow, { x: -5, edge: -36.5, side: -1, halfWidth: 2.08, height: 0.16 }],
   [mainHall, { x: 0, edge: 72, side: 1, halfWidth: 3.4, height: 0.27 }],
 ])
-export const beds: { x: number, z: number, kind: number }[] = []
-for (let row = 0; row < 5; row++) {
-  for (let column = 0; column < 6; column++) {
-    if ((row === 2 || row === 1) && column >= 1 && column <= 4) continue
-    const x = (column - 2.5) * 6.31 + Math.sign(column - 2.5) * 0.56
-    beds.push({ x, z: (row - 2) * 6.65, kind: (row + column * 3) % 5 })
-  }
-}
+export { beds } from './garden.ts'
 
 const courts = [
   { site: assembly, name: '议事殿', entry: 25.15 },
@@ -47,7 +43,10 @@ const courts = [
   { site: glade, name: '听风坪', entry: 40 },
 ]
 
-export type Court = typeof courts[number] & { onDeck?: false, onBridge?: boolean }
+export type Court = typeof courts[number] & { onDeck?: false, onBridge?: boolean, onLane?: boolean }
+function laneCourt(z: number) {
+  return z < (lecture.z + quarters.z) / 2 ? lecture : quarters
+}
 
 export function local(site: Site, p: Vector3, out: Vector3) {
   const c = Math.cos(site.angle),
@@ -93,6 +92,8 @@ export function inGlade(p: Vector3) {
 }
 
 export function landingSite(p: Vector3): Court | null {
+  if (p.y > lookout.y && p.y < lookout.y + landingHeight && aboveLookout(p.x,p.z))
+    return { site: lookout, name: '悬峰 · 望峡亭', entry: 8 }
   if (Math.abs(p.x - cave.x) < 8 && p.y >= cave.y && p.y < 11.2 && aboveCourt(cave, p) &&
       surface(cave, relative.x, relative.z) !== null) return { site: cave, name: '古木涧 · 水帘洞府', entry: 0 }
   if (Math.abs(p.x - bough.x) < 10 && aboveCourt(bough, p)) {
@@ -100,6 +101,11 @@ export function landingSite(p: Vector3): Court | null {
     if (gap >= 0 && gap < 12) return { site: bough, name: '古木涧 · 虬枝', entry: 0 }
   }
   const span = spanAt(p.x, p.z)
+  if (onLane(p.x,p.z)) {
+    const height = p.y - laneHeight(p.z)
+    return height >= 0 && height < landingHeight
+      ? { site: laneCourt(p.z), name: '松风径', entry: 0, onLane: true } : null
+  }
   if (span) {
     const site = bridgeCourt(p.x, p.z)
     const height = p.y - spanHeight(span, span.east ? p.x : p.z)
@@ -165,6 +171,12 @@ function palaceSurface(u: number, z: number) {
 // A null surface is a wall, an obstacle or a drop beyond the playable edge.
 export function surface(site: Site, x: number, z: number) {
   const u = Math.abs(x)
+  if (site === lookout) {
+    if (u > site.width-.65 || Math.abs(z) > site.depth-.65) return null
+    if (z > 10 && Math.abs(u-5.88)<.6) return null
+    if (Math.abs(u-5) < .81 && Math.abs(Math.abs(z+2)-3.8) < .81) return null
+    return 0
+  }
   if (site === bough)
     return u <= site.width && Math.abs(z) <= site.depth ? boughTop(z) - site.y : null
   if (site === cave)
@@ -189,14 +201,7 @@ export function surface(site: Site, x: number, z: number) {
     if (Math.abs(x + 5) < 2.75 && z < -28) return 0.16
     return p.y - meadow.y
   }
-  if (site === herbs) {
-    if (u > 19.77 || Math.abs(z) > 17.77 || (u < 8.06 && z > -5.52 && z < 0.78)) return null
-    if (z > 16.19 && u > 2.41 && u < 4.51) return null
-    for (const bed of beds) {
-      if (Math.abs(x - bed.x) < 2.99 && Math.abs(z - bed.z) < 3.03) return null
-    }
-    return u < 0.92 && z > 0.55 ? 0.306 : 0.115
-  }
+  if (site === herbs) return gardenSurface(x, z)
   if (z < 1.94 || z > 28.42 || u > 29.32) return null
   if (z < 6.15 && u > 22.55) return null
   if (z > 15.9 && z < 16.25 && u > 4.65) return null
@@ -218,15 +223,17 @@ export function surface(site: Site, x: number, z: number) {
 
 function openSkyAt(site: Site, x: number, z: number) {
   const u = Math.abs(x)
+  if (site === lookout) return aboveLookout(site.x+x,site.z+z)
   if (site === bough || site === cave) return true
-  if (onPeak(site)) return peakClearance(site, x, z) <= 10
+  if (onPeak(site)) return peakClearance(site, x, z) <= 10 &&
+    Math.max(Math.abs(site.x+x-teaHouse.x), Math.abs(site.z+z-teaHouse.z)) > 5.8
   if (site === mainHall) {
     if (z > 19) return u < 22 || (z > 31 && (u < 25 || u > 35 || z < 40))
     return z > -8 && z < 6.8 && u < 30 && Math.hypot(u - 21, z + 4) > 9
   }
   if (site === meadow) return !underArch(site.x + x, site.z + z)
   if (site === glade) return true
-  if (site === herbs) return !((u < 9 && z > -6.65 && z < 1.72) || (u < 5.2 && z > 15.88))
+  if (site === herbs) return gardenSky(x, z)
   return z > 3.5 && !(u > 7 && z > 8.2 && z < 15.9) && !(u > 21.35 && z < 5.5)
 }
 
@@ -244,7 +251,7 @@ export function canTouchDown(site: Site, position: Vector3) {
 
 const summonTime = 1.16
 export class Visit {
-  court: { name: string, site: Site, entry?: number, onBridge?: boolean }
+  court: { name: string, site: Site, entry?: number, onBridge?: boolean, onLane?: boolean }
   readonly point: Vector3
   readonly from: Vector3
   readonly to: Vector3
@@ -274,7 +281,7 @@ export class Visit {
     this.from = flight.position.clone()
     this.to = new Vector3()
     if (court.entry === undefined) return
-    if (court.onBridge || court.site === bough || court.site === cave) inPlace = true
+    if (court.onBridge || court.onLane || court.site === lookout || court.site === bough || court.site === cave) inPlace = true
     if (inPlace || court.site === glade ||
         (court.site === meadow && atGate(this.from.x, this.from.z) &&
          !gateObstacle(this.from.x, this.from.z) && !underArch(this.from.x, this.from.z))) {
@@ -310,7 +317,7 @@ export class Visit {
         : court.site === meadow
         ? 12
         : court.site === herbs
-        ? 13
+        ? 19
         : back
         ? 40
         : 19
@@ -333,7 +340,7 @@ export class Visit {
     return openSkyAt(this.court.site, this.point.x, this.point.z)
   }
   // Keep the chase camera above steps, and pull it forward before it
-  // crosses the hall facade or either cottage when the player turns.
+  // crosses the hall facade or the garden gate when the player turns.
   cameraLimit(yaw: number, radius: number) {
     const { site } = this.court
     const { x, y, z } = this.point
@@ -366,10 +373,11 @@ export class Visit {
         break
       }
       if (
-        (site === herbs && u < 7.96 && v > -5.56 && v < 0.69) ||
+        (site === herbs && (gardenWall(x + d * dx, v) ||
+          (Math.abs(v - gardenArch) < 1.35 && u < 4.5 && (u > 1.74 || y + d * .51 > 3.1)))) ||
         (site === assembly && v < 1.75 && u < 19.7)
       ) {
-        radius = Math.max(2.45, d - 0.28)
+        radius = Math.max(site === herbs ? .6 : 2.45, d - 0.28)
         break
       }
       const ground = surface(site, x + d * dx, v)
@@ -378,7 +386,9 @@ export class Visit {
     return { radius, rise }
   }
   takeOff(p: Vector3) {
-    if (this.phase !== 'walking' || !this.openSky) return false
+    const gate = this.court.site === herbs && Math.abs(this.point.x) < 1.72 &&
+      Math.abs(this.point.z - gardenArch) < 1.93
+    if (this.phase !== 'walking' || (!this.openSky && !gate)) return false
     this.waiting = false
     this.phase = 'rising'
     this.facing = MathUtils.euclideanModulo(this.facing + Math.PI, Math.PI * 2) - Math.PI
@@ -386,7 +396,15 @@ export class Visit {
     this.from.copy(p)
     this.to.copy(p)
     this.to.y = flightFloor(p.x, p.z) + 4
+    if (gate) {
+      // Slide down the steps before gaining height under the tiled lintel.
+      world(herbs, relative.set(this.point.x,0,10.35), this.to)
+      this.to.y = flightFloor(this.to.x, this.to.z) + 4
+      this.duration = 1.58
+      return true
+    }
     if (this.court.site === cave) this.to.y = 8
+    if (this.court.site === lookout) this.to.y = lookout.y + 18
     if (onPeak(this.court.site) || this.court.site === bough) this.to.y = Math.max(this.to.y, p.y + 10)
     if (this.court.site === glade) {
       // Glide out under the branches before climbing past the crown.
@@ -452,10 +470,11 @@ export class Visit {
         0.8 * smoothstep(t, 1.1, 1.25) * (1 - smoothstep(t, 1.25, 1.55))
       const rise = (t - summonTime) / this.duration
       this.follow = smoothstep(rise, 0, 0.89)
-      p.y = this.from.y + 1.24 * smoothstep(t, 0.4, 0.96) + 0.24 * this.leap
-      p.y = lerp(p.y, this.to.y, smoothstep(rise, 0, 1))
-      if (this.court.site === glade) {
-        const clear = smoothstep(rise, 0, 0.79)
+      const underGate = this.court.site === herbs && !this.openSky
+      p.y = this.from.y + (underGate ? .73 : 1.24) * smoothstep(t, 0.4, 0.96) + 0.24 * this.leap
+      p.y = lerp(p.y, this.to.y, smoothstep(rise, underGate ? .41 : 0, 1))
+      if (underGate || this.court.site === glade) {
+        const clear = smoothstep(rise, 0, underGate ? .46 : .79)
         p.x = lerp(this.from.x, this.to.x, clear)
         p.z = lerp(this.from.z, this.to.z, clear)
       }
@@ -505,14 +524,15 @@ export class Visit {
     this.stride += (travel * Math.PI * 2) / (boost ? 2.76 : 1.53)
     this.place(flight)
     // Keep the world position and heading continuous when changing
-    // local frames halfway across the suspension bridge.
+    // local frames halfway across the suspension bridge or wooded path.
     if (onPeak(site)) {
       const at = flight.position
-      const next = bridgeCourt(at.x, at.z)
-      if (next && (next !== site || !this.court.onBridge)) {
+      const path = onLane(at.x, at.z) || inPavilion(at.x, at.z)
+      const next = path ? laneCourt(at.z) : bridgeCourt(at.x, at.z)
+      if (next && (next !== site || !(this.court.onBridge || this.court.onLane))) {
         local(next, at, p)
-        this.court = { site: next, name: '跨峰悬桥', onBridge: true }
-      } else if (!next && this.court.onBridge) {
+        this.court = path ? { site: next, name: '松风径', onLane: true } : { site: next, name: '跨峰悬桥', onBridge: true }
+      } else if (!next && (this.court.onBridge || this.court.onLane)) {
         this.court = peakCourts.find(c => c.site === site)!
       }
     }

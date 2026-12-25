@@ -3,7 +3,7 @@ import * as T from 'three'
 import { falls, ancientTree } from '../valley.ts'
 import { bankX, bankZ, ravine, spring } from '../ravine.ts'
 
-export const easternSea = { x: ancientTree.x + 235, y: 184, z: ancientTree.z, width: 1170, depth: 1320 }
+export const easternSea = { x: ancientTree.x + 402, y: 184, z: ancientTree.z - 124, width: 1150, depth: 742 }
 
 // Two depth intervals fade independently as the camera passes through.
 // Follow the moving density field so the intervals are staggered at the horizon.
@@ -175,7 +175,7 @@ export function makeHighlands(scene: T.Scene, uniforms: WorldUniforms, common: s
   brook.getObjectByName('headwater')!.scale.z = 1.8
   scene.add(brook)
   return (eye: T.Vector3) => {
-    sea.visible = eye.x > -280
+    sea.visible = eye.z < easternSea.z + easternSea.depth / 2 + 1010
     cascade.visible = eye.distanceToSquared(falls) < 900 ** 2
     brook.visible = eye.distanceToSquared(brook.position) < 870 ** 2
   }

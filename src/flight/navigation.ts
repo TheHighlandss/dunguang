@@ -1,6 +1,7 @@
 import { type Vector3, MathUtils } from 'three'
 import { type Waypoint, aboveCourt, gladeLandingHeight, landingHeight, waypoints } from '../world/courtyard.ts'
 import { ancientTree, ceiling, riderFloor, glade, mainHall, bridgeDeck } from '../world/valley.ts'
+import { cragAt } from '../world/sky-crags.ts'
 
 export function bearing(p: Vector3, yaw: number, target: Pick<Waypoint, 'point'>) {
   const angle = Math.atan2(target.point.x - p.x, p.z - target.point.z) - yaw
@@ -53,6 +54,8 @@ export function altitudeHint(p: Vector3, { site, point }: Waypoint) {
     const x = MathUtils.lerp(p.x, point.x, t)
     const z = MathUtils.lerp(p.z, point.z, t)
     highest = Math.max(highest, riderFloor(x, z))
+    const crag = cragAt(x, Math.max(p.y, highest), z)
+    if (crag) highest = Math.max(highest, crag[1] + 18)
     const deck = bridgeDeck(x, z)
     if (deck !== undefined) highest = Math.max(highest, deck + 4)
   }

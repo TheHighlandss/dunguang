@@ -1,7 +1,9 @@
 import * as T from 'three'
 import { ChunkStream } from '../core/chunks.ts'
+import { cragAt } from './sky-crags.ts'
 import { sun } from './environment/sun.ts'
-import { onPeak, peakClearance, peakCourts, spanAt, spanHeight, lecture, quarters, workshop } from './peaks.ts'
+import { onPeak, peakClearance, peakCourts, spanAt, spanHeight, lecture, quarters, workshop,
+  laneCenter, laneStart, laneEnd, laneWidth, laneHeight, onLane, teaHouse } from './peaks.ts'
 import { ravineFloor, ravineHeight, overhang } from './ravine.ts'
 
 export { sun }
@@ -65,7 +67,7 @@ export const herbs = { x: -655, z: -1320, y: 18, width: 21, depth: 19, angle: 0.
 export const mainHall = { x: -158, z: -498, y: 110, width: 81, depth: 69, angle: 0.36 }
 // The approach is on the open, eastern side of the tree. The crown and
 // the rim use the same centre so the whole plateau is walkable.
-export const glade = { x: 510, z: -1680, y: 236, width: 155, depth: 128, angle: 0 }
+export const glade = { x: -92, z: -1848, y: 236, width: 155, depth: 128, angle: 0 }
 export const ancientTree = { x: glade.x - 40, z: glade.z - 6, radius: 38 }
 export const flowerPatch = { x: glade.x - 8, z: glade.z + 27 }
 export const falls = { x: -884, z: -117, y: 128 }
@@ -173,6 +175,10 @@ function terraceEdge(site: Site, x: number, z: number) {
 }
 
 export function courtyard(x: number, z: number, margin = 0) {
+  if (onLane(x, z, margin + 2.6) || Math.max(Math.abs(x - teaHouse.x), Math.abs(z - teaHouse.z)) < 6 + margin) return true
+  // Low shrubs at the rim would obscure the entire sea at walking height.
+  const east = x - ancientTree.x
+  if (east > 74 && east < 240 && Math.abs(z - ancientTree.z + .24 * east) < 86) return true
   if (x >= -6 && x < 24 && z > 277 && z < 294) return true
   if (x > 14 && x < 83 && z > 247 && z < 270) return true
   const dx = x - mainHall.x,
@@ -346,25 +352,34 @@ function outerRange(x: number, z: number, h: number, u: number, v: number, a: nu
     const foothills = smoothstep(garden, .22, .86)
     h = mix(h, herbs.y + foothills * (38 + 26 * a + 18 * b + 6 * c), 1 - smoothstep(garden, .54, 1.15))
   }
-  if (z < -1460) {
+  if (z < -1420) {
     const dx = x - ancientTree.x, dz = z - ancientTree.z
-    // Back the flower field with rock on two sides. Its east face drops
-    // into the cloud sea, with a sheltered approach from the southern creek.
-    const shoulder = Math.hypot(dx / 372, dz / 352)
-    const spine = 1 - smoothstep(Math.min(dx + .18 * dz, dz + .13 * dx), -95, 42)
-    const rise = 276 + 21 * a + 17 * b + 10 * c - 12 * Math.abs(a)
-    const ledge = mix(42 + 26 * a + 13 * b, Math.max(h, rise), spine)
-    const blend = (1 - smoothstep(shoulder, .71, 1.1)) * smoothstep(-z, 1460, 1550)
-    h = mix(h, ledge, blend)
-  }
-  // Leave the river visible at both ends of the ridge. The lower eastern
-  // saddle reveals the tree only after rounding the bend past the school.
-  if (z < -1327 && z > -1540 && x > 255 && x < 725) {
-    const ridge = Math.hypot((x - 496 + 17 * b) / 193, (z + 1433 + 12 * c + 12 * a) / 75)
-    const cap = 327 + 41 * a + 32 * b + 16 * c
-    const shoulder = smoothstep(ridge + .069 * c, .31, 1.06)
-    const steps = .69 * shoulder + .19 * smoothstep(shoulder,.12,.22) + .12 * smoothstep(shoulder,.64,.72)
-    h = Math.max(h, mix(cap, -18, steps))
+    // A horseshoe cirque. The long southern lip blocks the line of sight
+    // from the school. The opening fans out towards the uninhabited NE.
+    const back = smoothstep(-dx + .22 * dz, -20, 135)
+    const north = smoothstep(-dz - .33 * dx, 44, 114)
+    const bank = smoothstep(dz - .14 * dx - 16 * a, 54, 174)
+    const wall = Math.max(back, north, bank)
+    const shoulder = Math.hypot((dx - 36) / 468, dz / 332)
+    const rise = 288 + 26 * a + 24 * b + 14 * c + 25 * bank
+    const shelf = mix(44 + 26 * a + 12 * b, Math.max(h, rise), wall)
+    const mouth = smoothstep(dx, 80, 219) * (1 - smoothstep(dx, 496, 755)) *
+      (1 - smoothstep(Math.abs(dz + .24 * dx), 152, 262))
+    h = mix(h, 47 + 24 * b + 18 * a + 15 * c, mouth)
+    h = mix(h, shelf, 1 - smoothstep(shoulder, .72, 1.05))
+    if (Math.abs(dx) < 535 && dz > 58 && dz < 325) {
+      const cut = dz - 207 - .16 * dx - 18 * a - 11 * c
+      const ridge = Math.hypot((dx - 54) / 445, cut / 90)
+      const fold = Math.abs(noise(u * .032, v * .008))
+      h = Math.max(h, mix(361 + 38 * b - 49 * fold + 14 * c, -16, smoothstep(ridge, .4, 1)))
+    }
+    // Sparse pinnacles show through the far side of the cloud bank.
+    if (dx > 260 && dx < 801 && dz < 144) {
+      const split = Math.abs(noise(u * .014, v * .009))
+      const spur = smoothstep(split + .21 * a, .47, .71)
+      const tips = smoothstep(dx, 260, 340) * (1 - smoothstep(dz, 70, 144))
+      h = Math.max(h, mix(-20, 34 + spur * (206 + 46 * b + 18 * c), tips * mouth))
+    }
   }
   return h
 }
@@ -459,7 +474,7 @@ function elevation(x: number, z: number) {
       if (Math.abs(dx) > 350 || Math.abs(dz) > 288) continue
       const r = gladeRadius(x, z)
       if (r < 1.76) {
-        const inland = 1 - T.MathUtils.smoothstep(Math.min(dx + dz * 0.25, dz + 0.19 * dx), -103, -37)
+        const inland = T.MathUtils.smoothstep(Math.max(-dx + .22 * dz, -dz - .81 * dx, dz - .14 * dx), 37, 103)
         const rise = inland * T.MathUtils.smoothstep(r, 0.63, 1.36)
         const top = site.y + 1.97 * a + 0.32 * c + 1.14 * b - 0.012 * dx +
           2.45 * (1 - r * r) + rise * (13 + 6 * a + 3 * c)
@@ -484,6 +499,12 @@ function elevation(x: number, z: number) {
       top += T.MathUtils.smoothstep(v, 46, 55) * T.MathUtils.smoothstep(u, 58, 72) * (8 * c + 5 * f)
       top -= 12 * T.MathUtils.smoothstep(front, -2, 14)
     }
+    if (site === herbs) {
+      // Bank the high end of the terraces into the mountain, leaving the
+      // lower approach open.
+      const v = (x - site.x) * Math.sin(site.angle) + (z - site.z) * Math.cos(site.angle)
+      top += T.MathUtils.smoothstep(-v, 1, 18) * T.MathUtils.smoothstep(edge, -3, 6) * (6 + 2 * c)
+    }
     if (site === meadow) {
       const u = x - site.x,
         v = z - site.z
@@ -494,6 +515,23 @@ function elevation(x: number, z: number) {
       top += rolls * (0.87 * c + 0.28 * f + 0.45 * Math.cos(u * 0.25 + v * 0.17))
     }
     h = mix(h, top, 1 - T.MathUtils.smoothstep(edge, 3, site === meadow ? 10.5 : 19 + c * 5 + f * 4))
+  }
+  // The west bank rolls down from the school. Cut the narrow east bank
+  // short of the ropes, leaving the full lower bridge passage open.
+  if (z > laneStart - 21 && z < laneEnd + 21 && x > 255 && x < 525) {
+    const { smoothstep, clamp } = T.MathUtils
+    const v = clamp(z, laneStart, laneEnd)
+    const dx = x - laneCenter(v)
+    const dist = Math.abs(dx)
+    const spread = dx < 0 ? 136 + 21*a + 17*b : 18 + .48*(505-laneCenter(v)) + 5*c
+    const shoulder = smoothstep(dist, laneWidth(v) + 2, spread*.81)
+    const hill = dx < 0 ? 34 + 26*a + 16*b + 9*c : -9 + 10*b + 6*c
+    const height = laneHeight(v) - .32 + hill * shoulder + (1.7*c + .7*f)*smoothstep(dist, 6, 14)
+    const end = smoothstep(Math.abs(z-v), 0, 20)
+    const edge = Math.max(smoothstep(dist, spread*.47, spread), end, smoothstep(x,510,523))
+    h = mix(height, h, edge)
+    const base = Math.max(Math.abs(x - teaHouse.x), Math.abs(z - teaHouse.z))
+    h = mix(teaHouse.y - .36, h, smoothstep(base, 5.6, 8.5))
   }
   // Cut the bridge sockets after levelling the courts. The clearance
   // includes interpolation between the 3.25 m terrain samples.
@@ -555,6 +593,7 @@ export function ground(x: number, z: number, field = heights) {
 
 export function floorAt(x: number, z: number) {
   let floor = ground(x, z) + 2
+  if (Math.max(Math.abs(x - teaHouse.x), Math.abs(z - teaHouse.z)) < 5.8) floor = Math.max(floor, teaHouse.y + 8.5)
   if (x > 280 && x < 850 && z < -50 && z > -830) floor = Math.max(floor, ravineFloor(x, z))
   if (Math.abs(x - ancientTree.x) < 43) {
     const r = Math.hypot(x - ancientTree.x, z - ancientTree.z)
@@ -590,7 +629,16 @@ export function floorAt(x: number, z: number) {
       floor = Math.max(floor, site.y + height * (1 - T.MathUtils.smoothstep(edge, 0, 5)))
       continue
     }
-    const high = site === assembly ? 14 + 21 * (1 - T.MathUtils.smoothstep(Math.max(u - 22, v - 2), 0, 9)) : 7.5
+    if (site === herbs) {
+      const east = dx * Math.cos(site.angle) - dz * Math.sin(site.angle)
+      const ridge = Math.max(
+        1 - T.MathUtils.smoothstep(v, -8, -3),
+        T.MathUtils.smoothstep(east, 6, 12) * (1 - T.MathUtils.smoothstep(v, 1, 8))
+      )
+      floor = Math.max(floor, site.y + (9.5 + 8 * ridge) * (1 - T.MathUtils.smoothstep(edge, 0, 5)))
+      continue
+    }
+    const high = 14 + 21 * (1 - T.MathUtils.smoothstep(Math.max(u - 22, v - 2), 0, 9))
     floor = Math.max(floor, site.y + 2 + high * (1 - T.MathUtils.smoothstep(edge, 0, 5)))
   }
   const monument = monumentHeight(x, z, 0.32)
@@ -626,6 +674,7 @@ export function cameraReach(x: number, y: number, z: number, yaw: number, tilt: 
   let gap = y - floorAt(x, z)
   for (let i = 1; i <= steps; i++) {
     const d = radius * i / steps
+    if (cragAt(x + dx*d, y + dy*d, z + dz*d, .25)) return Math.max(.16,d-.6)
     const next = y + dy * d - floorAt(x + dx * d, z + dz * d)
     if (next < 0) {
       const contact = radius * (i - 1 + gap / (gap - next)) / steps

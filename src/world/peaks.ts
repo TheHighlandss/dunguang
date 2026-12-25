@@ -14,6 +14,34 @@ export function onPeak(site: Site) {
 }
 
 export const pavingHeight = 0.28
+// A second route winds down the wooded side of the gorge, west of the
+// suspension bridge. Each cross-section has one height across the lane.
+export const laneStart = lecture.z + lecture.depth
+export const laneEnd = quarters.z - quarters.depth
+export function laneCenter(z: number) {
+  const t = (z - laneStart) / (laneEnd - laneStart)
+  return lecture.x - 11 + 16.5 * t * t * (3 - 2*t)
+    - (58 - 10 * Math.sin(4*Math.PI*t)) * Math.sin(Math.PI*t) ** 2
+}
+export function laneHeight(z: number) {
+  const t = (z - laneStart) / (laneEnd - laneStart)
+  const roll = (4.5 * Math.sin(4*Math.PI*t) + 2 * Math.cos(6*Math.PI*t)) * Math.sin(Math.PI*t) ** 2
+  return pavingHeight + lecture.y + (quarters.y - lecture.y) * t*t*(3-2*t) + roll
+}
+export function laneWidth(z: number) {
+  const slope = (laneCenter(z + .5) - laneCenter(z - .5))
+  return 2.12 * Math.sqrt(1 + slope*slope) + 1.65 * Math.exp(-(((z + 1182) / 13) ** 2))
+}
+export function onLane(x: number, z: number, margin = 0) {
+  return z >= laneStart && z <= laneEnd && Math.abs(x - laneCenter(z)) <= laneWidth(z) - .38 + margin
+}
+export const teaHouse = { x: laneCenter(-1182) - 12, y: laneHeight(-1182), z: -1182 }
+export function inPavilion(x: number, z: number) {
+  const u = x - teaHouse.x, v = Math.abs(z - teaHouse.z)
+  if (u >= 3.8 && v < 1.47 && x <= laneCenter(z)) return true
+  return Math.abs(u) < 3.92 && v < 2.59 && u*u + Math.max(0,v-1.6)**2 > 1.38**2
+}
+
 export const spans = [
   { from: workshop, to: lecture, east: true, cross: workshop.z + 13,
     start: workshop.x + workshop.width, end: lecture.x - lecture.width, sag: 10 },
@@ -63,6 +91,12 @@ export function peakSurface(site: Site, x: number, z: number) {
     const a = site.x + x, b = site.z + z
     const span = spanAt(a, b, 1.65)
     if (span) return spanHeight(span, span.east ? a : b) - site.y
+    if (site !== workshop) {
+      if (onLane(a, b)) return laneHeight(b) - site.y
+      if (inPavilion(a,b)) return teaHouse.y + .145 - site.y
+      const gate = site === lecture ? laneStart : laneEnd
+      if (Math.abs(b-gate) < .66 && onLane(a,gate)) return pavingHeight
+    }
     if (u > site.width || Math.abs(z) > site.depth) return null
     const gate = spans.some(s => (site === s.from || site === s.to) &&
       Math.abs((s.east ? b : a) - s.cross) <= 1.65 &&
